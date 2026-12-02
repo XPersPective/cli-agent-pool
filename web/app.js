@@ -3328,6 +3328,7 @@ function taskDetails(task) {
     ['Havuz', groupLabel(task.group)],
     ['Efor', effortLabel(task.effort)],
     ['Başlangıç', new Date(task.created).toLocaleString('tr-TR')],
+    ['Son CLI çıktısı', new Date(task.lastActivity || task.updated || task.created).toLocaleString('tr-TR')],
     ['Çalışma klasörü', task.workspace],
     ['CLI’ın bildirdiği model', task.reportedModel],
   ]) {
@@ -3439,7 +3440,7 @@ function renderCalls(force = false) {
       if (['running', 'starting'].includes(task.state) && idleMs >= 5 * 60_000) {
         const minutes = Math.floor(idleMs / 60_000);
         const idleLimit = task.idleTimeoutSeconds ?? 1800;
-        info.append(element('small', `${minutes} dakikadır CLI ilerlemesi yok · ${idleLimit === 0 ? 'otomatik durdurma kapalı.' : `sessizlik eşiği ${Math.ceil(idleLimit / 60)} dakika.`}`, 'call-error'));
+        info.append(element('small', `${minutes} dakikadır CLI çıktısı yok · ${idleLimit === 0 ? 'sessiz çalışma olabilir; otomatik iptal kapalı.' : `sessizlik sınırı ${Math.ceil(idleLimit / 60)} dakika.`}`, 'call-error'));
       }
       const actions = element('div', null, 'actions'), inspect = button('Ayrıntılar', async () => { await openTask(task.id); });
       inspect.id = `result-${task.id}`;

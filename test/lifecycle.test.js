@@ -75,34 +75,27 @@ test('queued/start, running/ack and idle deadlines cancel cleanly; linked worker
  assert.throws(()=>f.pool.watchdog.ack(live.id),{code:'INVALID_STATE'});
 });
 
-test('running tasks default to a 30 minute idle cutoff and report the last CLI activity', async t => {
+test('quiet tasks keep running by default; an explicit idle cutoff cancels and reports stale activity', async t => {
  const f = setup(t);
  const task = f.submit('default-idle-timeout-1');
  await until(() => f.runs.length === 1);
- assert.equal(JSON.parse(f.store.get(task.id).request).idleTimeoutSeconds, 1800);
+ assert.equal(JSON.parse(f.store.get(task.id).request).idleTimeoutSeconds, 0);
  assert.equal(f.pool.get(task.id).lastActivity, f.pool.get(task.id).updated);
- f.advance(29 * 60_000);
+ f.advance(6 * 60 * 60_000);
  await f.pool.watchdog.tick();
  assert.equal(f.pool.get(task.id).state, 'running');
+
+ const monitored = f.submit('explicit-idle-timeout-1', { idleTimeoutSeconds: 1800 });
+ await until(() => f.runs.length === 2);
+ assert.equal(JSON.parse(f.store.get(monitored.id).request).idleTimeoutSeconds, 1800);
+ f.advance(29 * 60_000);
+ await f.pool.watchdog.tick();
+ assert.equal(f.pool.get(monitored.id).state, 'running');
  f.advance(60_001);
  await f.pool.watchdog.tick();
- await until(() => f.pool.get(task.id).state === 'cancelled');
- assert.equal(f.pool.get(task.id).error, 'IDLE_TIMEOUT');
- assert.ok(f.pool.get(task.id).events.some(event => event.kind === 'idle_timeout'));
-
- const silentAllowed = f.submit('disable-idle-timeout-1', { idleTimeoutSeconds: 86400 });
- await until(() => f.runs.length === 2);
- f.advance(2 * 60 * 60_000);
- await f.pool.watchdog.tick();
- assert.equal(f.pool.get(silentAllowed.id).state, 'running');
-});
-
-test('explicit zero idle timeout disables the worker idle cutoff', async t => {
- const f = setup(t);
- const task = f.submit('zero-idle-timeout-1', { idleTimeoutSeconds: 0 });
- await until(() => f.runs.length === 1);
- f.advance(2 * 60 * 60_000);
- await f.pool.watchdog.tick();
+ await until(() => f.pool.get(monitored.id).state === 'cancelled');
+ assert.equal(f.pool.get(monitored.id).error, 'IDLE_TIMEOUT');
+ assert.ok(f.pool.get(monitored.id).events.some(event => event.kind === 'idle_timeout'));
  assert.equal(f.pool.get(task.id).state, 'running');
 });
 

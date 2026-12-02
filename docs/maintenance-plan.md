@@ -469,3 +469,9 @@
 - [x] **Güvenilir test eşiği (`test/http-api.test.js`)**: Windows’ta birden fazla alt süreç başlatan tek CLI fast-commands testi için 30 saniyelik özel süre eklendi; test tüm dosyaları ve API davranışını değiştirmedi.
 - [x] **Sürüm yükseltmesi**: `package.json` / `package-lock.json` `2.33.3`.
 - [x] **Doğrulama kanıtı (2.33.3)**: `npm test` 268/268; `npm run check`; `npm run secrets` (115 dosya temiz); `npm audit --audit-level=moderate` (0 açık); odaklı lifecycle/pool-workflow/preflight testleri 45/45.
+
+## 2.33.4 — Sessiz görevler için güvenli varsayılan ve doğru süre göstergesi
+- [x] **Canlı kanıt sonrası varsayılan düzeltmesi (`src/pool.js`, `src/server.js`, `web/app.js`)**: Önceki canlı incelemede görev `created` alanındaki `Z` UTC eki PowerShell'de yerel saat gibi yorumlandığı için süre 5–6 saat fazla raporlanmıştı. Ham UTC zamanları iki Hydrogen görevinin yaklaşık 2 saat 50 dakika çalışıp başarıyla tamamlandığını gösterdi; sessizlik tek başına takılma kanıtı olmadığından varsayılan idle iptali `0` (kapalı) yapıldı. Çağrı kartı sessiz ama hâlâ çalışan işi açıkça ayırır ve ayrıntı ekranında son CLI çıktısını gösterir; pozitif `idleTimeoutSeconds` hâlâ isteğe bağlı otomatik iptal sağlar.
+- [x] **Test**: `test/lifecycle.test.js` varsayılan sessiz görevin 6 saatten sonra da çalışmasını ve açık 30 dakika eşiğinin görevi iptal etmesini doğrular.
+- [x] **Sürüm yükseltmesi**: `package.json` / `package-lock.json` `2.33.4`.
+- [x] **Kod doğrulama kanıtı (2.33.4)**: `npm test` 267/267; `npm run check`; `npm run secrets` (115 dosya temiz); `npm audit --audit-level=moderate` (0 açık). Canlı dağıtım ve `/api/health` readback'i commit/push sonrası tamamlanacak.

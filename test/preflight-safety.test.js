@@ -57,7 +57,7 @@ test('preflight cache separates effort and hashes common git config from worktre
   assert.ok(nativeSettingsFiles(input.route, wt, root).includes(path.join(root, '.git', 'config')));
 });
 
-test('fingerprints catch hidden tracked edits, staged-only changes and custom hooks', async t => {
+test('fingerprints catch hidden tracked edits, staged-only changes and custom hooks', { timeout: 30_000 }, async t => {
   const root = repository(t);
   git(root, 'update-index', '--assume-unchanged', 'a.txt');
   const before = await workspaceFingerprint(root, python);

@@ -55,8 +55,8 @@ export class Pool {
     this.checkAuth = dependencies.checkAuth || checkAuth;
     this.quotaReader = dependencies.quota || quota;
     this.quotaTimeoutMs = dependencies.quotaTimeoutMs ?? 25_000;
-    this.defaultIdleTimeoutSeconds = dependencies.defaultIdleTimeoutSeconds ?? 1800;
-    if (!Number.isInteger(this.defaultIdleTimeoutSeconds) || this.defaultIdleTimeoutSeconds < 300 || this.defaultIdleTimeoutSeconds > 86400) throw new TypeError('defaultIdleTimeoutSeconds must be between 300 and 86400');
+    this.defaultIdleTimeoutSeconds = dependencies.defaultIdleTimeoutSeconds ?? 0;
+    if (!Number.isInteger(this.defaultIdleTimeoutSeconds) || this.defaultIdleTimeoutSeconds < 0 || this.defaultIdleTimeoutSeconds > 86400) throw new TypeError('defaultIdleTimeoutSeconds must be between 0 and 86400');
     this.authCacheTtlMs = dependencies.authCacheTtlMs ?? (dependencies.checkAuth ? 0 : 60_000);
     this.verifiedAuth = new Map();
     this.active = new Map();
