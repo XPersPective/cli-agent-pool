@@ -8,17 +8,19 @@ const insert = (store, id, state) => {
   store.update(id, state, 'result');
 };
 
-test('history stays within 500 completed records and purges old events and keys', () => {
+test('history retains more than 500 records and only clears explicitly selected outcomes', () => {
   const store = new Store(':memory:');
   try {
     for (let i = 0; i < 510; i++) insert(store, `task-${i}`, 'succeeded');
-    assert.equal(store.list(1000).length, 500);
-    assert.equal(store.byKey('task-0'), undefined);
-    assert.equal(store.events('task-0').length, 0);
+    assert.equal(store.list(1000).length, 510);
+    assert.ok(store.byKey('task-0'));
+    assert.equal(store.events('task-0').length, 1);
     store.db.prepare('UPDATE tasks SET updated=? WHERE id=?').run('2000-01-01', 'task-509');
-    assert.equal(store.pruneHistory().removed, 1);
+    assert.equal(store.get('task-509').result, 'result');
+    insert(store, 'failed', 'failed');
+    assert.equal(store.clearHistory('succeeded').removed, 510);
     assert.equal(store.get('task-509'), undefined);
-    assert.equal(store.get('task-508').result, 'result');
+    assert.equal(store.get('failed').result, 'result');
   } finally { store.close(); }
 });
 

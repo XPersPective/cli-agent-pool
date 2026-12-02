@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, lstatSync, rmSync } from 'node:fs';
 import path from 'node:path';
+import { freemem, totalmem } from 'node:os';
+import { readWorkspaceArtifact } from './artifacts.js';
 import { z } from 'zod';
 import { allowedWorkspace, PoolError, nonMeteredBillings, dataDirectory, redact } from './config.js';
 import { loadSecret } from './secrets-store.js';
@@ -13,7 +15,7 @@ import { rejectionReason, noRouteMessage } from './routing.js';
 import { taskKinds, toolSupport } from '../web/capabilities.js';
 import { CAPABILITIES, assertDirectorRoute } from './preflight.js';
 import * as director from './director.js';
-import { lifecycleShape, hasLifecycle, validateHook, TaskWatchdog } from './lifecycle.js';
+import { lifecycleShape, hasLifecycle, validateHook, TaskWatchdog, terminal } from './lifecycle.js';
 
 // CLI execution has no hard wall-clock limit; lifecycle idle timeout protects against stuck workers.
 export const PROBE_TIMEOUT_SECONDS = 0;
@@ -28,6 +30,8 @@ export const taskSchema = z.object({
   group: z.string().max(100).optional(),
   effort: z.string().max(100).optional(),
   clientLabel: z.string().trim().min(1).max(100).refine(value=>!/[\u0000-\u001f]/.test(value)).optional(),
+  submitterDescription: z.string().trim().min(1).max(300).refine(value => !/[\u0000-\u001f]/.test(value)).optional(),
+  afterTaskId: z.string().uuid().optional(),
   minRemainingPercent: z.number().min(0).max(100).optional(),
   timeoutSeconds: z.number().int().min(0).max(Math.floor(2147483647 / 1000)).default(0),
   idleTimeoutSeconds: lifecycleShape.idleTimeoutSeconds.optional(),
@@ -46,6 +50,9 @@ export function suggestGroup(name) {
   return /\b(astra|opus)\b/i.test(name) ? 'high' : /\b(luna|haiku|flash|mini)\b/i.test(name) ? 'low' : /\b(sol|sonnet)\b/i.test(name) ? 'medium' : null;
 }
 
+const sessionAdapters = new Set(['codex', 'claude', 'agy', 'opencode', 'mimo', 'zcode', 'mcode', 'qwen', 'qoder']);
+const sessionKey = (routeId, sessionId) => sessionId ? JSON.stringify([routeId, sessionId]) : null;
+
 export class Pool {
   constructor(config, store, dependencies = {}) {
     this.config = config;
@@ -60,6 +67,10 @@ export class Pool {
     this.authCacheTtlMs = dependencies.authCacheTtlMs ?? (dependencies.checkAuth ? 0 : 60_000);
     this.verifiedAuth = new Map();
     this.active = new Map();
+    this.freeMemory = dependencies.freeMemory || freemem;
+    this.totalMemory = dependencies.totalMemory || totalmem;
+    this.queueWait = new Map();
+    this.capacityTimer = null;
     this.quotaRequests = new Map();
     this.taskTokens = new Map(); // sha256(token) -> running director/preflight run
     this.probes = new Map(); // preflight task id -> in-memory probe secrets
@@ -69,8 +80,6 @@ export class Pool {
     this.reconciliationComplete = false;
     this.closed = false;
     this.pumping = false;
-    this.historyTimer=setInterval(()=>{try{this.store.pruneHistory();}catch{/* Retain evidence and retry at the next interval. */}},3600_000);
-    this.historyTimer.unref();
     this.reconciled = this.reconcileInterrupted().catch(() => {}).finally(() => { this.reconciliationComplete = true; void this.watchdog.tick().catch(() => {}); });
   }
   // Director context configures MCP; every native task also receives its own run token.
@@ -134,7 +143,7 @@ export class Pool {
       routeId: route.id,
       adapter: route.adapter,
       account: route.profile || 'default',
-      enabled: route.enabled && model.enabled,
+      enabled: route.enabled && model.enabled && model.catalogAvailable !== false,
       billing,
       autoSelect: billing === 'paid_api' ? (route.billing === 'paid_api' && route.autoSelect === true) : (route.autoSelect ?? true),
       priority: route.priority,
@@ -363,10 +372,45 @@ export class Pool {
     const request = taskSchema.parse({ ...input, idleTimeoutSeconds: input.idleTimeoutSeconds ?? this.defaultIdleTimeoutSeconds });
     if (request.profile === 'director' && !options.owner) throw new PoolError('OWNER_ONLY', 'Director tasks require the owner surface.');
     allowedWorkspace(request.workspace, probe?[path.join(this.directory,'probes')]:undefined);
-    if (!this.store.byKey(request.idempotencyKey)) {
+    if (!request.afterTaskId && !this.store.byKey(request.idempotencyKey)) {
       await this.selectLive(request, { allowStaleRefresh: true, maxWaitMs: 2500, allowCatalog: Boolean(probe) });
     }
     return this.submit(input,probe,options);
+  }
+  priorSession(task) {
+    while (task) {
+      const request = JSON.parse(task.request);
+      const id = this.store.sessionId(task.id) || request.sessionId;
+      if (id) return id;
+      task = request.afterTaskId && this.store.get(request.afterTaskId);
+    }
+    return null;
+  }
+  prepareFollowup(request, parent) {
+    const previous = this.store.get(request.afterTaskId);
+    if (!previous) throw new PoolError('NOT_FOUND', 'Önceki görev bulunamadı.');
+    const prior = JSON.parse(previous.request);
+    if (parent && prior.parentTaskId !== parent.taskId) {
+      throw new PoolError('OWNER_ONLY', 'Çalışan ajan yalnızca kendi oluşturduğu görevleri devam ettirebilir.');
+    }
+    const route = this.routeFor(prior);
+    if (!route || !sessionAdapters.has(route.adapter) || route.argsTemplate || prior.probe || prior.preflight
+        || prior.profile === 'director' || request.profile === 'director') {
+      throw new PoolError('SESSION_UNSUPPORTED', 'Bu görev native oturum devamını desteklemiyor.');
+    }
+    if (request.workspace !== prior.workspace || request.kind !== prior.kind
+        || (request.mode || '') !== (prior.mode || '') || request.sessionId
+        || (request.routeId && request.routeId !== prior.routeId)
+        || (request.modelId && request.modelId !== prior.modelId)) {
+      throw new PoolError('SESSION_SCOPE_CHANGED', 'Takip mesajı önceki görevin projesini, çalışma türünü, bağlantısını ve modelini kullanır.');
+    }
+    if (terminal(previous.state) && !this.priorSession(previous)) {
+      throw new PoolError('SESSION_UNAVAILABLE', 'Önceki görev kaydedilmiş bir CLI oturumu bildirmedi.');
+    }
+    request.routeId = prior.routeId;
+    request.modelId = prior.modelId;
+    request.conversationId = prior.conversationId || previous.id;
+    return prior.billing;
   }
   submit(input, probe = false, options = {}) {
     if (this.closed) throw new PoolError('SHUTTING_DOWN', 'Havuz kapanıyor. Yeniden bağlanın.');
@@ -389,18 +433,26 @@ export class Pool {
       if (existing.fingerprint !== fingerprint) throw new PoolError('IDEMPOTENCY_CONFLICT', 'Aynı istek anahtarı farklı içerikle kullanıldı. Yeni bir anahtar seçin.');
       return this.get(existing.id);
     }
+    const previousBilling = request.afterTaskId ? this.prepareFollowup(request, parent) : null;
     const model = this.select(request, { allowCatalog: Boolean(probe) }).selected;
+    if (request.afterTaskId && model.billing === 'paid_api' && previousBilling !== 'paid_api') {
+      throw new PoolError('PAID_ROUTE_DENIED', 'Takip mesajı ücretli API rotasına kendiliğinden geçemez.');
+    }
     if (request.profile === 'director') assertDirectorRoute(this.routeFor({ routeId: model.routeId }));
     if (parent) director.checkLinkedWorker(this, parent, request, model);
     request.routeId = model.routeId;
     request.modelId = model.id;
+    request.billing = model.billing;
     if (request.group) request.group = model.group;
     request.effort = request.effort || model.defaultEffort;
     if(probe)request.probe=true;
     if (parent) request.parentTaskId = parent.taskId;
     if (options.preflight) request.preflight = true;
     if (options.directorIdentity) request.directorIdentity = options.directorIdentity;
-    const row = { id: randomUUID(), key: request.idempotencyKey, fingerprint, workspace: request.workspace, request };
+    const id = randomUUID();
+    request.conversationId ||= id;
+    request.persistSession ??= !probe && !options.preflight;
+    const row = { id, key: request.idempotencyKey, fingerprint, workspace: request.workspace, request };
     this.store.insert(row);
     if (request.requiresSecrets) this.secrets.set(row.id, secretEnv);
     this.schedule();
@@ -415,16 +467,57 @@ export class Pool {
     const sessionId = this.store.sessionId(id) || request.sessionId || null;
     const report = request.mode === 'execute' && task.result ? parseExecutionReport(task.result) : null;
     const originalError = this.store.originalError(id);
-    const lastActivity = task.updated || task.created;
-    return { notifications: this.store.notifications(task.id), profile: request.profile || 'worker', parentTaskId: request.parentTaskId || null, preflight: request.preflight ? this.store.preflightForTask(task.id) : undefined, id: task.id, state: task.state, mode: request.mode || null, report, routeId: request.routeId, modelId: request.modelId, reportedModel, sessionId, queueReason: null, blockedBy: null, group: request.group, effort: request.effort || null, clientLabel:request.clientLabel || null, historyExpired:Boolean(request.historyExpired), kind: request.kind, workspace: request.workspace, prompt: request.prompt || null, created: task.created, updated: task.updated, lastActivity, idleTimeoutSeconds: request.idleTimeoutSeconds ?? this.defaultIdleTimeoutSeconds, result: task.result, error: task.error, ...(originalError ? { originalError } : {}), errorDetail: this.store.errorDetail(id), events };
+    const lastActivity = this.store.lastActivity(id) || task.created;
+    const handle = this.active.get(id);
+    const queue = this.queueWait.get(id);
+    const settled = terminal(task.state);
+    return { notifications: this.store.notifications(task.id), profile: request.profile || 'worker', parentTaskId: request.parentTaskId || null, preflight: request.preflight ? this.store.preflightForTask(task.id) : undefined, id: task.id, conversationId: request.conversationId || task.id, afterTaskId: request.afterTaskId || null, state: task.state, mode: request.mode || null, report, routeId: request.routeId, modelId: request.modelId, reportedModel, sessionId, queueReason: queue?.reason || null, blockedBy: queue?.taskId || null, group: request.group, effort: request.effort || null, clientLabel: request.clientLabel || null, submitterDescription: request.submitterDescription || null, historyExpired:Boolean(request.historyExpired), kind: request.kind, workspace: request.workspace, prompt: request.prompt || null, created: task.created, updated: task.updated, completedAt: settled ? task.updated : null, lastActivity, idleTimeoutSeconds: request.idleTimeoutSeconds ?? this.defaultIdleTimeoutSeconds, result: task.result, error: task.error, ...(originalError ? { originalError } : {}), errorDetail: this.store.errorDetail(id), events, processState: handle?.run ? 'supervised' : handle ? 'starting' : 'none', outcomeVerified: settled && !['INTERRUPTED', 'INVALID_RESULT', 'PROTOCOL_ERROR'].includes(task.error), progressUnknown: task.state === 'running' && this.watchdog.now() - Date.parse(lastActivity) >= 300_000 };
+  }
+  findByKey(key) {
+    const task = this.store.byKey(key);
+    if (!task) throw new PoolError('NOT_FOUND', 'Bu istek anahtarına ait kayıtlı görev yok.');
+    return this.get(task.id);
+  }
+  followUp(id, input, options = {}) {
+    const prior = this.get(id);
+    return this.submitLive({ ...input, afterTaskId: id, workspace: prior.workspace, kind: prior.kind,
+      ...(prior.mode ? { mode: prior.mode } : {}), ...(prior.group ? { group: prior.group } : {}),
+    }, false, options);
+  }
+  async deleteTask(id) {
+    const task = this.store.get(id);
+    if (!task) throw new PoolError('NOT_FOUND', 'Görev bulunamadı.');
+    if (this.store.hasWaitingFollowup(id)) throw new PoolError('TASK_IN_USE', 'Önce sıradaki takip mesajlarını iptal edin.');
+    if (!terminal(task.state)) this.cancel(id);
+    await this.active.get(id)?.done;
+    const result = this.store.deleteTask(id);
+    if (!result.removed) throw new PoolError('TASK_IN_USE', 'Görev, bekleyen bir takip mesajı veya devam eden işlem tarafından kullanılıyor.');
+    return result;
+  }
+  resourceStatus() {
+    return { active: this.active.size, waiting: this.store.queued().length,
+      freeMemoryMiB: Math.round(this.freeMemory() / 1024 ** 2),
+      maxActiveTasks: this.config.maxActiveTasks ?? 500, minFreeMemoryMiB: this.config.minFreeMemoryMiB ?? 1024,
+      estimatedTaskMemoryMiB: this.config.estimatedTaskMemoryMiB ?? 128,
+      history: this.store.resourceUsage() };
+  }
+  artifact(id, file) {
+    const task = this.get(id);
+    if (!task.report?.files.some(item => item.path === file)) {
+      throw new PoolError('NOT_FOUND', 'Dosya bu görevin raporunda yer almıyor.');
+    }
+    return readWorkspaceArtifact(task.workspace, file, this.directory);
   }
   list(limit = 50, offset = 0, activeFirst = false) {
-    return this.store.list(limit, offset, activeFirst);
+    return this.store.list(limit, offset, activeFirst).map(task => ({ ...task,
+      queueReason: this.queueWait.get(task.id)?.reason || null,
+      blockedBy: this.queueWait.get(task.id)?.taskId || null,
+    }));
   }
   cancel(id, reason = 'CANCELLED') {
     const task = this.store.get(id);
     if (!task) throw new PoolError('NOT_FOUND', 'Görev bulunamadı.');
-    if (task.state === 'queued') { director.failQueuedPreflight(this, id, reason); this.store.update(id, 'cancelled', null, reason); this.secrets.delete(id); void this.watchdog.tick().catch(() => {}); this.schedule(); }
+    if (task.state === 'queued') { director.failQueuedPreflight(this, id, reason); this.store.update(id, 'cancelled', null, reason); this.queueWait.delete(id); this.secrets.delete(id); void this.watchdog.tick().catch(() => {}); this.schedule(); }
     else if (['starting', 'running'].includes(task.state)) {
       this.store.update(id, 'cancelling');
       const handle = this.active.get(id);
@@ -462,12 +555,43 @@ export class Pool {
           continue;
         }
         try {
+          this.queueWait.delete(task.id);
+          const previous = request.afterTaskId && this.store.get(request.afterTaskId);
+          if (previous && (!terminal(previous.state) || this.active.has(previous.id))) {
+            this.queueWait.set(task.id, { reason: 'SESSION_BUSY', taskId: previous.id });
+            continue;
+          }
+          if (request.afterTaskId) {
+            request.sessionId = previous && this.priorSession(previous);
+            if (!request.sessionId) { this.store.update(task.id, 'failed', null, 'SESSION_UNAVAILABLE'); continue; }
+          }
+          const key = sessionKey(request.routeId, request.sessionId);
+          const conversationId = request.conversationId || task.id;
+          const blocker = [...this.active.entries()].find(([, handle]) =>
+            handle.conversationId === conversationId || (key && handle.sessionKey === key));
+          if (blocker) {
+            this.queueWait.set(task.id, { reason: 'SESSION_BUSY', taskId: blocker[0] });
+            continue;
+          }
+          const limit = this.config.maxActiveTasks ?? 500;
+          const reserve = (this.config.minFreeMemoryMiB ?? 1024) * 1024 ** 2;
+          const footprint = (this.config.estimatedTaskMemoryMiB ?? 128) * 1024 ** 2;
+          const memoryLimit = footprint ? Math.max(1, Math.floor((this.totalMemory() - reserve) / footprint)) : limit;
+          if (this.active.size >= limit || (this.active.size > 0 && (this.active.size >= memoryLimit || this.freeMemory() < reserve))) {
+            this.queueWait.set(task.id, { reason: this.active.size >= limit ? 'CAPACITY_LIMIT' : 'MEMORY_PRESSURE' });
+            if (this.active.size < limit && !this.capacityTimer) {
+              this.capacityTimer = setTimeout(() => { this.capacityTimer = null; this.schedule(); }, 2000);
+              this.capacityTimer.unref();
+            }
+            continue;
+          }
           const route = this.config.routes.find(r => r.id === request.routeId);
           if (!route || !route.enabled) { director.failQueuedPreflight(this, task.id, 'ROUTE_DISABLED'); this.store.update(task.id, 'failed', null, 'ROUTE_DISABLED'); void this.watchdog.tick().catch(() => {}); continue; }
           if (request.startDeadlineSeconds && this.watchdog.now() - Date.parse(task.created) >= request.startDeadlineSeconds * 1000) { this.cancel(task.id, 'START_TIMEOUT'); continue; }
           if (request.requiresSecrets && !this.secrets.has(task.id)) { this.store.update(task.id, 'failed', null, 'SECRET_LOST'); void this.watchdog.tick().catch(() => {}); continue; }
+          if (request.afterTaskId) this.store.bindSession(task.id, request);
           this.store.update(task.id, 'starting');
-          const handle = { routeId: route.id, cancelled: false, run: null };
+          const handle = { routeId: route.id, conversationId, sessionKey: key, cancelled: false, run: null };
           this.active.set(task.id, handle);
           handle.done = this.run(task, request, route, handle);
         } catch {
@@ -498,6 +622,9 @@ export class Pool {
     try {
       request.workspace = allowedWorkspace(request.workspace, request.probe?[path.join(this.directory,'probes')]:undefined);
       const model = this.select(request, { excludeTaskId: task.id, allowCatalog: Boolean(request.probe) }).selected;
+      if (model.billing === 'paid_api' && request.billing !== 'paid_api') {
+        throw new PoolError('PAID_ROUTE_DENIED', 'Bekleyen görev ücretli API rotasına kendiliğinden geçemez.');
+      }
       await this.verifyRouteAuth(route, request.workspace, model);
       if (handle.cancelled || this.closed) { director.failQueuedPreflight(this, task.id, handle.cancelReason || 'CANCELLED'); this.store.update(task.id, 'cancelled', null, handle.cancelReason || 'CANCELLED'); return; }
       const context = this.taskContext(request) || { directory: this.directory };
@@ -505,7 +632,10 @@ export class Pool {
       if (request.requiresSecrets && !this.secrets.has(task.id)) throw new PoolError('SECRET_LOST', 'Task secrets were lost on service restart.');
       context.onActivity = () => {
         handle.activity = this.watchdog.now();
-        this.store.touch(task.id);
+        if (!handle.lastActivityWrite || handle.activity - handle.lastActivityWrite >= 1000) {
+          this.store.recordActivity(task.id, new Date(handle.activity).toISOString());
+          handle.lastActivityWrite = handle.activity;
+        }
       };
       await director.beforeRun(this, task.id, request, context, handle);
       const redactToken = handle.redact;
@@ -523,7 +653,10 @@ export class Pool {
         handle.activity = this.watchdog.now();
         if (typeof detail === 'string' && detail.startsWith('session:')) {
           const sid = detail.slice(8).trim();
-          if (sid && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/.test(sid)) this.store.event(task.id, 'session', handle.redact ? handle.redact(sid) : sid);
+          if (sid && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/.test(sid)) {
+            handle.sessionKey = sessionKey(route.id, sid);
+            this.store.event(task.id, 'session', handle.redact ? handle.redact(sid) : sid);
+          }
           return;
         }
         if (events++ < 400) this.store.event(task.id, 'progress', handle.redact ? handle.redact(detail) : detail);
@@ -633,7 +766,7 @@ export class Pool {
   }
   async close() {
     this.closed = true;
-    clearInterval(this.historyTimer);
+    clearTimeout(this.capacityTimer);
     await this.watchdog.close();
     const pending = [...this.active.values()];
     for (const handle of pending) { handle.cancelled = true; handle.cancelReason = 'CANCELLED'; handle.run?.cancel('CANCELLED'); }

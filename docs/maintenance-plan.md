@@ -462,7 +462,7 @@
 - [x] **Sürüm yükseltmesi**: `package.json` / `package-lock.json` `2.33.2` (`v2.33.2` git etiketiyle).
 - [x] **Doğrulama kanıtı (2.33.2)**: `npm run check`, `npm run secrets`, `npm audit --audit-level=moderate` ve `npm test` (265/265 geçti; yeni `stale-quota-ranking`, `setup` ve `remote` testleri dahil).
 
-## 2.33.3 — Sessiz kalan görevleri sonlandırma ve ilerlemeyi görünür kılma
+## 2.33.3 — Sessiz kalan görevleri görünür kılma (ara sürüm, varsayılan sonradan geri alındı)
 - [x] **Bağımsız canlı/kod incelemesi**: Servis yalnızca loopback `127.0.0.1:43127` üzerinde dinledi; `/api/health`, görev erişimi ve canlı Antigravity kota uçları çalıştı. Görev/API ve yönetim yazma yolları Bearer anahtarı ister; havuz üyeliği, yerel CLI auth, native izinler ve ücretli API yönlendirme kuralları korunur. Antigravity Hydrogen modelleri Gemini kota penceresine doğru eşleniyor.
 - [x] **Kök neden**: `timeoutSeconds: 0` sınırsız CLI çalıştırmayı sağlıyordu; `idleTimeoutSeconds` yalnız açıkça verilirse watchdog sessiz görevi durduruyordu. Çağrı görünümündeki `updated` zaman damgası ilerleme değil, yalnızca durum değişimini gösterdiğinden eski işler `running` görünebiliyordu.
 - [x] **Düzeltme (`src/lifecycle.js`, `src/pool.js`, `src/store.js`, `src/task-protocol.js`, `src/server.js`, `web/app.js`)**: Yeni görevler 30 dakika CLI çıktısı/aktivitesi olmadığında `IDLE_TIMEOUT` ile süreç ağacını güvenli iptal eder. Açık `idleTimeoutSeconds: 0` muaf tutar; pozitif değer görev bazında süreyi seçer. Çıktı geldikçe `updated`/`lastActivity` yenilenir; çağrılar paneli 5 dakika sessizlikte uyarır ve seçilen eşik değerini belirtir. CLI/MCP görev geçmişi etkin eşiği dışarı verir.
@@ -475,3 +475,10 @@
 - [x] **Test**: `test/lifecycle.test.js` varsayılan sessiz görevin 6 saatten sonra da çalışmasını ve açık 30 dakika eşiğinin görevi iptal etmesini doğrular.
 - [x] **Sürüm yükseltmesi**: `package.json` / `package-lock.json` `2.33.4`.
 - [x] **Doğrulama kanıtı (2.33.4)**: `npm test` 267/267; `npm run check`; `npm run secrets` (115 dosya temiz); `npm audit --audit-level=moderate` (0 açık). `node bin/pool.js install` kısayolları ve 42 ajana skill dağıtımını yeniledi; `/api/health` → `ok`, sürüm `2.33.4`, 8 bağlantı, 28 model, 0 aktif görev. İki önceki Hydrogen çağrısı başarıyla tamamlandı; ilk 5–6 saat tahmini UTC/local dönüşüm hatasıydı, gerçek süre yaklaşık 2 saat 50 dakikaydı.
+
+## 2.34.0 — Görev oturumu, kapasite ve kalıcı çağrı geçmişi
+- [x] HTTP, MCP, CLI, yerel panel ve Remote takip mesajlarını aynı görev kuyruğuna bağladı. İstek anahtarıyla geri bulma, sıradan iptal, önceki CLI kapanmadan ikinci turu başlatmama ve kayıtlı native oturuma devam etme eklendi.
+- [x] Gönderen tanımı, oturum ve konuşma kimlikleri, son CLI çıktısı, kapanış durumu ve zaman damgaları görev ayrıntısında. Sessizlikte ilerleme doğrulanamadı bilgisi, işlem durumu ve kesin hata kodları ayrı gösterilir.
+- [x] Bellek ve süreç kapasitesi ayarlanabilir. Tamamlanan kayıtlar otomatik silinmez. Tek çağrı silme önce süreci kapatır. Toplu temizlik yalnızca seçili bitmiş çağrıları siler.
+- [x] Rapor dosyasının güncel metni görev içinden açılır. Model kataloğu üyelik ve filtreleri korur. ZCode 0.18.3 seçili native modeli ve oturum devamını doğruladı. Özel Tailscale HTTPS bağlantısı varsa Remote mikrofon akışı onu doğrudan kullanır.
+- [x] Doğrulama: 273/273 test geçti. Yerel HTTP yetkilendirmesi, kayıp gönderim anahtarı, sıradan iptal, süreç temizliği, bellek baskısı ve 500 görevli sahte yürütücü senaryosu kapsandı. Sözdizimi, gizli bilgi taraması ve bağımlılık denetimi geçti.

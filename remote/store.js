@@ -2,8 +2,6 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { existsSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync, fsyncSync, closeSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 
-const MAX_CHATS = 80;
-const MAX_MESSAGES_PER_CHAT = 200;
 const MAX_RECENT_FOLDERS = 16;
 const MAX_CONTEXT_CHARS = 3200;
 const DEVICE_SESSION_TTL_MS = 365 * 24 * 60 * 60 * 1000;
@@ -275,7 +273,6 @@ export class RemoteStore {
       messages: [],
     };
     this.state.chats.unshift(chat);
-    if (this.state.chats.length > MAX_CHATS) this.state.chats = this.state.chats.slice(0, MAX_CHATS);
     if (chat.workspace) this.recordRecentFolder(chat.workspace);
     else this.writeState();
     return chat;
@@ -360,7 +357,6 @@ export class RemoteStore {
     const now = new Date().toISOString();
     const entry = { id: randomUUID(), createdAt: now, ...message };
     chat.messages.push(entry);
-    if (chat.messages.length > MAX_MESSAGES_PER_CHAT) chat.messages = chat.messages.slice(-MAX_MESSAGES_PER_CHAT);
     if (chat.messages.length === 1 && entry.role === 'user' && chat.title === 'Yeni sohbet') {
       chat.title = String(entry.text || 'Yeni sohbet').replace(/\s+/g, ' ').trim().slice(0, 52) || 'Yeni sohbet';
     }

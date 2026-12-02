@@ -1124,7 +1124,7 @@ test('v2.29.0: readable stop/step summaries, latest-100 events, activeFirst call
   }
 });
 
-test('v2.29.0: native CLI session continuity reuses same session on same model/route and hands off summary on model switch', async () => {
+test('Remote chat recovers native session continuity and requires a new chat for another model', async () => {
   // 1. Adapter session extraction & resume argument building
   assert.equal(extractSessionId('agy', { event: 'init', init: { conversation_id: 'conv-agy-42' } }), 'conv-agy-42');
   assert.equal(extractSessionId('codex', { type: 'thread.started', thread_id: 'thr-codex-9' }), 'thr-codex-9');
@@ -1235,17 +1235,15 @@ test('v2.29.0: native CLI session continuity reuses same session on same model/r
         result: 'İlk görev tamamlandı.',
         events: [],
       });
-      const afterT1 = await (await fetch(`${base}/r/chats/${chat.id}`, { headers: { Cookie: cookie } })).json();
-      assert.equal(afterT1.chat.nativeSession?.sessionId, 'conv-agy-42');
-
-      // Turn 2: SAME route + SAME model + SAME workspace => resumes exact native CLI session directly (no summary wrapper!)
+      // The browser missed the final SSE update. The next send must recover it from Pool.
       const t2 = await (await fetch(`${base}/r/chats/${chat.id}/send`, {
         method: 'POST',
         headers: { Cookie: cookie, 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt: 'İkinci mesaj devam', workspace: ws, routeId: 'agy-local', modelId: 'gemini-4-neon' }),
       })).json();
       assert.equal(submitted[1].persistSession, true);
-      assert.equal(submitted[1].sessionId, 'conv-agy-42');
+      assert.equal(submitted[1].afterTaskId, t1.task.id);
+      assert.equal(t2.chat.nativeSession?.sessionId, 'conv-agy-42');
       assert.equal(submitted[1].prompt, 'İkinci mesaj devam');
       assert.equal(t2.assistantMessage.resumedSession, true);
 
@@ -1259,15 +1257,26 @@ test('v2.29.0: native CLI session continuity reuses same session on same model/r
       });
       await fetch(`${base}/r/chats/${chat.id}`, { headers: { Cookie: cookie } });
 
-      // Turn 3: Switch model/route to codex-local / gpt-6-astra => starts new session AND passes compact context summary!
-      const t3 = await (await fetch(`${base}/r/chats/${chat.id}/send`, {
+      const switched = await fetch(`${base}/r/chats/${chat.id}/send`, {
+        method: 'POST',
+        headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: 'Şimdi sen incele', workspace: ws, routeId: 'codex-local', modelId: 'gpt-6-astra' }),
+      });
+      assert.equal(switched.status, 409);
+      assert.equal((await switched.json()).error.code, 'SESSION_SCOPE_CHANGED');
+      const { chat: otherChat } = await (await fetch(`${base}/r/chats`, {
+        method: 'POST',
+        headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspace: ws }),
+      })).json();
+      const t3 = await (await fetch(`${base}/r/chats/${otherChat.id}/send`, {
         method: 'POST',
         headers: { Cookie: cookie, 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt: 'Şimdi sen incele', workspace: ws, routeId: 'codex-local', modelId: 'gpt-6-astra' }),
       })).json();
       assert.equal(submitted[2].persistSession, true);
       assert.equal(submitted[2].sessionId, undefined);
-      assert.match(submitted[2].prompt, /\[Önceki konuşma özeti — kısa bağlam\]/);
+      assert.doesNotMatch(submitted[2].prompt, /\[Önceki konuşma özeti — kısa bağlam\]/);
       assert.match(submitted[2].prompt, /Şimdi sen incele/);
       assert.equal(t3.assistantMessage.resumedSession, false);
 
@@ -1280,14 +1289,14 @@ test('v2.29.0: native CLI session continuity reuses same session on same model/r
         result: 'Codex incelemesi bitti.',
         events: [],
       });
-      await fetch(`${base}/r/chats/${chat.id}`, { headers: { Cookie: cookie } });
+      await fetch(`${base}/r/chats/${otherChat.id}`, { headers: { Cookie: cookie } });
 
-      const t4 = await (await fetch(`${base}/r/chats/${chat.id}/send`, {
+      const t4 = await (await fetch(`${base}/r/chats/${otherChat.id}/send`, {
         method: 'POST',
         headers: { Cookie: cookie, 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt: 'Bir soru daha', workspace: ws, routeId: 'codex-local', modelId: 'gpt-6-astra' }),
       })).json();
-      assert.equal(submitted[3].sessionId, 'thr-codex-9');
+      assert.equal(submitted[3].afterTaskId, t3.task.id);
 
       // Resumed turn fails with CLI_FAILED => nativeSession is cleared so retry won't get stuck on dead session
       taskResponses.set(t4.task.id, {
@@ -1298,7 +1307,7 @@ test('v2.29.0: native CLI session continuity reuses same session on same model/r
         errorDetail: 'session expired',
         events: [],
       });
-      const afterFail = await (await fetch(`${base}/r/chats/${chat.id}`, { headers: { Cookie: cookie } })).json();
+      const afterFail = await (await fetch(`${base}/r/chats/${otherChat.id}`, { headers: { Cookie: cookie } })).json();
       assert.equal(afterFail.chat.nativeSession, null);
     } finally {
       await remote.close();
@@ -1361,8 +1370,13 @@ test('v2.33.2: remote maps MODEL_NOT_IN_POOL to 403, preserves >60k attachment c
     const okData = await okRes.json();
     assert.equal(okData.userMessage.attachments[0].content.length, 75_000);
 
+    const { chat: otherChat } = await (await fetch(`${base}/r/chats`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workspace: ws }),
+    })).json();
     failPoolBoundary = true;
-    const deniedRes = await fetch(`${base}/r/chats/${chat.id}/send`, {
+    const deniedRes = await fetch(`${base}/r/chats/${otherChat.id}/send`, {
       method: 'POST',
       headers: { Cookie: cookie, 'Content-Type': 'application/json' },
       body: JSON.stringify({ prompt: 'Dene', workspace: ws, routeId: 'codex-local', modelId: 'unassigned' }),

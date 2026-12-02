@@ -3314,20 +3314,26 @@ async function refreshQuotas(routeId, { background = false } = {}) {
 $('refresh-quotas').addEventListener('click', () => { void refreshQuotas(); });
 
 const taskModeLabel = task => task.mode === 'execute' ? 'İcra · dosya / araç' : task.mode === 'response' ? 'Yanıt · analiz' : task.kind === 'write' ? 'Yazma · eski protokol' : 'Yanıt / okuma';
+const followUpDrafts = new Map();
 
 function taskDetails(task) {
   const metadata = element('dl', null, 'call-metadata');
   metadata.append(element('dt', 'Çalışma modu'), element('dd', taskModeLabel(task)));
   for (const [label, value] of [
     ['Durum', labels[task.state] || task.state],
-    ['Bekleme nedeni', ({ WORKSPACE_REVIEW_REQUIRED: 'Önceki dosya değişikliklerinin incelenmesi bekleniyor', WORKSPACE_BUSY: 'Çalışma klasöründe başka bir iş var', WORKER_LIMIT: 'Boş işçi bekleniyor' })[task.queueReason]],
+    ['Bekleme nedeni', ({ SESSION_BUSY: 'Önceki oturum turu kapanıyor', MEMORY_PRESSURE: 'Yeterli boş bellek bekleniyor', CAPACITY_LIMIT: 'Boş çalışma kapasitesi bekleniyor' })[task.queueReason]],
     ['Engelleyen görev', task.blockedBy],
     ['İstemci', task.clientLabel || 'Bilinmeyen istemci'],
+    ['Gönderenin tanımı', task.submitterDescription],
+    ['Görev kimliği', task.id],
+    ['Oturum kimliği', task.sessionId],
+    ['Konuşma kimliği', task.conversationId],
     ['Bağlantı', task.routeId],
     ['Model', task.modelId],
     ['Havuz', groupLabel(task.group)],
     ['Efor', effortLabel(task.effort)],
-    ['Başlangıç', new Date(task.created).toLocaleString('tr-TR')],
+    ['Gönderildi', new Date(task.created).toLocaleString('tr-TR')],
+    ['Tamamlandı', task.completedAt && new Date(task.completedAt).toLocaleString('tr-TR')],
     ['Son CLI çıktısı', new Date(task.lastActivity || task.updated || task.created).toLocaleString('tr-TR')],
     ['Çalışma klasörü', task.workspace],
     ['CLI’ın bildirdiği model', task.reportedModel],
@@ -3353,7 +3359,6 @@ function taskDetails(task) {
     const report = task.report;
     nodes.push(element('h3', 'İcra raporu'), element('p', `${({ completed: 'Tamamlandı', partial: 'Kısmen tamamlandı', blocked: 'Engellendi' })[report.status] || report.status} · ${report.summary}`, 'call-text'));
     for (const [title, rows] of [
-      ['Değişen dosyalar', report.files.map(row => `${row.path} — ${row.change}`)],
       ['Kontroller', report.checks.map(row => `${row.command} — ${({ passed: 'Başarılı', failed: 'Başarısız', not_run: 'Çalıştırılmadı' })[row.outcome]}`)],
       ['Araştırma kaynakları', report.research.map(row => `${row.source} — ${row.finding}`)],
       ['Engeller / kalan işler', report.blockers],
@@ -3363,6 +3368,41 @@ function taskDetails(task) {
       list.append(...(rows.length ? rows : ['Bildirilmedi.']).map(row => element('li', row)));
       nodes.push(list);
     }
+    const preview = element('div');
+    const files = element('ul', null, 'call-text');
+    for (const file of report.files) {
+      const item = element('li');
+      item.append(button(file.path, async () => {
+        const artifact = await call('task_file', { taskId: task.id, file: file.path });
+        preview.replaceChildren(element('h4', artifact.name), element('pre', artifact.binary ? `İkili çıktı · ${artifact.size} bayt` : artifact.content, 'call-text'));
+        if (artifact.truncated) preview.append(element('p', 'Büyük dosyanın ilk 512 KiB bölümü gösteriliyor.'));
+      }), document.createTextNode(` — ${file.change}`));
+      files.append(item);
+    }
+    if (report.files.length) nodes.push(element('h4', 'Değişen dosyalar'), files, preview);
+  }
+  if (task.progressUnknown) nodes.push(element('p', 'CLI süreci açık. Yeni çıktı olmadığı için ilerleme doğrulanamadı.'));
+  if (!activeStates.has(task.state) && task.outcomeVerified === false) nodes.push(element('p', 'CLI sonucu doğrulanamadı.'));
+  if (task.workspace && task.profile !== 'director' && (task.sessionId || activeStates.has(task.state))) {
+    const draft = followUpDrafts.get(task.id) || { clientLabel: '', submitterDescription: '', prompt: '', idempotencyKey: crypto.randomUUID() };
+    const box = element('div', null, 'call-text');
+    box.append(element('h3', 'Aynı oturuma mesaj'));
+    for (const [field, label, tag] of [['clientLabel', 'Gönderen', 'input'], ['submitterDescription', 'Gönderenin tanımı', 'input'], ['prompt', 'Takip mesajı', 'textarea']]) {
+      const control = element(tag);
+      control.value = draft[field];
+      control.addEventListener('input', () => { draft[field] = control.value; followUpDrafts.set(task.id, draft); });
+      const frame = element('label', label);
+      frame.append(control);
+      box.append(frame);
+    }
+    box.append(button('Gönder', async () => {
+      followUpDrafts.set(task.id, draft);
+      const next = await call('follow_up', { taskId: task.id, ...draft });
+      followUpDrafts.delete(task.id);
+      await refresh();
+      await openTask(next.id);
+    }));
+    nodes.push(box);
   }
   if (task.notifications?.length) nodes.push(element('h3', 'Bildirimler'), ...task.notifications.map(note => element('div', note, 'call-text')));
   if (task.errorDetail) nodes.push(element('h3', 'Araç hatası'), element('div', task.errorDetail, 'call-text call-error'));
@@ -3493,21 +3533,22 @@ function updateCardActivity() {
 }
 
 $('clear-history').addEventListener('click', () => void (async () => {
+  const choice = $('clear-history-category');
   const confirmed = await askConfirm({
     title: 'Çağrı geçmişini temizle',
-    message: 'Tamamlanan ve başarısız tüm çağrı kayıtları silinsin mi?',
+    message: `${choice.selectedOptions[0].textContent} silinsin mi?`,
     confirmLabel: 'Temizle',
     danger: true,
   });
   if (!confirmed) return;
   await action(async () => {
-    const result = await call('clear_history');
+    const result = await call('clear_history', { category: choice.value });
     if ($('detail').open) $('detail').close();
     $('detail').hidden = true;
     selectedTask = null;
     selectedTaskStamp = '';
     await refresh();
-    notice(`${result.removed} tamamlanan/başarısız çağrı temizlendi.`);
+    notice(`${result.removed} çağrı temizlendi.`);
   });
 })());
 $('clear-all-history')?.addEventListener('click', () => void (async () => {

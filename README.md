@@ -17,7 +17,7 @@ PWA sunucusudur. Gemini CLI desteği kaldırılmıştır.
 Havuz belli ise doğrudan çalıştırın; kaynak kodu veya bütün kataloğu taramak gerekmez:
 
 ```powershell
-cli-agent-pool run --mode execute --group medium --workspace "D:\projeler\uygulama" --prompt "İstenen değişikliği uygula ve ilgili kontrolleri çalıştır"
+cli-agent-pool run --client "Proje ajanı" --description "Uygulama koordinatörü" --mode execute --group medium --workspace "D:\projeler\uygulama" --prompt "İstenen değişikliği uygula ve ilgili kontrolleri çalıştır"
 cli-agent-pool pools --group medium
 ```
 
@@ -286,7 +286,7 @@ başlatır; kota, plan, etkinlik ve manuel havuz kuralları geçerlidir. İstemc
 bildirilmediyse tahmin edilmez. Sohbet/composer ve proje seçimi bu ekrandan kaldırıldı;
 ajanlar çalışma kökünü MCP/CLI üzerinden göndermeye devam eder.
 
-Tamamlanan çağrılar en fazla 7 gün ve son 500 kayıt sınırında tutulur.
+Tamamlanan çağrıların çıktıları siz veya yetkili çağıran silene kadar tutulur.
 Tamamlanma sonrası ve saatlik temizlik kayıtları, olayları ve idempotency anahtarlarını siler.
 Çağrılar ekranındaki “Tamamlananları temizle” düğmesi elle temizlik sağlar; aktif ve inceleme bekleyen işler korunur. Resmî web sohbeti bağlantıları Ayarlar'dadır; tarayıcı oturumu
 otomatik CLI çalışanı veya ücretsiz API erişimi sayılmaz.

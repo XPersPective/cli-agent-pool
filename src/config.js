@@ -53,6 +53,9 @@ export const configSchema = z.object({
   // Legacy configuration only; local projects require no Pool allowlist.
   workspaceRoots: z.array(z.string().min(1)).max(50).default([]),
   concurrency: z.unknown().optional(),
+  maxActiveTasks: z.number().int().min(1).max(500).default(500),
+  minFreeMemoryMiB: z.number().int().min(0).max(65536).default(1024),
+  estimatedTaskMemoryMiB: z.number().int().min(0).max(65536).default(128),
   // Accepted only to migrate old installations; omitted from parsed/saved output.
   groupingMode: z.unknown().optional(),
   selectionMode: z.unknown().optional(),
@@ -88,6 +91,7 @@ export const configSchema = z.object({
       id: label, alias: label, group: label,
       billing: z.enum(['free', 'paid_api']).optional(),
       enabled: z.boolean().default(true),
+      catalogAvailable: z.boolean().optional(),
       order: z.number().int().min(0).max(10000).optional(),
       efforts: z.array(label).max(10).default([]),
       variants: z.record(label, label).optional(),

@@ -22,6 +22,10 @@ Salt-okunur keşif uç noktaları `127.0.0.1` üzerinde ek anahtar gerektirmeden
 | Model önerisi | `GET /api/select?kind=write&mode=execute` | `pool_select` / `cli-agent-pool select --mode execute` |
 | Harita / hata yardımı | `GET /api/help?code=AUTH_REQUIRED` | `pool_help {code:"AUTH_REQUIRED"}` / `cli-agent-pool help-code --code AUTH_REQUIRED` |
 | Görev başlat / izle | `POST /api/tasks` · `GET /api/tasks/<id>` (Bearer token) | `pool_submit` · `pool_get_task` / `cli-agent-pool run` |
+| Anahtarla görev bul | `GET /api/tasks/by-key?idempotencyKey=KEY` | `pool_find_task` / `cli-agent-pool task --key KEY` |
+| Aynı oturuma takip mesajı | `POST /api/tasks/<id>/follow-up` | `pool_follow_up` / `cli-agent-pool run --after ID` |
+| Rapor dosyasını oku | `GET /api/tasks/<id>/file?file=PATH` | `pool_read_artifact` |
+| Görevi ve kayıtlı çıktısını sil | `DELETE /api/tasks/<id>` | `pool_delete_task` / `cli-agent-pool task ID --delete` |
 
 Sayfalarda nextOffset varsa sonraki sorgunun offset alanına koyun. Varsayılan
 12, en fazla 40 kayıt; boş sorgular bütün modelleri dökmez. Dış ajanlar yalnız
@@ -39,7 +43,7 @@ kategorilerinde olmayan modeller `MODEL_NOT_IN_POOL` ile reddedilir.
 Desteklenen bir `request.effort` kategori varsayılanını geçersiz kılar.
 
 ~~~json
-{"prompt":"İstenen değişikliği uygula ve kontrol et.","workspace":"D:/projeler/uygulama","kind":"write","mode":"execute","routeId":"qoder-local","modelId":"Qwen3.8-Flash","idempotencyKey":"implement-001"}
+{"prompt":"İstenen değişikliği uygula ve kontrol et.","workspace":"D:/projeler/uygulama","kind":"write","mode":"execute","routeId":"qoder-local","modelId":"Qwen3.8-Flash","clientLabel":"Proje ajanı","submitterDescription":"Uygulama koordinatörü","idempotencyKey":"implement-001"}
 ~~~
 
 Kategori isteği için routeId/modelId yerine group kullanın. Text/read işleri
@@ -53,7 +57,7 @@ cli-agent-pool pools
 cli-agent-pool pools --group research
 cli-agent-pool catalog --billing free
 cli-agent-pool catalog --view models --limit 8
-cli-agent-pool run --mode execute --group research --workspace "/project" --prompt "Görevi uygula"
+cli-agent-pool run --client "Proje ajanı" --description "Uygulama koordinatörü" --mode execute --group research --workspace "/project" --prompt "Görevi uygula"
 cli-agent-pool help-code --code AUTH_REQUIRED
 ~~~
 
@@ -80,10 +84,10 @@ karakter / tercihen 200 kelime hedefler (ayrıştırıcı tavanı 32.768 karakte
 Tam protokol ayrıntısı yalnız gerekirse paketli skill references/operations.md
 dosyasında bulunur.
 
-Paralelliği çağıran gönderdiği iş sayısıyla belirler; worker/kuyruk adet tavanı
-yoktur. Görevler varsayılan olarak zaman aşımı olmadan (`timeoutSeconds: 0`,
-oturum sonuna veya iptale kadar) çalışır; çağıran isterse pozitif `timeoutSeconds`
-belirleyebilir.
+Bağımsız görevler bellek ve kapasite sınırına kadar paralel başlar. Aynı konuşmaya
+takip mesajı sıraya alınır ve önceki CLI kapandıktan sonra kayıtlı oturumdan devam
+eder. Sıradaki mesajı kendi görev kimliğiyle iptal edin. Görevlerin varsayılan
+zaman sınırı yoktur. Çıktılar açıkça silinene kadar saklanır.
 
 Completed tasks expire after 7 days or the most recent 500 completed tasks. Keep needed reports externally; idempotency keys expire with their records. The UI can clear completed history while preserving active tasks.
 

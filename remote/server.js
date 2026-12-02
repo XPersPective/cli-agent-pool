@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { execFile } from 'node:child_process';
-import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { readWorkspaceArtifact } from '../src/artifacts.js';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir, networkInterfaces } from 'node:os';
 import path from 'node:path';
@@ -42,6 +43,7 @@ export async function detectTailscaleHttpsUrl(port = 43128, { run = execFileAsyn
     const web = data?.Web || {};
     const targetRe = new RegExp(`^https?:\\/\\/(?:127\\.0\\.0\\.1|localhost):${Number(port)}\\/?$`, 'i');
     for (const [hostPort, entry] of Object.entries(web)) {
+      if (data?.AllowFunnel?.[hostPort]) continue;
       const handlers = entry?.Handlers || {};
       const matched = Object.values(handlers).some(h => targetRe.test(String(h?.Proxy || '')));
       if (matched) {
@@ -367,12 +369,12 @@ function createPoolBridge(directory, customFetch = fetch) {
     liveQuota: routeId => requestPool(`/api/quotas/${encodeURIComponent(routeId)}?live=1`, { auth: true }),
     connections: () => requestPool('/api/connections', { auth: true }),
     tasks: (limit = 50) => requestPool(`/api/tasks?limit=${limit}&activeFirst=1`, { auth: true }),
-    task: (id, compact = false) => requestPool(`/api/tasks/${encodeURIComponent(id)}?compact=${compact ? '1' : '0'}`, { auth: true }),
-    submit: payload => requestPool('/api/tasks', { method: 'POST', body: payload, auth: true }),
+    task: (id, compact = false) => requestPool(`/api/tasks/${encodeURIComponent(id)}?compact=${compact ? '1' : '0'}`, { auth: true, timeoutMs: 8000 }),
+    submit: payload => requestPool('/api/tasks', { method: 'POST', body: payload, auth: true, timeoutMs: 15000 }),
     cancel: id => requestPool(`/api/tasks/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: {}, auth: true }),
     manageGet: () => managementRequest(directory, getConfig(), { operation: 'get' }),
     manageSave: (config, revision) => managementRequest(directory, getConfig(), { operation: 'save', config, revision }, { timeoutMs: 10_000 }),
-    clearHistory: () => managementRequest(directory, getConfig(), { operation: 'clear_history' }, { timeoutMs: 10_000 }),
+    clearHistory: category => managementRequest(directory, getConfig(), { operation: 'clear_history', category }, { timeoutMs: 10_000 }),
     deleteTask: taskId => managementRequest(directory, getConfig(), { operation: 'delete_task', taskId }, { timeoutMs: 10_000 }),
     resolveTask: (taskId, note = 'Remote arayüzünden incelenerek kapatıldı.') => managementRequest(directory, getConfig(), { operation: 'resolve', taskId, reviewed: true, note }, { timeoutMs: 10_000 }),
     refreshRouteAuth: routeId => managementRequest(directory, getConfig(), { operation: 'refresh_route_auth', routeId }, { timeoutMs: 30_000 }),
@@ -524,6 +526,7 @@ export function createRemoteServer({
 
   const unauthHtml = `<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CLI Agent Remote</title><style>body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px;background:#0b0d12;color:#edf1f7;font:15px/1.6 system-ui,sans-serif}.box{max-width:440px;padding:24px;border:1px solid #262d3d;border-radius:16px;background:#141821}h1{margin:0 0 10px;font-size:19px}p{margin:0 0 10px;color:#9aa6bd;font-size:14px}strong{color:#edf1f7}</style></head><body><div class="box"><h1>Yetkilendirme Gerekli</h1><p>Bu cihaz henüz eşleştirilmemiş veya tek kullanımlık bağlantı daha önce kullanılmış.</p><p><strong>Bilgisayarda açmak için:</strong> Masaüstündeki <strong>CLI Agent Remote</strong> kısayoluna çift tıklayın veya CLI Agent Pool üst çubuğundaki <strong>Remote Sohbet</strong> düğmesine basın.</p><p><strong>Telefonda açmak için:</strong> Bilgisayarda açılan CLI Agent Remote ekranından <strong>Telefon Bağla (QR)</strong> kodunu telefon kamerasıyla okutun.</p></div></body></html>`;
 
+  const chatSends = new Set();
   const syncTaskIntoChat = (chatId, taskId, task) => {
     if (!chatId || !taskId || !task) return;
     const evs = Array.isArray(task.events) ? task.events : [];
@@ -536,19 +539,31 @@ export function createRemoteServer({
       errorDetail: task.errorDetail || '',
       report: task.report || null,
       reportedModel: task.reportedModel || null,
+      conversationId: task.conversationId || null,
+      lastActivity: task.lastActivity || null,
+      completedAt: task.completedAt || null,
+      processState: task.processState || null,
+      outcomeVerified: task.outcomeVerified ?? null,
+      progressUnknown: task.progressUnknown ?? null,
       ...(task.sessionId ? { sessionId: task.sessionId } : {}),
       events: evs.slice(-30),
     });
     if (task.sessionId) {
       remoteStore.recordTaskSession(chatId, taskId, task.sessionId);
     }
-    if (
-      task.state === 'failed' &&
-      updatedMsg?.resumedSessionId &&
-      ['CLI_FAILED', 'INVALID_RESULT', 'PROTOCOL_ERROR'].includes(task.error)
-    ) {
-      remoteStore.clearChatNativeSession(chatId, updatedMsg.resumedSessionId);
+    if (task.state === 'failed' && updatedMsg?.resumedSession &&
+        /session.{0,32}(expired|not found|invalid|no longer exists)/i.test(task.errorDetail || '')) {
+      remoteStore.clearChatNativeSession(chatId, task.sessionId || updatedMsg.resumedSessionId);
     }
+  };
+  const refreshChatTasks = async chat => {
+    for (const msg of chat.messages) {
+      if (msg.role === 'assistant' && msg.taskId && !TERMINAL_STATES.has(msg.state)) {
+        try { syncTaskIntoChat(chat.id, msg.taskId, await pool.task(msg.taskId, false)); }
+        catch { /* Keep the stored task ID. A follow-up still goes through the Pool queue. */ }
+      }
+    }
+    return remoteStore.getChat(chat.id);
   };
 
   const handler = async (req, res) => {
@@ -763,7 +778,7 @@ export function createRemoteServer({
             consecutiveErrors = 0;
             const evs = Array.isArray(task.events) ? task.events : [];
             const lastSeq = evs.length ? (evs[evs.length - 1]?.seq ?? evs.length) : 0;
-            const stamp = `${task.state}:${task.updated}:${task.queueReason || ''}:${task.blockedBy || ''}:${task.sessionId || ''}:${evs.length}:${lastSeq}:${(task.result || '').length}:${task.error || ''}:${(task.errorDetail || '').length}`;
+            const stamp = `${task.state}:${task.updated}:${task.progressUnknown}:${task.queueReason || ''}:${task.blockedBy || ''}:${task.sessionId || ''}:${evs.length}:${lastSeq}:${(task.result || '').length}:${task.error || ''}:${(task.errorDetail || '').length}`;
             if (stamp !== lastStamp) {
               lastStamp = stamp;
               if (chatId) syncTaskIntoChat(chatId, taskId, task);
@@ -1025,20 +1040,11 @@ export function createRemoteServer({
         if (isSensitiveSystemPath(checkedWs.current, directory)) {
           throw new PoolError('WORKSPACE_DENIED', 'Hassas sistem veya uygulama veri klasörleri okunamaz.');
         }
-        const candidate = path.isAbsolute(rel) ? rel : path.resolve(checkedWs.current, rel);
-        let realFile;
-        try { realFile = realpathSync(candidate); } catch { throw new PoolError('NOT_FOUND', 'Dosya bulunamadı.'); }
-        if (!pathWithinRoot(realFile, checkedWs.current) || isSensitiveSystemPath(realFile, directory)) {
-          throw new PoolError('WORKSPACE_DENIED', 'Dosya seçili proje klasörünün dışında.');
-        }
-        const st = statSync(realFile);
-        if (!st.isFile()) throw new PoolError('INVALID_REQUEST', 'Seçilen yol bir dosya değil.');
-        const buf = readFileSync(realFile);
-        if (buf.subarray(0, Math.min(buf.length, 8192)).includes(0)) {
+        const artifact = readWorkspaceArtifact(checkedWs.current, rel, directory);
+        if (artifact.binary) {
           throw new PoolError('INVALID_REQUEST', 'İkili (binary) dosyalar metin önizleyicide açılamaz.');
         }
-        const content = buf.toString('utf8');
-        return sendJson(res, 200, { name: path.basename(realFile), path: realFile, size: st.size, content });
+        return sendJson(res, 200, artifact);
       }
 
       // POST /r/pool/membership — add or remove a model from a pool category
@@ -1102,15 +1108,7 @@ export function createRemoteServer({
           const chat = remoteStore.getChat(chatId);
           if (!chat) throw new PoolError('NOT_FOUND', 'Sohbet bulunamadı.');
           // Refresh any still-active task messages in this chat from pool
-          for (const msg of chat.messages) {
-            if (msg.role === 'assistant' && msg.taskId && !TERMINAL_STATES.has(msg.state)) {
-              try {
-                const live = await pool.task(msg.taskId, false);
-                syncTaskIntoChat(chatId, msg.taskId, live);
-              } catch { /* keep cached */ }
-            }
-          }
-          return sendJson(res, 200, { chat: remoteStore.getChat(chatId) });
+          return sendJson(res, 200, { chat: await refreshChatTasks(chat) });
         }
         if (req.method === 'PATCH' && !sub) {
           const body = await readJsonBody(req);
@@ -1123,9 +1121,24 @@ export function createRemoteServer({
           return sendJson(res, 200, { deleted: true });
         }
         if (req.method === 'POST' && sub === 'send') {
-          const chat = remoteStore.getChat(chatId);
+          let chat = remoteStore.getChat(chatId);
           if (!chat) throw new PoolError('NOT_FOUND', 'Sohbet bulunamadı.');
           const body = await readJsonBody(req);
+          if (chatSends.has(chatId)) throw new PoolError('CHAT_BUSY', 'Önceki mesaj kaydediliyor. Aynı istek anahtarıyla tekrar deneyin.');
+          chatSends.add(chatId);
+          try {
+          chat = await refreshChatTasks(chat);
+          if (!chat) throw new PoolError('NOT_FOUND', 'Sohbet bulunamadı.');
+          const requestKey = body.idempotencyKey;
+          if (requestKey !== undefined && (typeof requestKey !== 'string' || !/^[a-zA-Z0-9_.:-]{8,80}$/.test(requestKey))) {
+            throw new PoolError('INVALID_REQUEST', 'Geçerli bir istek anahtarı gerekli.');
+          }
+          const requestDigest = requestKey && createHash('sha256').update(JSON.stringify(body)).digest('hex');
+          const priorMessage = requestKey && chat.messages.find(msg => msg.role === 'assistant' && msg.requestKey === requestKey);
+          if (priorMessage) {
+            if (priorMessage.requestDigest !== requestDigest) throw new PoolError('IDEMPOTENCY_CONFLICT', 'Aynı anahtar farklı bir mesajla kullanıldı.');
+            return sendJson(res, 200, { chat, assistantMessage: priorMessage, task: await pool.task(priorMessage.taskId) });
+          }
           const rawPrompt = String(body.prompt || '').trim();
           const rawAttachments = Array.isArray(body.attachments) ? body.attachments : [];
           const cleanAttachments = [];
@@ -1183,6 +1196,13 @@ export function createRemoteServer({
           const reqModelId = body.modelId ? String(body.modelId) : '';
           const reqGroup = body.group ? String(body.group) : '';
           const candidateSession = chat.nativeSession?.sessionId ? chat.nativeSession : null;
+          const previousTurn = chat.messages.findLast(msg => msg.role === 'assistant' && msg.taskId);
+          const anchored = includeContext && previousTurn && (previousTurn.workspace || '') === chatWsKey
+            && (!reqRouteId || reqRouteId === previousTurn.routeId) && (!reqModelId || reqModelId === previousTurn.modelId)
+            && (!reqGroup || !previousTurn.group || reqGroup === previousTurn.group);
+          if (previousTurn && !anchored) {
+            throw new PoolError('SESSION_SCOPE_CHANGED', 'Bu sohbet ilk bağlantısıyla devam eder. Başka bir model veya proje için yeni sohbet açın.');
+          }
 
           let resumeSession = null;
           if (includeContext && candidateSession?.sessionId && (candidateSession.workspace || '') === chatWsKey) {
@@ -1195,7 +1215,7 @@ export function createRemoteServer({
             }
           }
 
-          const finalPrompt = resumeSession
+          const finalPrompt = resumeSession || anchored
             ? combinedUserPrompt
             : (() => {
                 const builtPrompt = buildCompactPrompt(chat, combinedUserPrompt, includeContext);
@@ -1209,19 +1229,21 @@ export function createRemoteServer({
           const taskReq = {
             prompt: finalPrompt,
             workspace: canonicalWorkspace,
-            kind,
-            ...(mode ? { mode } : {}),
+            kind: anchored ? (previousTurn.kind || kind) : kind,
+            ...((anchored ? previousTurn.mode : mode) ? { mode: anchored ? previousTurn.mode : mode } : {}),
             ...(reqGroup ? { group: reqGroup } : {}),
-            ...(resumeSession ? { routeId: resumeSession.routeId, modelId: resumeSession.modelId } : {
+            ...(anchored ? { afterTaskId: previousTurn.taskId, routeId: previousTurn.routeId, modelId: previousTurn.modelId }
+              : resumeSession ? { routeId: resumeSession.routeId, modelId: resumeSession.modelId } : {
               ...(reqRouteId ? { routeId: reqRouteId } : {}),
               ...(reqModelId ? { modelId: reqModelId } : {}),
             }),
             ...(cleanEffort ? { effort: cleanEffort } : {}),
             persistSession: true,
-            ...(resumeSession ? { sessionId: resumeSession.sessionId } : {}),
+            ...(!anchored && resumeSession ? { sessionId: resumeSession.sessionId } : {}),
             timeoutSeconds,
             clientLabel: `Remote (${device.label})`,
-            idempotencyKey: `remote-${randomUUID()}`,
+            submitterDescription: 'Eşleştirilmiş Remote sohbeti',
+            idempotencyKey: `remote-${chatId}-${requestKey || randomUUID()}`,
           };
 
           const submitted = await pool.submit(taskReq);
@@ -1259,6 +1281,12 @@ export function createRemoteServer({
             role: 'assistant',
             text: '',
             taskId: submitted.id,
+            requestKey: requestKey || null,
+            requestDigest: requestDigest || null,
+            conversationId: submitted.conversationId || null,
+            afterTaskId: submitted.afterTaskId || null,
+            clientLabel: taskReq.clientLabel,
+            submitterDescription: taskReq.submitterDescription,
             routeId: submitted.routeId,
             modelId: submitted.modelId,
             adapter: routeMeta.adapter,
@@ -1269,11 +1297,11 @@ export function createRemoteServer({
             workspace: hasProject ? canonicalWorkspace : '',
             group: submitted.group || reqGroup || null,
             effort: (submitted.effort && submitted.effort !== 'default') ? submitted.effort : (cleanEffort || null),
-            kind,
-            mode,
+            kind: taskReq.kind,
+            mode: taskReq.mode,
             sessionId: submitted.sessionId || (resumeSession ? resumeSession.sessionId : null),
             resumedSessionId: resumeSession ? resumeSession.sessionId : null,
-            resumedSession: Boolean(resumeSession),
+            resumedSession: Boolean(resumeSession || anchored),
             state: submitted.state || 'queued',
             queueReason: submitted.queueReason || null,
             blockedBy: submitted.blockedBy || null,
@@ -1285,7 +1313,7 @@ export function createRemoteServer({
           });
           if (submitted.sessionId) {
             remoteStore.recordTaskSession(chatId, submitted.id, submitted.sessionId);
-          } else if (!resumeSession) {
+          } else if (!resumeSession && !anchored) {
             // Switched model/route/workspace: clear old nativeSession until the new CLI emits its own sessionId
             remoteStore.clearChatNativeSession(chatId);
           }
@@ -1295,12 +1323,18 @@ export function createRemoteServer({
             assistantMessage: assistantMsg,
             task: submitted,
           });
+          } finally {
+            chatSends.delete(chatId);
+          }
         }
       }
 
       // Clear completed call history
       if (req.method === 'POST' && pathname === '/r/tasks/clear') {
-        return sendJson(res, 200, await pool.clearHistory());
+        const category = url.searchParams.get('category') || 'all';
+        if (!['all', 'succeeded', 'failed'].includes(category))
+          throw new PoolError('INVALID_REQUEST', 'Geçersiz çağrı geçmişi kategorisi.');
+        return sendJson(res, 200, await pool.clearHistory(category));
       }
 
       // Tasks direct inspect, delete, resolve & cancel

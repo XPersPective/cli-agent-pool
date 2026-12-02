@@ -24,7 +24,7 @@ function setup(t, options = {}) {
   const store = new Store(':memory:');
   let now=Date.now();
   const runs=[];
-  const pool=new Pool(config,store,{directory:root,checkAuth:async()=>{},fingerprint:async()=> 'same',settleMs:0,
+  const pool=new Pool(config,store,{directory:root,freeMemory:()=>16*1024**3,checkAuth:async()=>{},fingerprint:async()=> 'same',settleMs:0,
     watchdog:{autoTick:false,now:()=>now,...options.watchdog},
     execute:(route,model,task,python,progress,directory,context)=>{let finish;const done=new Promise(resolve=>{finish=resolve;});runs.push({task,progress,context,finish});return{cancel:reason=>finish({error:reason}),done};},...options.dependencies});
   t.after(async()=>{await pool.close();store.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:100});});
@@ -146,7 +146,7 @@ test('MCP capability discovery and owner/worker/director authority, self ack and
  const denied=await director.callTool({name:'pool_preflight',arguments:{routeId:'native',workspace:f.workspace}});assert.equal(denied.isError,true);assert.match(denied.content[0].text,/OWNER_ONLY/);
  const scope=await preflightScope(f.pool,{routeId:'native',workspace:f.workspace});
  f.store.savePreflight(scope.scope,{key:scope.key,status:'ready',capabilities:{},observedAt:new Date().toISOString()});
- const successorResult=await director.callTool({name:'pool_submit',arguments:{prompt:'continue',workspace:f.workspace,kind:'write',mode:'execute',profile:'director',routeId:'native',idempotencyKey:'director-successor-auth'}});
+ const successorResult=await director.callTool({name:'pool_submit',arguments:{prompt:'continue',workspace:f.workspace,kind:'write',mode:'execute',profile:'director',routeId:'native',clientLabel:'Test',submitterDescription:'Director fixture',idempotencyKey:'director-successor-auth'}});
  assert.equal(successorResult.isError,undefined,JSON.stringify(successorResult));
  const successor=successorResult.structuredContent.data;
  assert.ok(['queued','starting','running'].includes(successor.state));assert.equal(successor.parentTaskId,null);
@@ -162,7 +162,7 @@ test('MCP capability discovery and owner/worker/director authority, self ack and
  const blocked=await markerWorker.callTool({name:'pool_submit',arguments:{prompt:'x',workspace:f.workspace,kind:'write',mode:'execute',profile:'director',routeId:'native',idempotencyKey:'worker-owner-denied'}});
  assert.equal(blocked.isError,true);assert.match(blocked.content[0].text,/OWNER_ONLY/);
  const stale=await client({'X-Pool-Task':'f'.repeat(64)});
- const staleResult=await stale.callTool({name:'pool_submit',arguments:{prompt:'x',workspace:f.workspace,kind:'read',idempotencyKey:'stale-token-denied'}});
+ const staleResult=await stale.callTool({name:'pool_submit',arguments:{prompt:'x',workspace:f.workspace,kind:'read',clientLabel:'Test',submitterDescription:'MCP fixture',idempotencyKey:'stale-token-denied'}});
  assert.equal(staleResult.isError,true);assert.match(staleResult.content[0].text,/TASK_TOKEN_LOST/);
 });
 

@@ -51,10 +51,15 @@ export const apiIndex = port => ({
   },
   token: {
     header: 'Authorization: Bearer <access-token file in data directory>; or use the cli-agent-pool CLI (handles it)',
-    'POST /api/tasks': 'pool_submit body {prompt,workspace,kind,mode?,routeId?,modelId?,group?,effort?,idempotencyKey}',
+    'POST /api/tasks': 'pool_submit with prompt, workspace, kind, clientLabel, submitterDescription and idempotencyKey',
+    'GET /api/tasks/by-key?idempotencyKey=KEY': 'recover a submission',
+    'POST /api/tasks/<id>/follow-up': 'queue a turn in the same session with prompt, clientLabel, submitterDescription and idempotencyKey',
     'GET /api/tasks/<id>': 'compact task state/result (?compact=0 full)',
     'GET /api/tasks': 'history (?limit=&offset=)',
     'POST /api/tasks/<id>/cancel': 'cancel',
+    'DELETE /api/tasks/<id>': 'close any active process and delete the task record and its output',
+    'POST /api/tools/pool_resources': 'local capacity and history totals (empty JSON object)',
+    'GET /api/tasks/<id>/file?file=PATH': 'read a file listed in the task report',
     'POST /api/tools/<tool>': 'any pool tool, JSON body = arguments',
   },
   notes: 'Responses are compact JSON; errors are {error:{code,message,help}}. Pages: limit<=40 (default 12), nextOffset -> offset.',
@@ -82,8 +87,12 @@ function route(method, segments, url) {
   if (head === 'tasks') {
     if (!id && get) return { tool: 'pool_list_tasks', args, token: true };
     if (!id && post) return { tool: 'pool_submit', body: true, token: true };
+    if (id === 'by-key' && !action && get) return { tool: 'pool_find_task', args, token: true };
     if (id && !action && get) return { tool: 'pool_get_task', args: { ...args, taskId: id }, token: true };
     if (id && action === 'cancel' && post) return { tool: 'pool_cancel_task', args: { taskId: id }, token: true };
+    if (id && action === 'follow-up' && post) return { tool: 'pool_follow_up', body: true, args: { taskId: id }, token: true };
+    if (id && action === 'file' && get) return { tool: 'pool_read_artifact', args: { taskId: id, file: args.file }, token: true };
+    if (id && !action && method === 'DELETE') return { tool: 'pool_delete_task', args: { taskId: id }, token: true };
   }
   if (head === 'tools' && id && !action) {
     if (post) return { tool: id, body: true, token: true };
@@ -120,7 +129,11 @@ export async function handleApi({ pool, tools, invoke, method, url, authorized, 
     const value = compactModel(pool, model);
     return { status: 200, body: authorized ? value : stripEmails(value) };
   }
-  const args = target.body ? await readBody() : target.args;
+  const body = target.body ? await readBody() : null;
+  if (target.body && (!body || typeof body !== 'object' || Array.isArray(body))) {
+    throw new PoolError('INVALID_REQUEST', 'JSON nesnesi gerekli.');
+  }
+  const args = target.body ? { ...body, ...target.args } : target.args;
   const value = await invoke(tools, target.tool, args);
   return { status: 200, body: authorized ? value : stripEmails(value) };
 }

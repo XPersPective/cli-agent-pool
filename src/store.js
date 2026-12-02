@@ -34,7 +34,6 @@ export class Store {
       this.db.prepare("UPDATE tasks SET state='failed', error='INTERRUPTED', updated=? WHERE state IN ('starting','running','cancelling')").run(interruptedAt);
       this.db.prepare("UPDATE tasks SET state='failed', error=COALESCE(NULLIF(error,''), 'MANUALLY_RESOLVED'), updated=? WHERE state='needs_review'").run(interruptedAt);
       this.recoverHooks();
-      this.pruneHistory();
     } catch (error) {
       try { this.db?.close(); } catch { /* ignore */ }
       try { this.owner.close(); } catch { /* ignore */ }
@@ -45,7 +44,25 @@ export class Store {
   get(id) { return this.db.prepare('SELECT * FROM tasks WHERE id=?').get(id); }
   list(limit = 50, offset = 0, activeFirst = false) { return this.db.prepare("SELECT id,state,created,updated,error,(SELECT detail FROM events e WHERE e.task_id=tasks.id AND e.kind='original_error' ORDER BY e.seq DESC LIMIT 1) AS originalError,workspace,json_extract(request,'$.routeId') AS routeId,json_extract(request,'$.modelId') AS modelId,json_extract(request,'$.kind') AS kind,json_extract(request,'$.mode') AS mode,json_extract(request,'$.group') AS 'group',json_extract(request,'$.effort') AS effort,json_extract(request,'$.clientLabel') AS clientLabel,json_extract(request,'$.idleTimeoutSeconds') AS idleTimeoutSeconds FROM tasks ORDER BY "+(activeFirst?"state IN ('queued','starting','running','cancelling') DESC, ":'')+"created DESC, rowid DESC LIMIT ? OFFSET ?").all(limit, offset); }
   touch(id, time = new Date().toISOString()) { this.db.prepare('UPDATE tasks SET updated=? WHERE id=?').run(time, id); }
+  recordActivity(id, time) {
+    const changed = this.db.prepare("UPDATE events SET time=? WHERE task_id=? AND kind='activity'").run(time, id).changes;
+    if (!changed) this.db.prepare("INSERT INTO events(task_id,time,kind,detail) VALUES(?,?,'activity','CLI output')").run(id, time);
+    this.touch(id, time);
+  }
+  lastActivity(id) {
+    return this.db.prepare("SELECT MAX(time) AS time FROM events WHERE task_id=? AND (kind IN ('activity','progress','session') OR (kind='state' AND detail='running'))").get(id)?.time;
+  }
   queued() { return this.db.prepare("SELECT * FROM tasks WHERE state='queued' ORDER BY created, rowid").all(); }
+  resourceUsage() {
+    const pageSize = this.db.prepare('PRAGMA page_size').get().page_size;
+    const pages = this.db.prepare('PRAGMA page_count').get().page_count;
+    const free = this.db.prepare('PRAGMA freelist_count').get().freelist_count;
+    return { records: this.db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n,
+      allocatedBytes: pages * pageSize, usedBytes: (pages - free) * pageSize };
+  }
+  hasWaitingFollowup(id) {
+    return Boolean(this.db.prepare("SELECT 1 FROM tasks WHERE state='queued' AND json_extract(request,'$.afterTaskId')=? LIMIT 1").get(id));
+  }
   held() { return this.db.prepare("SELECT id,state,workspace,json_extract(request,'$.kind') AS kind FROM tasks WHERE state IN ('starting','running','cancelling')").all(); }
   insert(task) {
     const now = new Date().toISOString();
@@ -61,7 +78,6 @@ export class Store {
   update(id, state, result = null, error = null) {
     this.db.prepare('UPDATE tasks SET state=?,result=?,error=?,updated=? WHERE id=?').run(state, result, error, new Date().toISOString(), id);
     this.event(id, 'state', state);
-    if (['succeeded','failed','timed_out','cancelled'].includes(state)) this.pruneHistory();
   }
   event(id, kind, detail) {
     const time = new Date().toISOString();
@@ -77,6 +93,9 @@ export class Store {
   notifications(id) { return this.db.prepare("SELECT detail FROM events WHERE task_id=? AND kind='notification' ORDER BY seq DESC LIMIT 10").all(id).map(row => row.detail); }
   reportedModel(id) { return this.db.prepare("SELECT detail FROM events WHERE task_id=? AND kind='progress' AND detail LIKE 'model:%' ORDER BY seq DESC LIMIT 1").get(id)?.detail.slice(6) || null; }
   sessionId(id) { return this.db.prepare("SELECT detail FROM events WHERE task_id=? AND kind='session' ORDER BY seq DESC LIMIT 1").get(id)?.detail || null; }
+  bindSession(id, request) {
+    this.db.prepare('UPDATE tasks SET request=? WHERE id=?').run(JSON.stringify(request), id);
+  }
   errorDetail(id) { return this.db.prepare("SELECT detail FROM events WHERE task_id=? AND kind='error_detail' ORDER BY seq DESC LIMIT 1").get(id)?.detail || null; }
   originalError(id) { return this.db.prepare("SELECT detail FROM events WHERE task_id=? AND kind='original_error' ORDER BY seq DESC LIMIT 1").get(id)?.detail || null; }
   interrupted() { return this.db.prepare("SELECT * FROM tasks WHERE state='needs_review' AND error='INTERRUPTED' ORDER BY rowid").all(); }
@@ -87,7 +106,7 @@ export class Store {
   deleteTask(id) {
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      const row = this.db.prepare("SELECT id FROM tasks WHERE id=? AND state IN ('succeeded','failed','timed_out','cancelled') AND id NOT IN (SELECT task_id FROM exit_hooks WHERE state!='done')").get(id);
+      const row = this.db.prepare("SELECT id FROM tasks WHERE id=? AND state IN ('succeeded','failed','timed_out','cancelled') AND id NOT IN (SELECT task_id FROM exit_hooks WHERE state!='done') AND id NOT IN (SELECT json_extract(request,'$.afterTaskId') FROM tasks WHERE state='queued' AND json_extract(request,'$.afterTaskId') IS NOT NULL)").get(id);
       if (!row) { this.db.exec('ROLLBACK'); return { removed: 0 }; }
       this.db.prepare('DELETE FROM events WHERE task_id=?').run(id);
       this.db.prepare('DELETE FROM exit_hooks WHERE task_id=?').run(id);
@@ -96,17 +115,22 @@ export class Store {
       return { removed };
     } catch (error) { this.db.exec('ROLLBACK'); throw error; }
   }
-  pruneHistory(before = new Date(Date.now()-7*86400_000).toISOString()) {
-    // Expire completed records and their admission keys together; never erase quarantine.
+  clearHistory(category = 'all') {
+    const terminal = {
+      all: "'succeeded','failed','timed_out','cancelled'",
+      succeeded: "'succeeded'",
+      failed: "'failed','timed_out','cancelled'",
+    };
+    if (!Object.hasOwn(terminal, category)) throw new TypeError('Unknown history category');
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      const expired = "SELECT id FROM tasks WHERE state IN ('succeeded','failed','timed_out','cancelled') AND id NOT IN (SELECT task_id FROM exit_hooks WHERE state!='done') AND (updated<? OR id IN (SELECT id FROM tasks WHERE state IN ('succeeded','failed','timed_out','cancelled') ORDER BY updated DESC,rowid DESC LIMIT -1 OFFSET 500))";
-      this.db.prepare('DELETE FROM events WHERE task_id IN ('+expired+')').run(before);
-      this.db.prepare('DELETE FROM exit_hooks WHERE task_id IN ('+expired+')').run(before);
-      const removed = this.db.prepare('DELETE FROM tasks WHERE id IN ('+expired+')').run(before).changes;
+      const selected = `SELECT id FROM tasks WHERE state IN (${terminal[category]}) AND id NOT IN (SELECT task_id FROM exit_hooks WHERE state!='done') AND id NOT IN (SELECT json_extract(request,'$.afterTaskId') FROM tasks WHERE state='queued' AND json_extract(request,'$.afterTaskId') IS NOT NULL)`;
+      const removed = this.db.prepare(`DELETE FROM tasks WHERE id IN (${selected}) RETURNING id`).all();
+      if (removed.length) {
+        this.db.exec('DELETE FROM events WHERE NOT EXISTS (SELECT 1 FROM tasks WHERE tasks.id=events.task_id); DELETE FROM exit_hooks WHERE NOT EXISTS (SELECT 1 FROM tasks WHERE tasks.id=exit_hooks.task_id);');
+      }
       this.db.exec('COMMIT');
-      if (removed > 0) { try { this.db.exec('PRAGMA wal_checkpoint(PASSIVE)'); } catch { /* Best-effort WAL maintenance */ } }
-      return { removed };
+      return { removed: removed.length };
     } catch(error){this.db.exec('ROLLBACK');throw error;}
   }
   preflightForTask(id) {
@@ -125,6 +149,5 @@ export class Store {
     this.db.exec("UPDATE exit_hooks SET state='done' WHERE state='running'");
   }
   children(parentId) { return this.db.prepare("SELECT id,state,error,created FROM tasks WHERE json_extract(request,'$.parentTaskId')=? ORDER BY rowid").all(parentId); }
-  clearHistory() { return this.pruneHistory('9999-01-01'); }
   close() { this.db.close(); this.owner.close(); }
 }

@@ -122,8 +122,8 @@ test('stdio MCP connector shares the HTTP owner without putting secrets in tool 
   const client = new Client({ name: 'stdio-test', version: '1.0.0' });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [fileURLToPath(new URL('../bin/pool.js', import.meta.url)), 'stdio'], env: { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => ['PATH', 'SystemRoot', 'SYSTEMROOT', 'TEMP', 'TMP'].includes(name))), CLI_AGENT_POOL_HOME: root }, stderr: 'pipe' }));
   t.after(() => client.close());
-  assert.equal((await client.listTools()).tools.length, 19);
-  const response = await client.callTool({ name: 'pool_submit', arguments: { prompt: 'Test through stdio', workspace: root, kind: 'read', idempotencyKey: 'stdio-test-123' } });
+  assert.equal((await client.listTools()).tools.length, 24);
+  const response = await client.callTool({ name: 'pool_submit', arguments: { prompt: 'Test through stdio', workspace: root, kind: 'read', clientLabel: 'Test', submitterDescription: 'stdio fixture', idempotencyKey: 'stdio-test-123' } });
   assert.ok(!response.isError);
   assert.equal(pool.list()[0].id, response.structuredContent.data.id);
 });
@@ -164,8 +164,8 @@ test('real MCP client discovers tools and executes shell-free fake CLI through p
   await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
   t.after(() => client.close());
   const tools = await client.listTools();
-  assert.equal(tools.tools.length, 19);
-  const input = { prompt: 'Read only', workspace: root, kind: 'read', idempotencyKey: 'mcp-request-123' };
+  assert.ok(tools.tools.some(tool => tool.name === 'pool_follow_up'));
+  const input = { prompt: 'Read only', workspace: root, kind: 'read', clientLabel: 'Test', submitterDescription: 'MCP fixture', idempotencyKey: 'mcp-request-123' };
   const first = await client.callTool({ name: 'pool_submit', arguments: input });
   assert.ok(!first.isError);
   const task = first.structuredContent.data;
@@ -205,7 +205,7 @@ test('MCP exposes pool-only discovery, custom category pages and strict pool/cat
   assert.equal(selected.structuredContent.data.selected.modelId,'test-model');
   const unassignedSelect=await client.callTool({name:'pool_select',arguments:{kind:'read',modelId:'unassigned-model'}});
   assert.equal(JSON.parse(unassignedSelect.content[0].text).error.code,'MODEL_NOT_IN_POOL');
-  const unassignedSubmit=await client.callTool({name:'pool_submit',arguments:{prompt:'Try unassigned',workspace:root,kind:'read',routeId:'test',modelId:'unassigned-model',idempotencyKey:'mcp-unassigned-001'}});
+  const unassignedSubmit=await client.callTool({name:'pool_submit',arguments:{prompt:'Try unassigned',workspace:root,kind:'read',routeId:'test',modelId:'unassigned-model',clientLabel:'Test',submitterDescription:'MCP fixture',idempotencyKey:'mcp-unassigned-001'}});
   assert.equal(JSON.parse(unassignedSubmit.content[0].text).error.code,'MODEL_NOT_IN_POOL');
   const error=await client.callTool({name:'pool_select',arguments:{kind:'read',group:'missing'}});
   const payload=JSON.parse(error.content[0].text);assert.equal(payload.error.code,'CATEGORY_NOT_FOUND');assert.equal(payload.error.help.tool,'pool_help');

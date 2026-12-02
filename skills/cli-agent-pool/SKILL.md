@@ -24,7 +24,7 @@ If connection is refused, run `cli-agent-pool ensure` once to auto-start the dae
 
 - MCP: `pool_list_pools` (primary), `pool_select`, `pool_submit`, `pool_get_task`, `pool_catalog` (pool-only filter), `pool_quota_overview`, `pool_get_quotas`, `pool_help`.
 - **Pool-only boundary:** Agents may ONLY discover, select, and run models assigned to owner pool categories (`pool_list_pools`). Unassigned catalog models are for owner UI management only and fail closed with `MODEL_NOT_IN_POOL`. When the user names a pool category (`group`), that explicit category strictly overrides defaults (never fall back to another category or unassigned catalog).
-- Submit tasks with `pool_submit` (or `cli-agent-pool run` / `POST /api/tasks` with `Authorization: Bearer <access-token>`): `prompt`, absolute `workspace`, `kind` (`write`+`mode:execute` to edit/check, `read` to review, `text` for reasoning), and a durable `idempotencyKey`. `group` strictly enforces a category; `routeId`+`modelId` pins a pooled model.
+- Submit with `pool_submit`, `cli-agent-pool run`, or token-authenticated `POST /api/tasks`. Supply `clientLabel` (your name or tool), `submitterDescription` (your role), `prompt`, absolute `workspace`, `kind`, and a durable `idempotencyKey`. Use `write` plus `mode:execute` for edits. The CLI flags are `--client` and `--description`. `group` enforces a category. `routeId` and `modelId` pin a pooled model.
 - Each CLI account is its own route (`routeId`, `account`, and `email` when authenticated via MCP/CLI/Bearer). Disabled, hidden, settings-filtered, and unassigned models stay excluded.
 
 ~~~sh
@@ -34,12 +34,13 @@ cli-agent-pool quotas --route codex-local --live
 cli-agent-pool pools --group research
 cli-agent-pool catalog --billing free --kind write --limit 8
 cli-agent-pool model --route qoder-local --model Qwen3.8-Flash
-cli-agent-pool run --mode execute --workspace "/absolute/project" --route qoder-local --model Qwen3.8-Flash --prompt "Implement the requested change and run relevant checks"
+cli-agent-pool run --client "Calling agent" --description "Implementation owner" --mode execute --workspace "/absolute/project" --route qoder-local --model Qwen3.8-Flash --prompt "Implement the requested change and run relevant checks"
 cli-agent-pool stop
 ~~~
 
-Poll `pool_get_task {taskId}` (or `GET /api/tasks/<id>`); results default to `compact:true`.
-Lost response: reuse identical content/key; `queued`/`running` means resume, never duplicate a started write.
+Poll `pool_get_task {taskId}`, `GET /api/tasks/<id>`, or `cli-agent-pool task <id>`. Recover a lost submit response using `pool_find_task {idempotencyKey}`. Inspect `queueReason`, `blockedBy`, `progressUnknown`, `processState` and `outcomeVerified`. Silence alone does not confirm a hang.
+
+To continue the same native session, use `pool_follow_up` with `taskId`, `prompt`, `clientLabel`, `submitterDescription` and a fresh `idempotencyKey`, or run with `--after <task-id>`. Cancel that follow-up by its own task ID. The result gives `conversationId` and the native `sessionId` once known. Project files remain in the workspace. Use `pool_read_artifact` for a file named in the report and delete old records explicitly with `cli-agent-pool task <id> --delete` once output is no longer needed.
 Problems: `GET /api/help?code=<CODE>` or `pool_help {code}`; load `compact:false` only when compact diagnostics are insufficient.
 
 Native CLI tools/permissions, billing, and quota reserves apply. No paid API fallback, copied credentials, or native permission bypass. Pool does not impose workspace locks or `needs_review` quarantine; callers coordinate concurrent writers (e.g. distinct worktrees) and avoid recursive Pool delegation.

@@ -7,7 +7,7 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { configView, saveConfig, configSchema, PoolError, dataDirectory } from './config.js';
-import { discover, routeCatalog, importDiscoveredRoutes, loginCommands, mergeCatalogModels, migrateFilterAliases, routeCommand, accountLoggedIn, routeAccountEmail, quota } from './adapters.js';
+import { discover, routeCatalog, importDiscoveredRoutes, loginCommands, mergeCatalogModels, routeCommand, accountLoggedIn, routeAccountEmail, quota } from './adapters.js';
 import { nextAccountRoute, isolatedLoginRoute, prepareWslProfile, prepareNativeAgyProfile } from './accounts.js';
 import { accountProfileAdapters, clearProfileAuth, clearProfileDirectory, wslPrefix, wslLoginPath } from './profiles.js';
 import { codexControl } from './codex-control.js';
@@ -15,6 +15,7 @@ import { saveSecret, hasSecret, deleteSecret } from './secrets-store.js';
 import { childEnvironment, resolveWindowsPython, runProcess } from './process.js';
 import { installDesktopAndSkills, scheduleServiceRestart, checkUpdateStatus, readInstalledVersion, updateNeedsRestart, ensureRemoteDaemon, openRemoteWindow, windowsConsoleHostStatus, applyWindowsConsoleHostFix } from './daemon.js';
 import { compactModel } from './catalog.js';
+import { z } from 'zod';
 
 const winLoginScript = fileURLToPath(new URL('./winlogin.py', import.meta.url));
 
@@ -116,11 +117,11 @@ const ownerDirectorOperations = Object.assign(Object.create(null), {
 export function managementOperation(pool, management, body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new PoolError('INVALID_OPERATION', 'Geçersiz yönetim işlemi.');
   if (typeof body.operation === 'string' && Object.hasOwn(ownerDirectorOperations, body.operation)) return ownerDirectorOperations[body.operation](pool, body);
-  if (body.operation === 'clear_history') return pool.store.clearHistory();
+  if (body.operation === 'clear_history') return pool.store.clearHistory(z.enum(['all', 'succeeded', 'failed']).default('all').parse(body.category));
   if (body.operation === 'delete_task') {
     const hook = pool.store.hook?.(body.taskId);
     if (hook && hook.state !== 'done') return { removed: 0 };
-    return pool.store.deleteTask(body.taskId);
+    return pool.deleteTask ? pool.deleteTask(body.taskId) : pool.store.deleteTask(body.taskId);
   }
   if (body.operation === 'resolve') return pool.resolveInspected({ taskId: body.taskId, reviewed: body.reviewed, note: body.note });
   if (body.operation === 'refresh_route_auth') {
@@ -466,7 +467,7 @@ export function browserUI(pool, management, { openLogin = openCliLogin, refreshI
             } catch {}
           }
         }
-        return managementOperation(pool, management, { operation });
+        return managementOperation(pool, management, { operation, category: payload.category });
       }
       if (operation === 'resolve') {
         return managementOperation(pool, management, { operation: 'resolve', taskId: payload.taskId, reviewed: true, note: payload.note || 'Yönetim panelinden incelenerek kapatıldı.' });
@@ -480,7 +481,7 @@ export function browserUI(pool, management, { openLogin = openCliLogin, refreshI
             else pool.store.update(payload.taskId, 'cancelled', 'İnceleme yönetim panelinden kapatıldı.', null);
           } catch {}
         }
-        return pool.store.deleteTask(payload.taskId);
+        return pool.deleteTask ? pool.deleteTask(payload.taskId) : pool.store.deleteTask(payload.taskId);
       }
       if (operation === 'delete_route') {
         const routeId = payload.routeId;
@@ -691,8 +692,7 @@ export function browserUI(pool, management, { openLogin = openCliLogin, refreshI
           const target = imported.config.routes.find(r => r.id === routeId);
           if (!target) continue;
           try {
-            migrateFilterAliases(imported.config.modelFilters, target.id, catalog);
-            imported.addedModels += mergeCatalogModels(target, catalog, []);
+            imported.addedModels += mergeCatalogModels(target, catalog, imported.config.modelFilters);
           } catch (mergeError) {
             catalogErrors.push({ routeId: target.id, message: mergeError instanceof PoolError ? mergeError.message : 'Model kataloğu birleştirilemedi.' });
           }
@@ -736,8 +736,16 @@ export function browserUI(pool, management, { openLogin = openCliLogin, refreshI
         return { saved: payload.secretRef };
       }
       if (operation === 'submit') return pool.submitLive(payload);
+      if (operation === 'follow_up') {
+        const { taskId, ...input } = z.object({ taskId: z.string().uuid(), prompt: z.string().trim().min(1),
+          clientLabel: z.string().trim().min(1).max(100), submitterDescription: z.string().trim().min(1).max(300),
+          idempotencyKey: z.string().min(8).max(128),
+        }).strict().parse(payload);
+        return pool.followUp(taskId, input);
+      }
       if (operation === 'probe_model') return pool.probeModel(payload);
       if (operation === 'task') return pool.get(payload.taskId);
+      if (operation === 'task_file') return pool.artifact(payload.taskId, payload.file);
       if (operation === 'cancel') return pool.cancel(payload.taskId);
       if (operation === 'quota') {
         invalidateEmailCache(payload.routeId);
@@ -786,8 +794,7 @@ export function browserUI(pool, management, { openLogin = openCliLogin, refreshI
         const view = configView(management.directory);
         const targetRoute = view.config.routes.find(item => item.id === route.id);
         if (!targetRoute) throw new PoolError('NOT_FOUND', 'Bağlantı yenileme sırasında kaldırıldı.');
-        migrateFilterAliases(view.config.modelFilters, targetRoute.id, catalog);
-        const addedModels = mergeCatalogModels(targetRoute, catalog, []);
+        const addedModels = mergeCatalogModels(targetRoute, catalog, view.config.modelFilters);
         pool.config = saveConfig(management.directory, view.config, view.revision);
         pool.verifiedAuth?.clear?.();
         if (pool.store.quota?.(targetRoute.id)?.status === 'auth_required') {

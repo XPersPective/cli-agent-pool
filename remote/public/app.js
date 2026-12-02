@@ -74,6 +74,7 @@
     pendingAttachments: [], // [{ name, size, content }]
     activeDoc: { name: '', content: '' },
     sending: false,
+    pendingSends: new Map(),
     streams: new Map(), // taskId -> EventSource
     streamTimers: new Map(), // taskId -> timeout id for reconnect
     streamRetries: new Map(), // taskId -> consecutive reconnect count
@@ -598,6 +599,7 @@
     try {
       const res = await api(`/r/file?workspace=${encodeURIComponent(workspace)}&file=${encodeURIComponent(filePath)}`);
       openDocumentViewer(res.name || filePath, res.content || '');
+      if (res.truncated) toast('Büyük dosyanın ilk 512 KiB bölümü gösteriliyor.');
     } catch (err) { toast(err.message, true); }
   }
 
@@ -1038,7 +1040,7 @@
     const liveMeta = findRouteMeta(msg.routeId);
     const toolName = msg.toolLabel || liveMeta?.toolLabel || '';
     const subName = subscriptionText({ email: msg.email || liveMeta?.email, account: msg.account || liveMeta?.account, routeId: msg.routeId });
-    const canRetry = !isActive && ['timed_out', 'failed', 'cancelled'].includes(msg.state) && prevUserMsg && (prevUserMsg.text || prevUserMsg.attachments?.length);
+    const canRetry = !isActive && msg.kind !== 'write' && ['timed_out', 'failed', 'cancelled'].includes(msg.state) && prevUserMsg && (prevUserMsg.text || prevUserMsg.attachments?.length);
 
     const statusBadge = el('span', { className: `badge ${stateCls}` }, [
       isActive ? el('span', { className: 'pulse-dot' }) : null,
@@ -1072,7 +1074,7 @@
       isActive ? el('button', {
         type: 'button',
         className: 'btn btn-danger btn-sm',
-        text: 'İptal',
+        text: msg.state === 'queued' ? 'Sıradan çıkar' : 'Durdur',
         onClick: async () => {
           try {
             await api(`/r/tasks/${encodeURIComponent(msg.taskId)}/cancel`, { method: 'POST', body: {} });
@@ -1103,6 +1105,9 @@
         headRight,
       ]),
     ];
+    if (msg.queueReason === 'SESSION_BUSY') bodyNodes.push(el('p', { className: 'muted', text: 'Önceki tur kapanınca bu oturuma gönderilecek.' }));
+    if (msg.queueReason === 'MEMORY_PRESSURE' || msg.queueReason === 'CAPACITY_LIMIT') bodyNodes.push(el('p', { className: 'muted', text: 'Boş çalışma kapasitesi bekleniyor.' }));
+    if (msg.progressUnknown) bodyNodes.push(el('p', { className: 'muted', text: 'Son CLI çıktısı eski. Süreç açık, ilerleme doğrulanamadı.' }));
 
     if (msg.error) {
       const friendlyErr = msg.error === 'WORK_INCOMPLETE' && msg.report?.blockers?.length
@@ -2174,6 +2179,10 @@
         msg.errorDetail = task.errorDetail || '';
         msg.report = task.report || null;
         msg.reportedModel = task.reportedModel || msg.reportedModel;
+        msg.progressUnknown = task.progressUnknown;
+        msg.outcomeVerified = task.outcomeVerified;
+        msg.lastActivity = task.lastActivity;
+        msg.completedAt = task.completedAt;
         const latestAssistant = [...state.activeChat.messages].reverse().find(m => m.role === 'assistant');
         if (task.sessionId) {
           msg.sessionId = task.sessionId;
@@ -2189,8 +2198,8 @@
           }
           renderTopbarAndStatus();
         }
-        if (task.state === 'failed' && msg.resumedSessionId && ['CLI_FAILED', 'INVALID_RESULT', 'PROTOCOL_ERROR'].includes(task.error)) {
-          if (state.activeChat.nativeSession?.sessionId === msg.resumedSessionId) {
+        if (task.state === 'failed' && msg.resumedSession && /session.{0,32}(expired|not found|invalid|no longer exists)/i.test(task.errorDetail || '')) {
+          if (state.activeChat.nativeSession?.sessionId === (task.sessionId || msg.resumedSessionId)) {
             state.activeChat.nativeSession = null;
             renderTopbarAndStatus();
           }
@@ -2315,9 +2324,8 @@
     state.sending = true;
     updateSendButton();
     try {
-      const res = await api(`/r/chats/${encodeURIComponent(state.activeChatId)}/send`, {
-        method: 'POST',
-        body: {
+      const chatId = state.activeChatId;
+      const payload = {
           prompt: text,
           attachments,
           workspace,
@@ -2328,16 +2336,26 @@
           ...(state.selection.routeId ? { routeId: state.selection.routeId } : {}),
           ...(state.selection.modelId ? { modelId: state.selection.modelId } : {}),
           ...(cleanEffort ? { effort: cleanEffort } : {}),
-        },
+      };
+      const signature = JSON.stringify(payload);
+      const pending = state.pendingSends.get(chatId);
+      const idempotencyKey = pending?.signature === signature ? pending.key
+        : [...crypto.getRandomValues(new Uint8Array(16))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+      state.pendingSends.set(chatId, { signature, key: idempotencyKey });
+      const res = await api(`/r/chats/${encodeURIComponent(chatId)}/send`, {
+        method: 'POST', body: { ...payload, idempotencyKey },
       });
-      if (clearComposer) {
+      state.pendingSends.delete(chatId);
+      if (clearComposer && state.activeChatId === chatId) {
         $('prompt-input').value = '';
         state.pendingAttachments = [];
         renderAttachmentsStrip();
       }
-      state.activeChat = res.chat;
-      renderTopbarAndStatus();
-      renderMessages(true);
+      if (state.activeChatId === chatId) {
+        state.activeChat = res.chat;
+        renderTopbarAndStatus();
+        renderMessages(true);
+      }
       if (res.task?.id) watchTask(res.chat.id, res.task.id);
       void refreshState(false);
       return true;
@@ -2360,6 +2378,7 @@
   async function toggleVoiceDictation() {
     const input = $('prompt-input');
     if (!window.isSecureContext) {
+      if (state.tailscaleHttpsUrl) { await switchToHttps(); return; }
       if (state.tailscaleHttpsUrl || state.tailscaleIp) {
         const ok = await askConfirm({
           title: 'HTTPS bağlantısına geç',
@@ -2645,15 +2664,16 @@
     // Calls actions
     $('refresh-calls-btn').addEventListener('click', () => void refreshState(false));
     $('clear-calls-btn').addEventListener('click', async () => {
+      const choice = $('clear-calls-category');
       const ok = await askConfirm({
         title: 'Çağrı geçmişini temizle',
-        message: 'Tamamlanmış çağrı geçmişi temizlensin mi?',
+        message: `${choice.selectedOptions[0].textContent} silinsin mi?`,
         confirmLabel: 'Temizle',
         danger: true,
       });
       if (!ok) return;
       try {
-        await api('/r/tasks/clear', { method: 'POST', body: {} });
+        await api(`/r/tasks/clear?category=${encodeURIComponent(choice.value)}`, { method: 'POST', body: {} });
         toast('Çağrı geçmişi temizlendi.');
         await refreshState(false);
       } catch (err) { toast(err.message, true); }

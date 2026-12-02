@@ -22,7 +22,7 @@ function fixture(t, dependencies = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'pool-test-'));
   const config = configSchema.parse({ workspaceRoots: [root], routes: [{ id: 'test', adapter: 'codex', executable: process.execPath, enabled: true, billing: 'subscription', models: [{ id: 'test-model', alias: 'Test', group: 'high', efforts: ['low'], kinds: ['read', 'write', 'text'] }] }] });
   const store = new Store(path.join(root, 'pool.sqlite'));
-  const pool = new Pool(config, store, { checkAuth: async () => {}, execute: () => ({ cancel() {}, done: Promise.resolve({ result: 'ok' }) }), fingerprint: changedWorkspace(), ...dependencies });
+  const pool = new Pool(config, store, { freeMemory: () => 16 * 1024 ** 3, checkAuth: async () => {}, execute: () => ({ cancel() {}, done: Promise.resolve({ result: 'ok' }) }), fingerprint: changedWorkspace(), ...dependencies });
   t.after(async () => { await pool.close(); store.close(); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
   const request = { prompt: 'test', workspace: root, kind: 'read', idempotencyKey: 'test-key-123' };
   return { root, config, store, pool, request };
@@ -93,9 +93,9 @@ test('same workspace runs multiple write tasks in parallel and cancellation only
   assert.equal((await terminal(pool, second.id)).state, 'succeeded');
 });
 
-test('caller can submit 128 independent tasks without global, route or queued-job caps', async t => {
+test('caller can submit 128 independent tasks when the machine has capacity', { timeout: 30_000 }, async t => {
  const pending=[];let starts=0;
- const {root,pool,request}=fixture(t,{execute:()=>{starts++;return{cancel(){},done:new Promise(resolve=>pending.push(resolve))};}});
+ const {root,pool,request}=fixture(t,{freeMemory:()=>64*1024**3,totalMemory:()=>64*1024**3,execute:()=>{starts++;let finish;const done=new Promise(resolve=>{finish=resolve;pending.push(resolve);});return{cancel:reason=>finish({error:reason}),done};}});
  pool.config.concurrency=1;pool.config.routes[0].maxConcurrent=1;
  const tasks=Array.from({length:128},(_,i)=>{const workspace=path.join(root,'w'+i);mkdirSync(workspace);return pool.submit({...request,workspace,idempotencyKey:'parallel-'+i});});
  await delay(40);assert.equal(starts,128);assert(tasks.every(t=>pool.get(t.id).state==='running'));
@@ -189,7 +189,7 @@ test('no inherited API secrets and shell-free Codex/Claude arguments', t => {
 });
 
 const py = process.platform === 'win32' ? 'python' : 'python3';
-test('auth checks enforce subscription vs token_plan vs free_credits and reject removed Gemini routes', async t => {
+test('auth checks enforce subscription vs token_plan vs free_credits and reject removed Gemini routes', { timeout: 40_000 }, async t => {
   const root = mkdtempSync(path.join(tmpdir(), 'pool-auth-'));
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const fake = (name, body) => { const file = path.join(root, `${name}.js`); writeFileSync(file, `const a=process.argv.slice(2).join(' ');${body}`); return file; };

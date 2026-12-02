@@ -294,7 +294,7 @@ export async function waitTaskWithReconnect(directory, initialClient, config, ta
     let lastError = null;
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
-        return await callPoolTool(client, 'pool_get_task', { taskId: id, compact: true });
+        return await callPoolTool(client, 'pool_get_task', { taskId: id, compact: true }, { timeout: 8000 });
       } catch (error) {
         if (error instanceof PoolError) throw error;
         lastError = error;
@@ -310,6 +310,10 @@ export async function waitTaskWithReconnect(directory, initialClient, config, ta
   };
   try {
     return await waitForTask(getTask, taskId, { waitSeconds, sleep });
+  } catch (error) {
+    if (error instanceof PoolError) throw error;
+    return { id: taskId, state: 'unknown', outcomeVerified: false, error: 'STATUS_UNAVAILABLE',
+      resume: { tool: 'pool_get_task', arguments: { taskId, compact: true } } };
   } finally {
     if (ownsClient) { try { await client.close(); } catch { /* ignore */ } }
   }
@@ -324,18 +328,36 @@ export async function runTaskFromCli(directory, options) {
   await ensureDaemon(directory, config);
 
   return withMcpClient(directory, async (client, cfg) => {
-    const submitted = await callPoolTool(client, 'pool_submit', {
+    const request = {
       prompt: options.prompt,
-      workspace,
-      kind: options.kind || (options.mode === 'execute' ? 'write' : options.mode === 'response' ? 'text' : 'read'),
-      ...(options.mode ? { mode: options.mode } : {}),
-      ...(options.routeId ? { routeId: options.routeId } : {}),
-      ...(options.modelId ? { modelId: options.modelId } : {}),
-      ...(options.group ? { group: options.group } : {}),
-      ...(options.effort ? { effort: options.effort } : {}),
-      ...(options.timeoutSeconds !== undefined ? { timeoutSeconds: Number(options.timeoutSeconds) } : {}),
+      clientLabel: options.clientLabel || 'CLI',
+      submitterDescription: options.submitterDescription || 'Yerel CLI istemcisi',
       idempotencyKey: options.idempotencyKey || `cli-${randomUUID()}`,
-    });
+    };
+    let submitted;
+    try {
+      submitted = options.afterTaskId
+        ? await callPoolTool(client, 'pool_follow_up', { ...request, taskId: options.afterTaskId }, { timeout: 15000 })
+        : await callPoolTool(client, 'pool_submit', {
+          ...request,
+          workspace,
+          kind: options.kind || (options.mode === 'execute' ? 'write' : options.mode === 'response' ? 'text' : 'read'),
+          ...(options.mode ? { mode: options.mode } : {}),
+          ...(options.routeId ? { routeId: options.routeId } : {}),
+          ...(options.modelId ? { modelId: options.modelId } : {}),
+          ...(options.group ? { group: options.group } : {}),
+          ...(options.effort ? { effort: options.effort } : {}),
+          ...(options.timeoutSeconds !== undefined ? { timeoutSeconds: Number(options.timeoutSeconds) } : {}),
+        }, { timeout: 15000 });
+    } catch (error) {
+      if (error instanceof PoolError) throw error;
+      try {
+        submitted = await apiRequest(directory, `/api/tasks/by-key?idempotencyKey=${encodeURIComponent(request.idempotencyKey)}`, { timeoutMs: 8000 });
+      } catch {
+        return { state: 'unknown', outcomeVerified: false, error: 'SUBMISSION_UNCONFIRMED',
+          idempotencyKey: request.idempotencyKey, resume: { tool: 'pool_find_task', arguments: { idempotencyKey: request.idempotencyKey } } };
+      }
+    }
     if (options.detach) return submitted;
     return waitTaskWithReconnect(directory, client, cfg, submitted.id, { waitSeconds, sleep: delay });
   });

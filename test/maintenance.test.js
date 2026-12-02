@@ -60,7 +60,7 @@ test('history expiration removes completed records and preserves active writes',
  const store=new Store(':memory:');
  try{
   for(const [id,state]of [['done','succeeded'],['held','needs_review'],['active','running']]){store.insert({id,key:`key-${id}`,fingerprint:'same',workspace:'project',request:{prompt:'private request',routeId:'route'}});store.update(id,state,'private result');}
-  store.pruneHistory('9999-01-01');
+  store.clearHistory();
   assert.equal(store.byKey('key-done'),undefined);assert.equal(store.get('done'),undefined);assert.equal(store.events('done').length,0);
   assert.equal(store.get('active').result,'private result');assert.equal(store.held().length,1);
  }finally{store.close();}

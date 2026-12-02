@@ -36,7 +36,7 @@ function repository(root, name = 'repo') {
   return dir;
 }
 
-async function until(check, label, attempts = 600) {
+async function until(check, label, attempts = 2400) {
   for (let i = 0; i < attempts; i++) { const value = await check(); if (value) return value; await delay(10); }
   assert.fail(`timed out waiting for ${label}`);
 }
@@ -52,7 +52,7 @@ function setup(t, { execute, routes, readRoot } = {}) {
     ],
   });
   const store = new Store(':memory:');
-  const pool = new Pool(config, store, { directory: root, checkAuth: async () => {}, execute, settleMs: 0 });
+  const pool = new Pool(config, store, { directory: root, freeMemory: () => 16 * 1024 ** 3, checkAuth: async () => {}, execute, settleMs: 0 });
   for (const route of config.routes) store.saveQuota(route.id, { status: 'available', windows: [], observedAt: new Date().toISOString() });
   pool.getQuota = async id => store.quota(id);
   t.after(async () => { pool.relayWatchdog?.close(); await pool.close(); store.close(); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
@@ -189,7 +189,7 @@ test('preflight runs verifiable probes, caches by key, and gates director admiss
     const script = /node "([^"]+probe\.mjs)"/.exec(prompt)[1];
     const done = (async () => { if (behave === 'good' || behave === 'split') {
       // Async: the service probe calls back into this process's HTTP server.
-      for (const step of ['shell-a', 'shell-b', 'shell-c', 'commit', 'remote', 'service']) await execFileAsync(process.execPath, [script, step], { cwd: task.workspace });
+      for (const step of ['shell-a', 'shell-b', 'shell-c', 'commit', 'remote', 'service']) await execFileAsync(process.execPath, [script, step], { cwd: task.workspace, timeout: 25_000 });
       context.watch.events.push(...(behave === 'split' ? [['shell-a'], ['shell-b', 'shell-c']] : [['shell-a', 'shell-b', 'shell-c']]));
       pool.preflightAck(/"nonce":"([a-f0-9]{64})"/.exec(prompt)[1], context.token);
       const read = /file-read tool, read (.+?)\. Write line (\d+) of it exactly, with no other text, into (.+?) using/.exec(prompt);

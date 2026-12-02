@@ -44,18 +44,37 @@ export function poolTools(pool, caller = {}) {
   register('pool_help', 'Short service map, or recovery guidance for one error code.', {code:z.string().max(100).optional()}, ({code}) => serviceHelp(code));
   register('pool_get_policy', 'Compatibility service map; no selection or authority modes. Prefer pool_help.', {}, () => serviceHelp());
   register('pool_select', 'Recommend an allowed pooled model without starting a task. Only models assigned to owner pool categories are eligible; an explicit group strictly enforces that category. mode: execute requires write and native tool support. minRemainingPercent can raise the owner quota reserve, never lower it.', { kind: z.enum(['text', 'read', 'write']), mode: z.enum(['response', 'execute']).optional(), routeId: z.string().max(100).optional(), modelId: z.string().max(100).optional(), group: z.string().max(100).optional(), effort: z.string().max(100).optional(), minRemainingPercent: z.number().min(0).max(100).optional() }, async input => { const result = caller.cachedOnly ? pool.select(input) : await pool.selectLive(input, { allowStaleRefresh: true, maxWaitMs: 2500 }); return {selected:compactModel(pool,result.selected),alternatives:result.alternatives.length}; });
-  register('pool_submit', 'Start one bounded CLI task using a pooled model. Idle cancellation is off by default because native CLIs can work silently for long periods; set idleTimeoutSeconds to a positive number to opt into a silent-run cutoff. Only models assigned to owner pool categories are runnable, and an explicit group strictly enforces that category. For implementation use kind: write, mode: execute and the calling project/worktree absolute workspace. Native tools perform edits and checks, then return a short report. Reuse the same idempotency key for a lost response; poll the returned ID, never replay a started write.', taskSchema.extend({ compact: z.boolean().default(true) }).shape, async ({ compact, ...input }) => { let task;
+  register('pool_submit', 'Submit work under your clientLabel and submitterDescription. Set afterTaskId to queue a cancellable follow-up with the same workspace, kind and mode; Pool resumes the saved native session after the earlier process closes. Reuse the same idempotency key if submission is uncertain. Poll the returned task ID and explicitly delete old output when you no longer need it.', taskSchema.extend({ compact: z.boolean().default(true) }).shape, async ({ compact, ...input }) => { let task;
     if (input.profile === 'director') {
       if (caller.taskToken && !directing()) throw new PoolError('OWNER_ONLY', 'Workers cannot submit directors.');
       if (caller.worker && !directing()) owner();
       if ((caller.taskToken || caller.worker) && (input.onExit || input.secretEnv)) throw new PoolError('OWNER_ONLY', 'Only an owner session can attach onExit hooks or secretEnv.');
-      task = await pool.submitDirector(input);
-    } else task = await pool.submitLive(input, false, { taskToken: caller.taskToken }); return compact ? compactTask(task) : task; }, false);
+    }
+    if ((!input.clientLabel || !input.submitterDescription) && !pool.store.byKey(input.idempotencyKey)) {
+      throw new PoolError('INVALID_REQUEST', 'Yeni görevlerde clientLabel ve submitterDescription zorunludur.');
+    }
+    if (input.profile === 'director') task = await pool.submitDirector(input);
+    else task = await pool.submitLive(input, false, { taskToken: caller.taskToken });
+    return compact ? compactTask(task) : task;
+  }, false);
   register('pool_catalog', 'Pool-only filtered search across models assigned to owner categories (unassigned catalog models are excluded). Prefer pool_list_pools.', catalogSchema.shape, input => compactCatalog(pool, input));
   register('pool_quota_overview', 'Cached quota/status for every enabled connection (or one routeId); no CLI calls, no tokens.', quotaOverviewSchema.shape, input => quotaOverview(pool, input));
   register('pool_get_task', 'Read task state and result. compact: true omits prompt/events and bounds the report to reduce tokens. Queued is not failure; inspect queueReason/blockedBy.', { taskId: z.string().uuid(), after: z.number().int().min(0).default(0), compact: z.boolean().default(true) }, ({ taskId, after, compact }) => compact ? compactTask(pool.get(taskId, after)) : pool.get(taskId, after));
   register('pool_list_tasks', 'Read paginated local task history; updated/lastActivity reflect last CLI output, idleTimeoutSeconds is the silent-run cutoff.', { limit: z.number().int().min(1).max(100).default(50), offset: z.number().int().min(0).max(1_000_000).default(0), activeFirst: z.boolean().default(false) }, ({ limit, offset, activeFirst }) => pool.list(limit, offset, activeFirst));
   register('pool_cancel_task', 'Request cancellation and wait for subsequent task state to confirm it.', { taskId: z.string().uuid() }, ({ taskId }) => pool.cancel(taskId), false);
+  register('pool_find_task', 'Recover a submitted task by its original idempotency key.', { idempotencyKey: taskSchema.shape.idempotencyKey }, ({ idempotencyKey }) => compactTask(pool.findByKey(idempotencyKey)));
+  register('pool_follow_up', 'Queue another turn in the same native session. Returns a new task ID that can be cancelled separately.', {
+    taskId: z.string().uuid(), prompt: taskSchema.shape.prompt, idempotencyKey: taskSchema.shape.idempotencyKey,
+    clientLabel: taskSchema.shape.clientLabel.unwrap(), submitterDescription: taskSchema.shape.submitterDescription.unwrap(),
+  }, async ({ taskId, ...input }) => compactTask(await pool.followUp(taskId, input, { taskToken: caller.taskToken })), false);
+  register('pool_delete_task', 'Remove a task and its output. Pool closes the task process first. Project files stay on disk.', { taskId: z.string().uuid() }, ({ taskId }) => {
+    if (!parent() || pool.get(taskId).parentTaskId !== parent().taskId) owner();
+    return pool.deleteTask(taskId);
+  }, false);
+  register('pool_resources', 'Read active/queued count, available memory and retained history disk usage.', {}, () => pool.resourceStatus());
+  register('pool_read_artifact', 'Read up to 512 KiB of a current project text file listed in a task report. Binary artifacts return file metadata.', {
+    taskId: z.string().uuid(), file: z.string().min(1).max(4096),
+  }, ({ taskId, file }) => pool.artifact(taskId, file));
   register('pool_capabilities', 'Supported optional task contracts and director mechanisms.', {}, () => directorFeatures);
   register('pool_preflight', 'Owner-only verified director readiness probes; takes normal workspace lock.', preflightSchema.shape, input => { owner(); return pool.preflight(input); }, false);
   register('pool_preflight_status', 'Cached director readiness; lock-free and runs no model.', preflightSchema.omit({ force: true }).shape, input => pool.preflightStatus(input));
@@ -135,9 +154,9 @@ export function createServer(pool, token, port = pool.config.port, management) {
     const pathname = (req.url || '/').split('?')[0];
     if (!browser && (pathname === '/api' || pathname.startsWith('/api/'))) {
       if (authorization && !bearerMatches(token)) return fail(401, 'UNAUTHORIZED', 'Bearer anahtarı eşleşmiyor.');
-      if (!['GET', 'POST'].includes(req.method)) return fail(405, 'METHOD_NOT_ALLOWED', 'GET veya POST kullanın.');
+      if (!['GET', 'POST', 'DELETE'].includes(req.method)) return fail(405, 'METHOD_NOT_ALLOWED', 'GET, POST veya DELETE kullanın.');
       if (req.method === 'POST' && !/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return fail(415, 'CONTENT_TYPE', 'JSON isteği gerekli.');
-      if (inflight >= 128) return fail(429, 'BUSY', 'Çok fazla eşzamanlı istek var. Biraz sonra deneyin.');
+      if (inflight >= (authorization ? 512 : 128)) return fail(429, 'BUSY', 'Çok fazla eşzamanlı istek var. Aynı istek anahtarıyla tekrar deneyin.');
       inflight++;
       res.once('close', () => { inflight--; });
       let url;

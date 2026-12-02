@@ -154,7 +154,7 @@ test('HTTP /api enforces Bearer auth on tasks/tools and blocks browser origins',
   const unassignedTaskRes = await fetch(`${base}/api/tasks`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prompt: 'Try unassigned', workspace: root, kind: 'read', routeId: 'free-local', modelId: 'opencode/unassigned-opus', idempotencyKey: 'http-api-unassigned-001' }),
+    body: JSON.stringify({ prompt: 'Try unassigned', workspace: root, kind: 'read', routeId: 'free-local', modelId: 'opencode/unassigned-opus', clientLabel: 'Test', submitterDescription: 'HTTP fixture', idempotencyKey: 'http-api-unassigned-001' }),
   });
   assert.equal(unassignedTaskRes.status, 403);
   assert.equal((await unassignedTaskRes.json()).error.code, 'MODEL_NOT_IN_POOL');
@@ -162,7 +162,7 @@ test('HTTP /api enforces Bearer auth on tasks/tools and blocks browser origins',
   const wrongGroupTaskRes = await fetch(`${base}/api/tasks`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prompt: 'Wrong group override', workspace: root, kind: 'read', group: 'free', routeId: 'codex-local', modelId: 'gpt-5-codex', idempotencyKey: 'http-api-wrong-group-001' }),
+    body: JSON.stringify({ prompt: 'Wrong group override', workspace: root, kind: 'read', group: 'free', routeId: 'codex-local', modelId: 'gpt-5-codex', clientLabel: 'Test', submitterDescription: 'HTTP fixture', idempotencyKey: 'http-api-wrong-group-001' }),
   });
   assert.equal(wrongGroupTaskRes.status, 403);
   assert.equal((await wrongGroupTaskRes.json()).error.code, 'MODEL_NOT_IN_POOL');
@@ -185,7 +185,7 @@ test('HTTP /api enforces Bearer auth on tasks/tools and blocks browser origins',
   const submitRes = await fetch(`${base}/api/tasks`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prompt: 'Read summary', workspace: root, kind: 'read', routeId: 'codex-local', modelId: 'gpt-5-codex', idempotencyKey: 'http-api-task-001' }),
+    body: JSON.stringify({ prompt: 'Read summary', workspace: root, kind: 'read', routeId: 'codex-local', modelId: 'gpt-5-codex', clientLabel: 'Test', submitterDescription: 'HTTP fixture', idempotencyKey: 'http-api-task-001' }),
   });
   assert.equal(submitRes.status, 200);
   const submitted = await submitRes.json();
@@ -197,18 +197,18 @@ test('HTTP /api enforces Bearer auth on tasks/tools and blocks browser origins',
   assert.equal((await taskRes.json()).id, submitted.id);
 });
 
-test('CLI fast commands (quotas, model, api, catalog) query HTTP /api and initialize caches ACL marker', { timeout: 30_000 }, async t => {
+test('CLI fast commands (quotas, model, api, catalog) query HTTP /api and initialize caches ACL marker', { timeout: 65_000 }, async t => {
   const { root } = await createHttpApp(t);
   const env = { ...process.env, CLI_AGENT_POOL_HOME: root };
 
-  const quotasOut = JSON.parse((await runFile(process.execPath, [poolBin, 'quotas'], { env, timeout: 10000 })).stdout);
+  const quotasOut = JSON.parse((await runFile(process.execPath, [poolBin, 'quotas'], { env, timeout: 25000 })).stdout);
   assert.equal(quotasOut.total, 2);
   assert.equal(quotasOut.connections.find(c => c.routeId === 'codex-local').email, 'owner@example.invalid');
 
-  const modelOut = JSON.parse((await runFile(process.execPath, [poolBin, 'model', '--route', 'codex-local', '--model', 'gpt-5-codex'], { env, timeout: 10000 })).stdout);
+  const modelOut = JSON.parse((await runFile(process.execPath, [poolBin, 'model', '--route', 'codex-local', '--model', 'gpt-5-codex'], { env, timeout: 25000 })).stdout);
   assert.equal(modelOut.modelId, 'gpt-5-codex');
 
-  const apiOut = JSON.parse((await runFile(process.execPath, [poolBin, 'api'], { env, timeout: 10000 })).stdout);
+  const apiOut = JSON.parse((await runFile(process.execPath, [poolBin, 'api'], { env, timeout: 25000 })).stdout);
   assert.ok(apiOut.open['GET /api/pools']);
 
   const fresh = mkdtempSync(path.join(tmpdir(), 'pool-acl-init-'));

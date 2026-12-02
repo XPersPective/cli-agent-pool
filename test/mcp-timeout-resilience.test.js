@@ -111,7 +111,7 @@ test('stdio bridge completes MCP initialize immediately before daemon is up and 
 
   const tools = await client.listTools();
   assert.equal(ensureCalls, 1, 'first MCP request lazily ensures daemon');
-  assert.equal(tools.tools.length, 19);
+  assert.equal(tools.tools.length, 24);
 
   const help = await client.callTool({ name: 'pool_help', arguments: {} });
   assert.equal(help.isError, undefined);
@@ -151,7 +151,7 @@ test('stdio bridge automatically reconnects after daemon stop and restart withou
   await client.connect(clientTransport);
   addCleanup(() => client.close());
 
-  assert.equal((await client.listTools()).tools.length, 19);
+  assert.equal((await client.listTools()).tools.length, 24);
   assert.equal(ensureCalls, 0);
 
   // Stop the daemon completely (simulating cli-agent-pool stop / restart / update).
@@ -170,7 +170,7 @@ test('stdio bridge automatically reconnects after daemon stop and restart withou
 
   const toolsAfterRestart = await client.listTools();
   assert.equal(ensureCalls, 2);
-  assert.equal(toolsAfterRestart.tools.length, 19);
+  assert.equal(toolsAfterRestart.tools.length, 24);
 });
 
 test('error classification separates reconnectable transport drops from auth conflicts', () => {
@@ -251,7 +251,7 @@ test('isolated account profiles resolve enclosing Pool data directory, write run
   addCleanup(() => client.close());
 
   const tools = await client.listTools();
-  assert.equal(tools.tools.length, 19);
+  assert.equal(tools.tools.length, 24);
 });
 
 test('timeout layers are aligned and Pool.getQuota + cliVersion bound slow probes', async t => {
@@ -392,7 +392,7 @@ test('stdio bridge survives dying-daemon restart race on reconnect', async t => 
   await client.connect(clientTransport);
   addCleanup(() => client.close());
 
-  assert.equal((await client.listTools()).tools.length, 19);
+  assert.equal((await client.listTools()).tools.length, 24);
 
   // Shut down daemon completely.
   activeApp.server.closeAllConnections();

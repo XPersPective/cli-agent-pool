@@ -148,8 +148,7 @@ text probes. Agent submit/skills/folder APIs remain available for compatibility.
 Only owner probe_model can mark an internal runtime probe workspace; agent requests
 cannot forge that flag. The normal policy, quota and CLI
 permission checks still apply. Client labels are self-reported metadata, not identity.
-Completed records and events expire after seven days or 500 completed entries;
-admission keys expire with history. Cleanup runs on completion and hourly; owner UI can clear terminal records. Active tasks survive cleanup. Active jobs are prioritized in snapshots.
+Completed records, events, and admission keys stay in the local store until explicitly deleted. Bulk history cleanup selects finished records. Active jobs are prioritized in snapshots.
 Antigravity effort variants are canonical catalog entries with exact native ID maps;
 merges stage changes atomically and reject conflicting memberships. Provider-declared
 quota scopes apply identically in the UI and selector, including explicit Argon groups.
@@ -234,10 +233,12 @@ Starter/Individual account cannot silently use another billing source. Account
 selection is configured through native login/default-model selection; the native
 CLI must still provision that account. Credentials remain in the official store.
 
-2.1.0 removes global/per-route worker count and queued-job caps. The caller
-controls parallelism through submissions without Pool-imposed workspace locks or
-review quarantines. Retired concurrency/maxConcurrent inputs migrate away.
-Tasks run without a hard wall-clock timeout by default (`timeoutSeconds: 0`), and idle cancellation is opt-in (`idleTimeoutSeconds` defaults to `0`) because native CLIs can work silently for long periods. A caller may set a positive idle limit to cancel a run that produces no CLI output/activity, and may pass an explicit positive `timeoutSeconds` for a hard cap. CLI output refreshes the task's `updated`/`lastActivity` timestamp; the calls panel warns after five idle minutes and reports that silent work may still be running. Output has no byte ceiling while retained memory stays bounded at 2 MB. Waiting expiry still returns a durable task ID when a positive `--wait` budget is supplied.
+Independent submissions run concurrently without workspace locks. Callers coordinate
+parallel writes. The queue accepts work when the host reaches its running-process
+or memory budget. The older concurrency/maxConcurrent inputs migrate away.
+Tasks run without a wall-clock cutoff by default. Director tasks can opt into idle cancellation. The service records last CLI activity separately from completion time. After five silent minutes `progressUnknown` indicates that an active process has produced no recent evidence. `outcomeVerified` distinguishes terminal outcomes from interruptions and invalid provider results. Callers recover submissions by idempotency key and poll the task ID.
+
+A follow-up is a cancellable durable task linked to an earlier task ID. Pool waits until the prior process has closed and resolves the saved native session against the same route, model, project and task kind before starting it. A missing session fails explicitly. All clients use the same queue. Completed tasks leave their reports and project artifacts accessible from history. History deletion is explicit and independent from closing processes. The configurable `maxActiveTasks`, `minFreeMemoryMiB` and `estimatedTaskMemoryMiB` settings control host admission.
 
 Account profiles let one official CLI account live in each route. Codex and
 Claude routes with `profile` run with their own `CODEX_HOME` / `CLAUDE_CONFIG_DIR`

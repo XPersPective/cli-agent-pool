@@ -1002,14 +1002,18 @@ export function execute(route, model, task, python, progress, directory = dataDi
     }, postResultExitMs);
     postResultTimer.unref?.();
   };
-  proc = runProcess({ argv, cwd: task.workspace, input, extraEnv, python, timeoutMs, maxBytes: Infinity, retainBytes: Infinity,
+  // Streamed results are parsed independently. Keep a bounded diagnostic tail,
+  // rather than a second in-memory copy of every CLI event.
+  const streamed = strictJsonlAdapters.has(route.adapter);
+  proc = runProcess({ argv, cwd: task.workspace, input, extraEnv, python, timeoutMs, maxBytes: Infinity,
+    retainBytes: streamed ? 2 * 1024 ** 2 : Infinity,
     onLine(line) {
       if (!line.trim()) return;
       context?.onActivity?.();
       let event;
       try { event = JSON.parse(line); } catch {
         if (rawLines.length >= 50) rawLines.shift();
-        rawLines.push(line);
+        rawLines.push(streamed ? line.slice(-8192) : line);
         return;
       }
       sawJsonEvent = true;
@@ -1059,8 +1063,9 @@ export function execute(route, model, task, python, progress, directory = dataDi
       if (event.error || event.is_error || event.type === 'error') failureText = JSON.stringify(event.error || event.errors || event.message || event.result || '');
       if (route.adapter === 'codex') {
         if (event.type === 'item.completed' && event.item?.type === 'agent_message') answer = event.item.text || '';
-        if (event.type === 'turn.completed') sawResult = true;
-        if (event.type === 'turn.failed' || event.type === 'error') productError = true;
+        if (event.type === 'turn.completed') { sawResult = true; armPostResultExit(); }
+        if (event.type === 'turn.failed') { sawResult = true; productError = true; armPostResultExit(); }
+        if (event.type === 'error') productError = true;
       } else if (route.adapter === 'mcode') {
         if (event.type === 'item.completed' && event.item?.type === 'agent_message') answer = event.item.content || answer;
         if (event.type === 'exec.completed') {
@@ -1277,15 +1282,13 @@ function mergeCatalogModelsInto(route, catalog, filters) {
   if((route.adapter==='mimo' || (route.adapter==='opencode' && route.billing==='free')) && catalog.models.length > 0) {
     const available=new Set(catalog.models.map(model=>model.id));
     for(const model of route.models) {
-      if(!available.has(model.id) && !(model.memberships?.length)) model.enabled=false;
+      if(!available.has(model.id)) model.catalogAvailable = false;
     }
   }
   if (route.adapter === 'agy') {
-    for (const model of route.models) if (['gemini-2.5-pro','gemini-2.5-flash','gemini-3-flash'].includes(model.id) && !catalog.models.some(item => item.id === model.id)) model.enabled = false;
-    route.models = route.models.filter(model => !['gemini-2.5-pro','gemini-2.5-flash','gemini-3-flash'].includes(model.id) || catalog.models.some(item => item.id === model.id) || model.memberships?.length || ['high','medium','low'].includes(model.group));
+    for (const model of route.models) if (['gemini-2.5-pro','gemini-2.5-flash','gemini-3-flash'].includes(model.id) && !catalog.models.some(item => item.id === model.id)) model.catalogAvailable = false;
   }
   for (const item of catalog.models) {
-    if (modelFiltered(filters, route.id, item.id) && (!item.variants || !route.models.some(model=>model.id===item.id || item.aliases?.includes(model.id)))) continue;
     if (item.variants) {
       const previous = route.models.filter(model => model.id === item.id || item.aliases?.includes(model.id));
       if (previous.length) {
@@ -1302,7 +1305,8 @@ function mergeCatalogModelsInto(route, catalog, filters) {
         }
         const cleanName = cleanModelDisplayName(item.id, item.name || item.id).slice(0, 100);
         const cleanEfforts = sortEfforts(item.efforts);
-        Object.assign(merged,{id:item.id,alias:cleanName,variants:item.variants,efforts:cleanEfforts,memberships:[...members.values()],enabled:previous.some(model=>model.enabled!==false)});
+        Object.assign(merged,{id:item.id,alias:cleanName,variants:item.variants,efforts:cleanEfforts,memberships:[...members.values()]});
+        delete merged.catalogAvailable;
         if (merged.defaultEffort && !cleanEfforts.includes(merged.defaultEffort)) delete merged.defaultEffort;
         route.models = route.models.filter(model=>!previous.includes(model)); route.models.push(merged);
         continue;
@@ -1313,14 +1317,17 @@ function mergeCatalogModelsInto(route, catalog, filters) {
       const cleanEfforts = sortEfforts(item.efforts);
       if (existing.memberships?.some(member => member.effort && !cleanEfforts.includes(member.effort))) throw new PoolError('CATALOG_EFFORT_CHANGED', 'Katalogda havuz eforu artık desteklenmiyor. Önce o modelin havuz eforunu düzenleyin.');
       existing.id = item.id;
+      delete existing.catalogAvailable;
       existing.alias = cleanModelDisplayName(item.id, item.name || item.id).slice(0, 100);
       existing.efforts = cleanEfforts;
       if (item.variants) existing.variants = item.variants;
       if (!cleanEfforts.includes(existing.defaultEffort)) delete existing.defaultEffort;
     } else {
+      if (modelFiltered(filters, route.id, item.id)) continue;
       if (route.models.length >= MAX_ROUTE_MODELS && (route.adapter === 'opencode' || route.adapter === 'mimo')) {
         const liveIds = new Set(catalog.models.map(m => m.id));
-        const pruneIdx = route.models.findIndex(m => !liveIds.has(m.id) && !(m.memberships?.length) && (!m.group || m.group === 'unassigned'));
+        const pruneIdx = route.models.findIndex(m => !liveIds.has(m.id) && !(m.memberships?.length)
+          && m.enabled !== false && m.order === undefined && !modelFiltered(filters, route.id, m.id) && (!m.group || m.group === 'unassigned'));
         if (pruneIdx >= 0) route.models.splice(pruneIdx, 1);
       }
       if (route.models.length < MAX_ROUTE_MODELS) {
@@ -1335,11 +1342,11 @@ function mergeCatalogModelsInto(route, catalog, filters) {
     // select, so they are retired and their pool membership moves to the model
     // that really runs.
     const runnable = route.models.find(model => model.id === 'zcode-default');
-    const stale = route.models.filter(model => model.id !== 'zcode-default');
-    for (const model of stale) model.enabled = false;
+    const stale = route.models.filter(model => model.id !== 'zcode-default' && model.catalogAvailable !== false);
+    for (const model of stale) model.catalogAvailable = false;
     if (runnable && stale.length) {
       const members = new Map();
-      for (const model of [...stale, runnable]) {
+      for (const model of [runnable, ...stale]) {
         const list = model.memberships ?? (['high','medium','low'].includes(model.group) ? [{group:model.group, ...(model.defaultEffort?{effort:model.defaultEffort}:{})}] : []);
         for (const member of list) if (!members.has(member.group)) members.set(member.group, { ...member });
       }
@@ -1347,6 +1354,7 @@ function mergeCatalogModelsInto(route, catalog, filters) {
         runnable.memberships = [...members.values()];
         runnable.group = runnable.memberships[0].group;
       }
+      for (const model of stale) { model.memberships = []; model.group = 'unassigned'; }
     }
   }
   return added;
@@ -1420,9 +1428,11 @@ export async function routeCatalog(route, cwd, python, directory = dataDirectory
   }
   const routeHome = route.profile && (route.adapter === 'codex' || route.adapter === 'claude') ? profileDirectory(route, directory) : profileHome(route, directory);
   const discovered = localModelsFor(route.adapter, routeHome);
+  const zcode = route.adapter === 'zcode' ? zcodeSelection(routeHome) : null;
   return {
     connection: route.id,
     models: discovered.map(m => ({ id: m.id, name: m.alias, free: Boolean(m.free), efforts: m.efforts || [], defaultEffort: null })),
+    ...(route.adapter === 'zcode' ? { selectedModelId: zcode?.modelId || null, selectionMode: 'native-default' } : {}),
     nextCursor: null,
   };
 }

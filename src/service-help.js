@@ -64,7 +64,7 @@ export function serviceHelp(code) {
   }
   return { entries: { pools: 'pool_list_pools {} -> category summaries; {group:id} -> model page (primary agent entry)', catalog: 'pool_catalog {} -> pool-only sources; {billing,adapter,query} or {view:models} -> pooled model page (unassigned catalog is owner UI only)', quotas: 'pool_quota_overview {} -> cached quota per connection (no CLI call)' },
     httpApi: 'GET /api, /api/pools, /api/catalog, /api/quotas, /api/model?route=R&model=M, /api/select, /api/help (same port, zero MCP overhead)',
-    run: 'pool_submit: prompt,workspace,kind,idempotencyKey; group optional (strictly enforces category when provided); routeId/modelId optional (must belong to a pool); mode execute for implementation',
+    run: 'pool_submit: prompt,workspace,kind,clientLabel,submitterDescription,idempotencyKey; group enforces category; mode execute for implementation. Continue with pool_follow_up and recover lost submissions with pool_find_task.',
     result: 'pool_get_task {taskId}; compact by default; keep the returned ID',
     errors: 'pool_help {code}; pool_get_quotas {routeId} for live CLI check',
     pagination: 'limit <= 40 (default 12); nextOffset -> offset',

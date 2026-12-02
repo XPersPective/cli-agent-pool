@@ -108,7 +108,8 @@ export async function main(args = process.argv.slice(2)) {
       '  rpc                     Call one agent MCP tool using a JSON request on stdin (auto-starts service)',
       '  mcp-config              Print credential-free stdio configuration for editors and Freebuff',
       '  select                  Select best available model (--kind read|write|text --group <g>)',
-      '  run                     Run a task (--mode response|execute --workspace <dir> --prompt <text>; --wait seconds)',
+      '  run                     Run a task (--client <name> --description <text> --prompt <text>; --after <task-id> continues a session)',
+      '  task                    Read or cancel a task, or remove a completed output (--key <request-key> to recover)',
       '  init                    Create private local configuration',
       '  discover                Scan system for all installed AI CLIs and local model configs',
       '  scan-import             Import all discovered CLIs and models into local config',
@@ -391,14 +392,34 @@ export async function main(args = process.argv.slice(2)) {
     }));
     return;
   }
+  if (command === 'task') {
+    const { flags, positional } = parseFlags(rest);
+    const taskId = positional[0];
+    if (flags.key && !taskId) {
+      print(await withMcpClient(directory, client => callPoolTool(client, 'pool_find_task', { idempotencyKey: flags.key })));
+      return;
+    }
+    if (!taskId) throw new PoolError('TASK_REQUIRED', 'Görev kimliğini veya --key anahtarını belirtin.');
+    const tool = flags.delete ? 'pool_delete_task' : flags.cancel ? 'pool_cancel_task' : 'pool_get_task';
+    print(await withMcpClient(directory, client => callPoolTool(client, tool, { taskId })));
+    return;
+  }
   if (command === 'run') {
     const { flags, positional } = parseFlags(rest);
     if (flags.wait === true) throw new PoolError('INVALID_REQUEST', '--wait sayısal saniye değeri ister.');
     if (flags.timeout === true) throw new PoolError('INVALID_REQUEST', '--timeout sayısal saniye değeri ister.');
     const prompt = (typeof flags.prompt === 'string' ? flags.prompt : '') || positional.join(' ');
     if (!prompt) throw new PoolError('PROMPT_REQUIRED', 'Görev metnini --prompt "..." ile belirtin.');
+    const clientLabel = flags.client ?? process.env.CLI_AGENT_POOL_CLIENT;
+    const submitterDescription = flags.description ?? process.env.CLI_AGENT_POOL_DESCRIPTION;
+    if (typeof clientLabel !== 'string' || !clientLabel.trim() || typeof submitterDescription !== 'string' || !submitterDescription.trim())
+      throw new PoolError('INVALID_REQUEST', '--client ile göndereni, --description ile kısa tanımını belirtin.');
+    if (flags.after === true) throw new PoolError('TASK_REQUIRED', '--after önceki görev kimliğini ister.');
     const out = await runTaskFromCli(directory, {
       prompt,
+      clientLabel,
+      submitterDescription,
+      afterTaskId: flags.after,
       workspace: typeof flags.workspace === 'string' ? flags.workspace : process.cwd(),
       kind: (typeof flags.kind === 'string' ? flags.kind : '') || (flags.mode === 'execute' ? 'write' : flags.mode === 'response' ? 'text' : 'read'),
       routeId: typeof flags.route === 'string' ? flags.route : undefined,
