@@ -9,6 +9,7 @@ import { createRemoteServer, detectTailscaleHttpsUrl, detectTailscaleIp, listDir
 import { windowsConsoleHostStatus, applyWindowsConsoleHostFix } from '../src/daemon.js';
 import { buildArguments, extractSessionId, formatStopReasonDetail, summarizeEventStep } from '../src/adapters.js';
 import { Store } from '../src/store.js';
+import { PoolError } from '../src/config.js';
 
 function makeTempDir(prefix = 'pool-remote-test-') {
   return mkdtempSync(path.join(tmpdir(), prefix));
@@ -1306,5 +1307,72 @@ test('v2.29.0: native CLI session continuity reuses same session on same model/r
     rmSync(dir, { recursive: true, force: true });
     rmSync(ws, { recursive: true, force: true });
     rmSync(ws2, { recursive: true, force: true });
+  }
+});
+
+test('v2.33.2: remote maps MODEL_NOT_IN_POOL to 403, preserves >60k attachment content and disables requestTimeout', async () => {
+  const dir = makeTempDir('pool-remote-v2332-');
+  const ws = makeTempDir('pool-remote-ws2332-');
+  let failPoolBoundary = false;
+  const remote = createRemoteServer({
+    directory: dir,
+    port: 0,
+    host: '127.0.0.1',
+    poolBridge: {
+      getConfig: () => ({ port: 43127, workspaceRoots: [ws] }),
+      health: async () => ({ status: 'ok', version: '2.33.2', connections: 1, models: 1, active: 0 }),
+      pools: async () => ({ categories: [] }),
+      poolModels: async () => ({ models: [] }),
+      catalogModels: async () => [],
+      quotas: async () => ({ connections: [] }),
+      routeQuota: async () => ({ connections: [] }),
+      connections: async () => [{ id: 'codex-local', adapter: 'codex', billing: 'subscription' }],
+      tasks: async () => ({ tasks: [] }),
+      task: async id => ({ id, state: 'succeeded', workspace: ws, events: [] }),
+      submit: async () => {
+        if (failPoolBoundary) throw new PoolError('MODEL_NOT_IN_POOL', 'Model havuzda değil.');
+        return { id: '77777777-7777-4777-8777-777777777777', state: 'starting', routeId: 'codex-local', modelId: 'gpt-6' };
+      },
+    },
+  });
+  try {
+    const info = await remote.listen();
+    const base = `http://127.0.0.1:${info.port}`;
+    const code = new URL(info.localUrl).searchParams.get('pair');
+    const redeem = await fetch(`${base}/r/redeem`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    });
+    const cookie = (redeem.headers.get('set-cookie') || '').split(';')[0];
+    const { chat } = await (await fetch(`${base}/r/chats`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workspace: ws }),
+    })).json();
+
+    const bigContent = 'A'.repeat(75_000);
+    const okRes = await fetch(`${base}/r/chats/${chat.id}/send`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: 'Incele', workspace: ws, attachments: [{ name: 'large.txt', content: bigContent }] }),
+    });
+    assert.equal(okRes.status, 200);
+    const okData = await okRes.json();
+    assert.equal(okData.userMessage.attachments[0].content.length, 75_000);
+
+    failPoolBoundary = true;
+    const deniedRes = await fetch(`${base}/r/chats/${chat.id}/send`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: 'Dene', workspace: ws, routeId: 'codex-local', modelId: 'unassigned' }),
+    });
+    assert.equal(deniedRes.status, 403);
+    assert.equal((await deniedRes.json()).error.code, 'MODEL_NOT_IN_POOL');
+    assert.match(readFileSync(path.resolve('remote/server.js'), 'utf8'), /srv\.requestTimeout\s*=\s*0/);
+  } finally {
+    await remote.close();
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(ws, { recursive: true, force: true });
   }
 });

@@ -43,6 +43,6 @@ Lost response: reuse identical content/key; `queued`/`running` means resume, nev
 Problems: `GET /api/help?code=<CODE>` or `pool_help {code}`; load `compact:false` only when compact diagnostics are insufficient.
 
 Native CLI tools/permissions, billing, and quota reserves apply. No paid API fallback, copied credentials, or native permission bypass. Pool does not impose workspace locks or `needs_review` quarantine; callers coordinate concurrent writers (e.g. distinct worktrees) and avoid recursive Pool delegation.
-Execute reports use JSON: `status(completed|partial|blocked)`, `summary`, `files`, `checks`, `research`, `blockers`; prompt target 200 words / 6000 chars (parser ceiling 32,768 chars).
+Execute reports use JSON: `status(completed|partial|blocked)`, `summary`, `files`, `checks`, `research`, `blockers`; keep prompts focused (no input/output character ceiling or default task timeout).
 
 For unattended directors, read `pool_capabilities` (or `GET /api/capabilities`) and follow the caller's relay contract (`profile:director` requires verified preflight). See [operations](references/operations.md) ONLY for setup, director internals, or provider limitations.

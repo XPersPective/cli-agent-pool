@@ -49,3 +49,27 @@ test('setup never claims desktop/skill installation after npm build/install fail
     assert.equal(count, failAt);
   }
 });
+
+test('setup schedules service restart when installed version differs from running daemon', async () => {
+  const globalRoot = mkdtempSync(path.join(tmpdir(), 'pool-npm-restart-'));
+  const packageRoot = path.join(globalRoot, 'cli-agent-pool');
+  mkdirSync(path.join(packageRoot, 'bin'), { recursive: true });
+  mkdirSync(path.join(packageRoot, 'skills', 'cli-agent-pool'), { recursive: true });
+  writeFileSync(path.join(packageRoot, 'package.json'), JSON.stringify({ name: 'cli-agent-pool' }));
+  writeFileSync(path.join(packageRoot, 'bin', 'pool.js'), '');
+  writeFileSync(path.join(packageRoot, 'skills', 'cli-agent-pool', 'SKILL.md'), '');
+  const restarted = [];
+  try {
+    const result = await setup({
+      npm: path.join(path.dirname(process.execPath), 'npm-cli.js'),
+      directory: 'runtime',
+      run: async spec => ({ code: 0, output: spec.argv.includes('pack') ? 'cli-agent-pool-2.33.2.tgz\n' : spec.argv.includes('root') ? globalRoot + '\n' : '', stopReason: null }),
+      install: async () => ({ restartRequired: true, runningVersion: '2.33.0', installedVersion: '2.33.2' }),
+      scheduleRestart: (dir, bin) => restarted.push({ dir, bin }),
+    });
+    assert.equal(result.restartScheduled, true);
+    assert.deepEqual(restarted, [{ dir: 'runtime', bin: path.join(packageRoot, 'bin', 'pool.js') }]);
+  } finally {
+    rmSync(globalRoot, { recursive: true, force: true });
+  }
+});

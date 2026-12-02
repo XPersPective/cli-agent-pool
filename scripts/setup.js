@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dataDirectory, PoolError } from '../src/config.js';
 import { runProcess } from '../src/process.js';
-import { installDesktopAndSkills } from '../src/daemon.js';
+import { installDesktopAndSkills, scheduleServiceRestart } from '../src/daemon.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 export function npmEntry(env = process.env) {
@@ -14,7 +14,7 @@ export function npmEntry(env = process.env) {
   return entry;
 }
 
-export async function setup({ run = spec => runProcess(spec).done, install = installDesktopAndSkills, directory = dataDirectory(), npm = npmEntry() } = {}) {
+export async function setup({ run = spec => runProcess(spec).done, install = installDesktopAndSkills, scheduleRestart = scheduleServiceRestart, directory = dataDirectory(), npm = npmEntry() } = {}) {
   const releaseDirectory = mkdtempSync(path.join(tmpdir(), 'cli-agent-pool-setup-'));
   let tarball;
   const invoke = args => run({ argv: [process.execPath, npm, ...args], cwd: root, timeoutMs: 120_000 });
@@ -34,7 +34,12 @@ export async function setup({ run = spec => runProcess(spec).done, install = ins
     if (!path.isAbsolute(globalRoot.output.trim()) || installedManifest?.name !== 'cli-agent-pool' || !existsSync(path.join(installedRoot, 'bin', 'pool.js')) || !existsSync(path.join(installedRoot, 'skills', 'cli-agent-pool', 'SKILL.md'))) {
       throw new PoolError('PACKAGE_INSTALL_FAILED', 'Kurulan global CLI Agent Pool paketi doğrulanamadı; kısayol/skill kurulumu başlatılmadı.');
     }
-    return await install(directory, installedRoot);
+    const result = await install(directory, installedRoot);
+    if (result?.restartRequired) {
+      scheduleRestart(directory, path.join(installedRoot, 'bin', 'pool.js'));
+      result.restartScheduled = true;
+    }
+    return result;
   } finally {
     if (tarball && existsSync(tarball)) rmSync(tarball);
     // Remove only this unique empty temporary directory; never recursively delete a workspace.

@@ -1253,7 +1253,7 @@ export function createRemoteServer({
             kind,
             mode,
             includeContext,
-            attachments: cleanAttachments.map(a => ({ name: a.name, size: a.size, content: a.content.slice(0, 60_000) })),
+            attachments: cleanAttachments.map(a => ({ name: a.name, size: a.size, content: a.content })),
           });
           const assistantMsg = remoteStore.appendMessage(chatId, {
             role: 'assistant',
@@ -1413,7 +1413,7 @@ export function createRemoteServer({
     } catch (error) {
       const code = error instanceof PoolError ? error.code : 'INTERNAL_ERROR';
       const status = code === 'INVALID_REQUEST' || code === 'INVALID_JSON' || code === 'INVALID_WORKSPACE' ? 400
-        : code === 'WORKSPACE_DENIED' || code === 'HOST_DENIED' || code === 'ORIGIN_DENIED' ? 403
+        : code === 'WORKSPACE_DENIED' || code === 'HOST_DENIED' || code === 'ORIGIN_DENIED' || code === 'MODEL_NOT_IN_POOL' || code === 'OWNER_ONLY' || code === 'PAID_ROUTE_DENIED' ? 403
         : code === 'NOT_FOUND' ? 404
         : code === 'REQUEST_TOO_LARGE' ? 413
         : code === 'CONTENT_TYPE' ? 415
@@ -1440,6 +1440,7 @@ export function createRemoteServer({
         if (!res.writableEnded) sendJson(res, 500, { error: { code: 'INTERNAL_ERROR', message: 'İşlem tamamlanamadı.' } });
       });
     });
+    srv.requestTimeout = 0;
     srv.keepAliveTimeout = 65_000;
     srv.headersTimeout = 15_000;
     srv.maxHeadersCount = 48;

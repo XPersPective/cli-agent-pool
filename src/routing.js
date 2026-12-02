@@ -16,7 +16,13 @@ export function rejectionReason(model, route, snapshot, request, inFlightCount =
     const baseReserve = Math.max(route.minRemainingPercent, request.minRemainingPercent ?? 0);
     const effectiveReserve = baseReserve > 0 && inFlightCount > 0 ? Math.min(95, baseReserve + inFlightCount * 2) : baseReserve;
     const accountLimited = snapshot.status === 'rate_limited' && snapshot.scope !== 'model';
-    const modelWindowLimited = snapshot.windows?.some(window => quotaApplies(window, model.id) && window.remainingPercent != null && window.remainingPercent <= effectiveReserve);
+    const now = Date.now();
+    const modelWindowLimited = snapshot.windows?.some(window => {
+      if (!quotaApplies(window, model.id) || window.remainingPercent == null) return false;
+      const reset = typeof window.resetsAt === 'number' ? (window.resetsAt < 1e12 ? window.resetsAt * 1000 : window.resetsAt) : Date.parse(window.resetsAt);
+      if (Number.isFinite(reset) && reset <= now) return false;
+      return window.remainingPercent <= effectiveReserve;
+    });
     if (accountLimited || modelWindowLimited) return 'QUOTA_RESERVE';
   }
   return null;

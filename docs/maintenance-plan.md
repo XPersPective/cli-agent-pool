@@ -451,3 +451,13 @@
 - [x] **Test**: `test/stale-quota-ranking.test.js`. `npm test` 261/261, `check`, `secrets` geçti.
 - [x] **Güvenlik**: `npm audit fix` ile `cross-spawn` kritik açığı kapandı (0 açık).
 - Açık: `claude-local` oturumu `auth_required` (kullanıcı girişi gerekir); `zcode-local` kota sınırında.
+
+## 2.33.2 — Kota/oturum sıralama sertleştirmesi, Remote SSE zaman aşımı/durum kodu ve setup otomatik yeniden başlatma
+- [x] **Tükenmiş/oturumsuz rota sıralaması ve bloklu önbellek hızlandırması (`src/pool.js`, `src/routing.js`)**:
+  - `Pool.select` `quotaBucket` sıralamasında tükenmiş (%0, sıfırlanmamış) rotalar `-1`, eski `auth_required` rotalar `-2` kovasına alınarak kotası bilinmeyen/bilgilendirici erişilebilir rotaların (`0`, ör. OpenCode/yerel modeller) gerisine düşürüldü; `%1` altı pozitif kalan kotalar (`0.84%` vb.) `0` yerine `1` olarak korunarak tükenmiş `%0` rotalardan önde tutuldu.
+  - `rejectionReason` içinde `resetsAt` zamanı geçmiş pencereler artık kabulü yanlışlıkla `QUOTA_RESERVE` ile engellemez.
+  - `Pool.selectLive` pinlenmemiş çağrılarda `<15 sn` taze `auth_required`/`rate_limited` önbellekler için her istekte zorunlu canlı CLI yoklaması başlatmaz (pinli rotalar veya `>=15 sn` eski önbellekler yine anında zorunlu yenilenir).
+- [x] **Remote sunucu kararlılığı ve tutarlılığı (`remote/server.js`)**: `srv.requestTimeout = 0` eklenerek Node 24'ün 5 dk varsayılan istek zaman aşımının uzun SSE `/r/stream` bağlantılarını düşürmesi engellendi; `MODEL_NOT_IN_POOL` / `OWNER_ONLY` / `PAID_ROUTE_DENIED` hataları `403` ile eşlendi; sohbet eklerindeki kalan `60_000` karakter kesmesi kaldırıldı.
+- [x] **Setup ve Skill güncelliği (`scripts/setup.js`, `skills/cli-agent-pool/SKILL.md`)**: `npm run setup` kurulu sürüm çalışan servisten farklıysa güvenli `scheduleServiceRestart` tetikler; `SKILL.md` içindeki eski `32,768` karakter tavanı ifadesi 2.32+ sınırsız girdi/çıktı davranışına uyarlandı.
+- [x] **Sürüm yükseltmesi**: `package.json` / `package-lock.json` `2.33.2` (`v2.33.2` git etiketiyle).
+- [x] **Doğrulama kanıtı (2.33.2)**: `npm run check`, `npm run secrets`, `npm audit --audit-level=moderate` ve `npm test` (265/265 geçti; yeni `stale-quota-ranking`, `setup` ve `remote` testleri dahil).

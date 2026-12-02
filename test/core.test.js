@@ -359,7 +359,7 @@ test('timeout kills a grandchild process tree before reporting completion', asyn
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const pidFile = path.join(root, 'pid');
   const code = `const {spawn}=require('node:child_process'); const fs=require('node:fs'); const c=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'}); fs.writeFileSync(${JSON.stringify(pidFile)},String(c.pid));setInterval(()=>{},1000)`;
-  const result = await runProcess({ argv: [process.execPath, '-e', code], cwd: root, timeoutMs: 1500 }).done;
+  const result = await runProcess({ argv: [process.execPath, '-e', code], cwd: root, timeoutMs: 3500 }).done;
   assert.equal(result.stopReason, 'TIMEOUT');
   const pid = Number(readFileSync(pidFile, 'utf8'));
   for (let i = 0; i < 100; i++) { try { process.kill(pid, 0); } catch { return; } await delay(20); }

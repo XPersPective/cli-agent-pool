@@ -165,20 +165,28 @@ export class Pool {
       if (options.excludeTaskId && taskId === options.excludeTaskId) continue;
       if (handle?.routeId) activeByRoute.set(handle.routeId, (activeByRoute.get(handle.routeId) || 0) + 1);
     }
-    const effectiveRemaining = model => {
+    const quotaBucket = model => {
       const snap = this.store.quota(model.routeId);
       const observed = snap ? Date.parse(snap.observedAt) : NaN;
       // Ranking uses the last known quota (up to 6h old) so a route whose cache aged past 60s is not
       // pushed behind every fresh route (this starved codex behind agy alphabetically). Admission
       // (rejectionReason) still trusts only fresh snapshots.
-      if (!snap || !Number.isFinite(observed) || Date.now() - observed >= 6 * 3600_000) return null;
+      if (!snap || !Number.isFinite(observed) || Date.now() - observed >= 6 * 3600_000) return 0;
+      if (snap.status === 'auth_required') return -2;
       const wins = (snap.windows || []).filter(w => quotaApplies(w, model.id) && Number.isFinite(w.remainingPercent));
-      if (!wins.length) return null;
+      if (!wins.length) {
+        return snap.status === 'rate_limited' && snap.scope !== 'model' ? -1 : 0;
+      }
       const left = w => {
         const reset = typeof w.resetsAt === 'number' ? (w.resetsAt < 1e12 ? w.resetsAt * 1000 : w.resetsAt) : Date.parse(w.resetsAt);
         return Number.isFinite(reset) && reset <= Date.now() ? 100 : w.remainingPercent; // window already reset
       };
-      return Math.max(0, Math.min(...wins.map(left)) - (activeByRoute.get(model.routeId) || 0) * 3);
+      const minLeft = Math.min(...wins.map(left));
+      // Known exhausted (0%) must rank strictly below available/unknown routes (0), while
+      // any positive remaining quota (including sub-1% such as 0.84%) stays in 1..100.
+      if (minLeft <= 0) return -1;
+      const adjusted = minLeft - (activeByRoute.get(model.routeId) || 0) * 3;
+      return Math.max(1, Math.floor(adjusted));
     };
     const rejected = new Map();
     const duplicateRoutes = this.duplicateRouteMap();
@@ -195,16 +203,13 @@ export class Pool {
       const reason = rejectionReason(model, route, snapshot, request, activeByRoute.get(model.routeId) || 0);
       if (reason) rejected.set(reason, (rejected.get(reason) || 0) + 1);
       return !reason; })
-      .map(model => {
-        const rem = effectiveRemaining(model);
-        return {
-          model,
-          tier: nonMeteredBillings.has(model.billing) ? 0 : 1,
-          remBucket: rem === null ? -1 : Math.floor(rem),
-          load: activeByRoute.get(model.routeId) || 0,
-          order: Number.isInteger(model.order) ? model.order : 999999,
-        };
-      })
+      .map(model => ({
+        model,
+        tier: nonMeteredBillings.has(model.billing) ? 0 : 1,
+        remBucket: quotaBucket(model),
+        load: activeByRoute.get(model.routeId) || 0,
+        order: Number.isInteger(model.order) ? model.order : 999999,
+      }))
       .sort((a, b) => {
         if (a.tier !== b.tier) return a.tier - b.tier;
         if (a.model.priority !== b.model.priority) return a.model.priority - b.model.priority;
@@ -315,8 +320,11 @@ export class Pool {
       const pinned = Boolean(request.routeId && request.modelId);
       const blockedCache = cached?.status === 'auth_required' || cached?.status === 'rate_limited';
       if (blockedCache) {
-        // Never block a user with a stale auth_required/rate_limited cache after login or reset.
-        toAwait.push(this.getQuota(id, true));
+        // Re-probe pinned routes immediately (e.g. right after login/reset); for unpinned
+        // selection honor the 15s cache so logged-out/rate-limited routes do not stall every call.
+        if (pinned || !allowStaleRefresh || age >= 15_000) {
+          toAwait.push(this.getQuota(id, true));
+        }
         continue;
       }
       if (allowStaleRefresh && cached && (age < 60_000 || pinned)) {
