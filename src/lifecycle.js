@@ -10,7 +10,7 @@ export const lifecycleShape = {
   onExit: z.object({ argv: z.array(z.string().min(1).max(4096).refine(v => !v.includes('\0'))).min(1).max(64), timeoutSeconds: z.number().int().min(1).max(600).default(300) }).strict().optional(),
   ackDeadlineSeconds: z.number().int().min(60).max(3600).optional(),
   startDeadlineSeconds: z.number().int().min(60).max(86400).optional(),
-  idleTimeoutSeconds: z.number().int().min(300).max(86400).optional(),
+  idleTimeoutSeconds: z.number().int().min(0).max(86400).optional(),
   stopOnQuotaBarrierPercent: z.number().min(1).max(50).optional(),
   supersedesTaskId: z.string().uuid().optional(),
   secretEnv: z.record(z.string().regex(/^PB_[A-Z_]{1,32}$/), z.string().min(1).max(4096)).refine(v => Object.keys(v).length <= 16).optional(),
@@ -88,7 +88,11 @@ export class TaskWatchdog {
         }
         const workerRunning = this.pool.store.children(id).some(child => ['starting', 'running', 'cancelling'].includes(child.state) || (child.state === 'queued' && now - Date.parse(child.created || 0) < 600_000));
         if (workerRunning) handle.activity = now;
-        if (request.idleTimeoutSeconds && !workerRunning && now - handle.activity >= request.idleTimeoutSeconds * 1000) this.pool.cancel(id, 'IDLE_TIMEOUT');
+        const idleTimeoutSeconds = request.idleTimeoutSeconds ?? this.pool.defaultIdleTimeoutSeconds;
+        if (idleTimeoutSeconds > 0 && !workerRunning && now - handle.activity >= idleTimeoutSeconds * 1000) {
+          this.pool.store.event(id, 'idle_timeout', `No CLI activity for ${idleTimeoutSeconds} seconds.`);
+          this.pool.cancel(id, 'IDLE_TIMEOUT');
+        }
       }
       // Reconciliation fixes startup lock state before a hook can call back into Pool.
       if (!this.pool.reconciliationComplete) return;

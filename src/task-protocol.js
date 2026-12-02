@@ -106,7 +106,8 @@ export function workspaceConflict() {
 
 // Omit duplicated prompt/events metadata while preserving the full output without character truncation.
 export function compactTask(task) {
-  return Object.fromEntries(Object.entries({ ...task,
+  const lastActivity = task.lastActivity || task.updated || task.created;
+  return Object.fromEntries(Object.entries({ ...task, lastActivity,
     result: task.report ? undefined : task.result,
     reportTruncated: false,
   }).filter(([key, value]) => !['prompt', 'events'].includes(key) && value !== undefined));

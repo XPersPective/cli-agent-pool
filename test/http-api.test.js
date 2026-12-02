@@ -197,7 +197,7 @@ test('HTTP /api enforces Bearer auth on tasks/tools and blocks browser origins',
   assert.equal((await taskRes.json()).id, submitted.id);
 });
 
-test('CLI fast commands (quotas, model, api, catalog) query HTTP /api and initialize caches ACL marker', async t => {
+test('CLI fast commands (quotas, model, api, catalog) query HTTP /api and initialize caches ACL marker', { timeout: 30_000 }, async t => {
   const { root } = await createHttpApp(t);
   const env = { ...process.env, CLI_AGENT_POOL_HOME: root };
 

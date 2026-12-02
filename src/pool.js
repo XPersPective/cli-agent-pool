@@ -15,7 +15,7 @@ import { CAPABILITIES, assertDirectorRoute } from './preflight.js';
 import * as director from './director.js';
 import { lifecycleShape, hasLifecycle, validateHook, TaskWatchdog } from './lifecycle.js';
 
-// Tasks and model probes run without an imposed timeout (0 = unlimited).
+// CLI execution has no hard wall-clock limit; lifecycle idle timeout protects against stuck workers.
 export const PROBE_TIMEOUT_SECONDS = 0;
 
 export const taskSchema = z.object({
@@ -30,6 +30,7 @@ export const taskSchema = z.object({
   clientLabel: z.string().trim().min(1).max(100).refine(value=>!/[\u0000-\u001f]/.test(value)).optional(),
   minRemainingPercent: z.number().min(0).max(100).optional(),
   timeoutSeconds: z.number().int().min(0).max(Math.floor(2147483647 / 1000)).default(0),
+  idleTimeoutSeconds: lifecycleShape.idleTimeoutSeconds.optional(),
   sessionId: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/, 'sessionId alfanümerik başlamalı ve geçerli karakterler içermeli.').optional(),
   persistSession: z.boolean().optional(),
   idempotencyKey: z.string().min(8).max(128).regex(/^[a-zA-Z0-9_.:-]+$/),
@@ -54,6 +55,8 @@ export class Pool {
     this.checkAuth = dependencies.checkAuth || checkAuth;
     this.quotaReader = dependencies.quota || quota;
     this.quotaTimeoutMs = dependencies.quotaTimeoutMs ?? 25_000;
+    this.defaultIdleTimeoutSeconds = dependencies.defaultIdleTimeoutSeconds ?? 1800;
+    if (!Number.isInteger(this.defaultIdleTimeoutSeconds) || this.defaultIdleTimeoutSeconds < 300 || this.defaultIdleTimeoutSeconds > 86400) throw new TypeError('defaultIdleTimeoutSeconds must be between 300 and 86400');
     this.authCacheTtlMs = dependencies.authCacheTtlMs ?? (dependencies.checkAuth ? 0 : 60_000);
     this.verifiedAuth = new Map();
     this.active = new Map();
@@ -357,7 +360,7 @@ export class Pool {
     return this.submitLive({...input,prompt:'Reply with exactly OK. Do not use tools or modify files.',workspace,kind:'text',timeoutSeconds:PROBE_TIMEOUT_SECONDS,clientLabel:'Model testi',idempotencyKey:`probe-${randomUUID()}`},true);
   }
   async submitLive(input, probe = false, options = {}) {
-    const request = taskSchema.parse(input);
+    const request = taskSchema.parse({ ...input, idleTimeoutSeconds: input.idleTimeoutSeconds ?? this.defaultIdleTimeoutSeconds });
     if (request.profile === 'director' && !options.owner) throw new PoolError('OWNER_ONLY', 'Director tasks require the owner surface.');
     allowedWorkspace(request.workspace, probe?[path.join(this.directory,'probes')]:undefined);
     if (!this.store.byKey(request.idempotencyKey)) {
@@ -367,7 +370,7 @@ export class Pool {
   }
   submit(input, probe = false, options = {}) {
     if (this.closed) throw new PoolError('SHUTTING_DOWN', 'Havuz kapanıyor. Yeniden bağlanın.');
-    const request = taskSchema.parse(input);
+    const request = taskSchema.parse({ ...input, idleTimeoutSeconds: input.idleTimeoutSeconds ?? this.defaultIdleTimeoutSeconds });
     const secretEnv = request.secretEnv;
     delete request.secretEnv;
     if (hasLifecycle(input) && request.profile !== 'director') throw new PoolError('INVALID_REQUEST', 'Lifecycle options require profile: director.');
@@ -412,7 +415,8 @@ export class Pool {
     const sessionId = this.store.sessionId(id) || request.sessionId || null;
     const report = request.mode === 'execute' && task.result ? parseExecutionReport(task.result) : null;
     const originalError = this.store.originalError(id);
-    return { notifications: this.store.notifications(task.id), profile: request.profile || 'worker', parentTaskId: request.parentTaskId || null, preflight: request.preflight ? this.store.preflightForTask(task.id) : undefined, id: task.id, state: task.state, mode: request.mode || null, report, routeId: request.routeId, modelId: request.modelId, reportedModel, sessionId, queueReason: null, blockedBy: null, group: request.group, effort: request.effort || null, clientLabel:request.clientLabel || null, historyExpired:Boolean(request.historyExpired), kind: request.kind, workspace: request.workspace, prompt: request.prompt || null, created: task.created, updated: task.updated, result: task.result, error: task.error, ...(originalError ? { originalError } : {}), errorDetail: this.store.errorDetail(id), events };
+    const lastActivity = task.updated || task.created;
+    return { notifications: this.store.notifications(task.id), profile: request.profile || 'worker', parentTaskId: request.parentTaskId || null, preflight: request.preflight ? this.store.preflightForTask(task.id) : undefined, id: task.id, state: task.state, mode: request.mode || null, report, routeId: request.routeId, modelId: request.modelId, reportedModel, sessionId, queueReason: null, blockedBy: null, group: request.group, effort: request.effort || null, clientLabel:request.clientLabel || null, historyExpired:Boolean(request.historyExpired), kind: request.kind, workspace: request.workspace, prompt: request.prompt || null, created: task.created, updated: task.updated, lastActivity, idleTimeoutSeconds: request.idleTimeoutSeconds ?? this.defaultIdleTimeoutSeconds, result: task.result, error: task.error, ...(originalError ? { originalError } : {}), errorDetail: this.store.errorDetail(id), events };
   }
   list(limit = 50, offset = 0, activeFirst = false) {
     return this.store.list(limit, offset, activeFirst);
@@ -499,7 +503,10 @@ export class Pool {
       const context = this.taskContext(request) || { directory: this.directory };
       context.secretEnv = this.secrets.get(task.id) || {};
       if (request.requiresSecrets && !this.secrets.has(task.id)) throw new PoolError('SECRET_LOST', 'Task secrets were lost on service restart.');
-      context.onActivity = () => { handle.activity = this.watchdog.now(); };
+      context.onActivity = () => {
+        handle.activity = this.watchdog.now();
+        this.store.touch(task.id);
+      };
       await director.beforeRun(this, task.id, request, context, handle);
       const redactToken = handle.redact;
       const secrets = Object.values(context.secretEnv).filter(secret => typeof secret === 'string' && secret.length >= 6);

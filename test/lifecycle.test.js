@@ -75,6 +75,48 @@ test('queued/start, running/ack and idle deadlines cancel cleanly; linked worker
  assert.throws(()=>f.pool.watchdog.ack(live.id),{code:'INVALID_STATE'});
 });
 
+test('running tasks default to a 30 minute idle cutoff and report the last CLI activity', async t => {
+ const f = setup(t);
+ const task = f.submit('default-idle-timeout-1');
+ await until(() => f.runs.length === 1);
+ assert.equal(JSON.parse(f.store.get(task.id).request).idleTimeoutSeconds, 1800);
+ assert.equal(f.pool.get(task.id).lastActivity, f.pool.get(task.id).updated);
+ f.advance(29 * 60_000);
+ await f.pool.watchdog.tick();
+ assert.equal(f.pool.get(task.id).state, 'running');
+ f.advance(60_001);
+ await f.pool.watchdog.tick();
+ await until(() => f.pool.get(task.id).state === 'cancelled');
+ assert.equal(f.pool.get(task.id).error, 'IDLE_TIMEOUT');
+ assert.ok(f.pool.get(task.id).events.some(event => event.kind === 'idle_timeout'));
+
+ const silentAllowed = f.submit('disable-idle-timeout-1', { idleTimeoutSeconds: 86400 });
+ await until(() => f.runs.length === 2);
+ f.advance(2 * 60 * 60_000);
+ await f.pool.watchdog.tick();
+ assert.equal(f.pool.get(silentAllowed.id).state, 'running');
+});
+
+test('explicit zero idle timeout disables the worker idle cutoff', async t => {
+ const f = setup(t);
+ const task = f.submit('zero-idle-timeout-1', { idleTimeoutSeconds: 0 });
+ await until(() => f.runs.length === 1);
+ f.advance(2 * 60 * 60_000);
+ await f.pool.watchdog.tick();
+ assert.equal(f.pool.get(task.id).state, 'running');
+});
+
+test('CLI output refreshes the task last activity timestamp', async t => {
+ const f = setup(t);
+ const task = f.submit('activity-timestamp-1');
+ await until(() => f.runs.length === 1);
+ const original = Date.parse(f.store.get(task.id).updated);
+ f.advance(1000);
+ f.runs[0].progress('model: m');
+ assert.notEqual(f.store.get(task.id).updated, original);
+ assert.ok(Date.parse(f.store.get(task.id).updated) >= original);
+});
+
 test('exit hook runs after active handle and lock settle, with owner env, closed input and visible notifications',async t=>{
  const f=setup(t);const output=path.join(f.root,'hook.json');
  const script=path.join(f.root,'hook.js');

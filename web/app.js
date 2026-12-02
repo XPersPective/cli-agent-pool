@@ -3434,6 +3434,13 @@ function renderCalls(force = false) {
         element('small', `${taskModeLabel(task)} · ${task.clientLabel || 'Bilinmeyen istemci'} · ${task.routeId} · ${groupLabel(task.group)} · ${effortLabel(task.effort)}`),
         element('small', new Date(task.created).toLocaleString('tr-TR')),
       );
+      const lastActivity = Date.parse(task.lastActivity || task.updated || task.created);
+      const idleMs = Number.isFinite(lastActivity) ? Date.now() - lastActivity : 0;
+      if (['running', 'starting'].includes(task.state) && idleMs >= 5 * 60_000) {
+        const minutes = Math.floor(idleMs / 60_000);
+        const idleLimit = task.idleTimeoutSeconds ?? 1800;
+        info.append(element('small', `${minutes} dakikadır CLI ilerlemesi yok · ${idleLimit === 0 ? 'otomatik durdurma kapalı.' : `sessizlik eşiği ${Math.ceil(idleLimit / 60)} dakika.`}`, 'call-error'));
+      }
       const actions = element('div', null, 'actions'), inspect = button('Ayrıntılar', async () => { await openTask(task.id); });
       inspect.id = `result-${task.id}`;
       actions.append(inspect);
