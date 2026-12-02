@@ -444,3 +444,10 @@
 - [x] **Tarama mevcut model adlarını tazeler (`src/adapters.js`)**: `importDiscoveredRoutes` yalnızca yeni model ekliyordu; ZCode gibi araçlarda model kimliği sabit kaldığı için gösterilen ad (seçili varsayılan model) eskiyordu. Yeni `applyDiscoveredModels` yardımcısı mevcut modelin `alias`/`efforts` alanlarını tazeler, `enabled`/`memberships`/`order`/`group` alanlarına dokunmaz.
 - [x] **Sürüm yükseltmesi**: `package.json` / `package-lock.json` `2.10.0`.
 - [x] **Doğrulama kanıtı (2.10.0)**: `npm run check`, `npm run secrets`, `npm audit --audit-level=moderate`, `npm test` ve yeni `test/settings-cleanup.test.js`. Canlı panel doğrulaması kurulum sonrası yürütüldü.
+
+## 2.33.1 — Kota sıralaması (Codex açlığı) ve bağımlılık güvenliği
+- [x] **Kök neden**: `Pool.select` sıralaması yalnızca <60 sn önceki kotayı sayıyordu; eski önbellekli rotalar `-1` alıp eşitlikte alfabetik `routeId` ile `agy` arkasına düşüyordu. Sonuç: görev geçmişinde Codex (ChatGPT) hiç seçilmedi, tükenmiş `agy` hesapları `QUOTA_EXHAUSTED` ile 26 kez başarısız oldu.
+- [x] **Düzeltme (`src/pool.js`)**: sıralama son bilinen kotayı (6 saate kadar) kullanır; sıfırlanmış pencere %100 sayılır. Kabul (`rejectionReason`) yalnızca taze anlık görüntüye güvenmeye devam eder.
+- [x] **Test**: `test/stale-quota-ranking.test.js`. `npm test` 261/261, `check`, `secrets` geçti.
+- [x] **Güvenlik**: `npm audit fix` ile `cross-spawn` kritik açığı kapandı (0 açık).
+- Açık: `claude-local` oturumu `auth_required` (kullanıcı girişi gerekir); `zcode-local` kota sınırında.

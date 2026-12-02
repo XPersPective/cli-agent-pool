@@ -168,10 +168,17 @@ export class Pool {
     const effectiveRemaining = model => {
       const snap = this.store.quota(model.routeId);
       const observed = snap ? Date.parse(snap.observedAt) : NaN;
-      if (!snap || snap.stale || snap.networkError || !Number.isFinite(observed) || Date.now() - observed >= 60_000) return null;
+      // Ranking uses the last known quota (up to 6h old) so a route whose cache aged past 60s is not
+      // pushed behind every fresh route (this starved codex behind agy alphabetically). Admission
+      // (rejectionReason) still trusts only fresh snapshots.
+      if (!snap || !Number.isFinite(observed) || Date.now() - observed >= 6 * 3600_000) return null;
       const wins = (snap.windows || []).filter(w => quotaApplies(w, model.id) && Number.isFinite(w.remainingPercent));
       if (!wins.length) return null;
-      return Math.max(0, Math.min(...wins.map(w => w.remainingPercent)) - (activeByRoute.get(model.routeId) || 0) * 3);
+      const left = w => {
+        const reset = typeof w.resetsAt === 'number' ? (w.resetsAt < 1e12 ? w.resetsAt * 1000 : w.resetsAt) : Date.parse(w.resetsAt);
+        return Number.isFinite(reset) && reset <= Date.now() ? 100 : w.remainingPercent; // window already reset
+      };
+      return Math.max(0, Math.min(...wins.map(left)) - (activeByRoute.get(model.routeId) || 0) * 3);
     };
     const rejected = new Map();
     const duplicateRoutes = this.duplicateRouteMap();
