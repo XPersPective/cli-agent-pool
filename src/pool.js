@@ -322,7 +322,8 @@ export class Pool {
     const routes = new Set(this.models().filter(model => model.enabled && model.kinds.includes(request.kind) &&
       (allowCatalog || model.group !== 'unassigned') &&
       (!request.group || model.group === request.group) && (!request.routeId || model.routeId === request.routeId) &&
-      (!request.modelId || model.id === request.modelId) && (request.routeId || model.billing !== 'paid_api' || model.autoSelect)).map(model => model.routeId));
+      (!request.modelId || model.id === request.modelId) && (request.routeId ||
+        (!this.routeFor(model)?.api?.manualOnly && (model.billing !== 'paid_api' || model.autoSelect)))).map(model => model.routeId));
     // Unsupported/offline quota probes stay unknown; never invent a balance.
     const now = Date.now();
     const toAwait = [];

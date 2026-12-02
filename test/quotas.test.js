@@ -108,7 +108,28 @@ test('only documented key-based usage endpoints are queried for user API routes'
   assert.equal(apiQuotaVendor('https://api.z.ai/api/anthropic'), 'zai');
   assert.equal(apiQuotaVendor('https://openrouter.ai/api/v1'), 'openrouter');
   assert.equal(apiQuotaVendor('https://api.minimax.io/anthropic'), 'minimax');
-  assert.equal(apiQuotaVendor('https://api.deepseek.com/anthropic'), null);
+  assert.equal(apiQuotaVendor('https://api.deepseek.com/anthropic'), 'deepseek');
   assert.equal(apiQuotaVendor('not a url'), null);
-  assert.equal(await apiRouteQuota('https://api.deepseek.com/anthropic', 'k'), null);
+  assert.equal(await apiRouteQuota('https://api.deepseek.com.invalid/anthropic', 'fixture'), null);
+});
+
+test('DeepSeek reads only the official API balance and never returns a credential', async t => {
+  const { apiRouteQuota } = await import('../src/quotas.js');
+  let httpStatus = 200;
+  let body = { is_available: true, balance_infos: [{ currency: 'USD', total_balance: '1.20' }] };
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, 'https://api.deepseek.com/user/balance');
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.headers.Authorization, 'Bearer fixture');
+    return new Response(JSON.stringify(body), { status: httpStatus });
+  });
+  const query = () => apiRouteQuota('https://api.deepseek.com/anthropic', 'fixture');
+  const good = await query();
+  assert.equal(good.status, 'available');
+  assert.match(good.note, /1\.20 USD/);
+  assert.doesNotMatch(JSON.stringify(good), /fixture/);
+  body = { is_available: false, balance_infos: [{ currency: 'USD', total_balance: '0' }] };
+  assert.equal((await query()).status, 'rate_limited');
+  httpStatus = 401;
+  assert.equal((await query()).status, 'auth_required');
 });

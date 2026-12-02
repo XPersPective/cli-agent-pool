@@ -1031,7 +1031,9 @@ function renderSettingsSubscriptionPane(route, sub, email, issue) {
   );
   pane.append(grid);
 
-  if (route.billing === 'paid_api') {
+  if (route.api?.manualOnly) {
+    pane.append(element('p', 'Bu bağlantı yalnızca açıkça seçildiğinde çalışır.', 'hint'));
+  } else if (route.billing === 'paid_api') {
     const autoLabel = element('label', null, 'route-header');
     const autoCheck = document.createElement('input');
     autoCheck.type = 'checkbox';
@@ -1564,6 +1566,40 @@ $('add-route').addEventListener('click', () => void action(async () => {
   notice(`${id} bağlantısı (${finalCount} model) eklendi.`);
 }));
 
+const apiProviderPresets = Object.freeze({
+  gemini: {
+    id: 'gemini-api-free', url: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    billing: 'free', model: 'gemini-3.5-flash-lite',
+    note: 'Google AI Studio’dan ücretsiz bir proje anahtarı alın. Bu bağlantı Gemini web sohbeti hakkını kullanmaz.',
+    confirmation: 'Anahtarın faturalandırması açılmamış bir Google AI Studio projesine ait olduğunu doğruladım.',
+  },
+  deepseek: {
+    id: 'deepseek-api', url: 'https://api.deepseek.com',
+    billing: 'paid_api', model: 'deepseek-flash',
+    note: 'DeepSeek Platform API anahtarı gerekir. İstekler API bakiyesine yazılır ve otomatik model seçimine girmez.',
+    confirmation: 'Bu bağlantının DeepSeek API bakiyesinden harcayabileceğini anladım.',
+  },
+});
+
+function updateApiPreset() {
+  const preset = apiProviderPresets[$('api-provider-preset').value];
+  $('api-provider-note').textContent = preset?.note || '';
+  $('api-provider-confirm-label').hidden = !preset;
+  $('api-provider-confirm-text').textContent = preset?.confirmation || '';
+  $('api-provider-confirm').checked = false;
+  for (const id of ['api-base-url', 'api-protocol', 'api-billing', 'api-models']) $(id).dataset.locked = String(Boolean(preset));
+  if (preset) {
+    $('api-id').value = preset.id;
+    $('api-base-url').value = preset.url;
+    $('api-protocol').value = 'openai';
+    $('api-billing').value = preset.billing;
+    $('api-models').value = preset.model;
+  }
+  $('api-key').value = '';
+  for (const id of ['api-base-url', 'api-protocol', 'api-billing', 'api-models']) $(id).disabled = Boolean(preset);
+}
+
+$('api-provider-preset').addEventListener('change', updateApiPreset);
 $('add-api-route').addEventListener('click', () => void action(async () => {
   const id = $('api-id').value.trim();
   const protocol = $('api-protocol').value;
@@ -1571,6 +1607,8 @@ $('add-api-route').addEventListener('click', () => void action(async () => {
   const baseUrl = $('api-base-url').value.trim();
   const apiKey = $('api-key').value.trim();
   const modelNames = $('api-models').value.split(',').map(s => s.trim()).filter(Boolean);
+  const preset = apiProviderPresets[$('api-provider-preset').value];
+  if (preset && (!apiKey || !$('api-provider-confirm').checked)) throw new Error('Sağlayıcı anahtarını girin ve plan türünü doğrulayın.');
   if (!/^[a-zA-Z0-9_-]+$/.test(id)) throw new Error('Bağlantı kimliği yalnızca harf, rakam, tire ve alt çizgi içermelidir.');
   if (baseConfig.routes.some(route => route.id === id)) throw new Error('Bu bağlantı kimliği zaten tanımlı.');
   if (!baseUrl) throw new Error('API Base URL girin.');
@@ -1582,9 +1620,10 @@ $('add-api-route').addEventListener('click', () => void action(async () => {
   const draft = poolDirty ? structuredClone(settings.config) : null;
   const route = {
     id, adapter: hostAdapter, executable: cli.executable, enabled: true, billing, trustedSettings: true,
+    ...(preset ? { autoSelect: false } : {}),
     priority: billing === 'paid_api' ? 200 : 100,
-    api: { protocol, baseUrl, secretRef: id },
-    models: modelNames.map(m => ({ id: m, alias: m, group: billing === 'free' ? 'free' : 'unassigned', enabled: true, efforts: [], kinds: ['text', 'read', 'write'] })),
+    api: { protocol, baseUrl, secretRef: id, ...(preset ? { manualOnly: true } : {}) },
+    models: modelNames.map(m => ({ id: m, alias: m, group: !preset && billing === 'free' ? 'free' : 'unassigned', enabled: true, efforts: [], kinds: ['text', 'read', 'write'] })),
   };
   const candidate = structuredClone(before);
   candidate.routes.push(route);
@@ -1597,10 +1636,12 @@ $('add-api-route').addEventListener('click', () => void action(async () => {
   $('api-base-url').value = '';
   $('api-key').value = '';
   $('api-models').value = '';
+  $('api-provider-preset').value = '';
+  updateApiPreset();
   renderSettings(true);
   renderPool();
   await refresh();
-  notice(`${id} API bağlantısı eklendi ve etkinleştirildi.`);
+  notice(preset ? `${id} bağlantısı eklendi. Kullanmak için modeli havuza ekleyip bağlantıyı seçin.` : `${id} API bağlantısı eklendi ve etkinleştirildi.`);
 }));
 
 $('add-custom-cli').addEventListener('click', () => void action(async () => {

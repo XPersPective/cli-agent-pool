@@ -18,9 +18,9 @@ export function readJson(file) {
   } catch { return {}; }
 }
 
-async function request(url, { method = 'GET', headers = {}, body } = {}) {
+async function request(url, { method = 'GET', headers = {}, body, redirect } = {}) {
   try {
-    const response = await fetch(url, { method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const response = await fetch(url, { method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined, redirect, signal: AbortSignal.timeout(TIMEOUT_MS) });
     const text = await response.text();
     let data = text;
     try { data = JSON.parse(text); } catch { /* keep text */ }
@@ -554,6 +554,7 @@ export function apiQuotaVendor(baseUrl) {
   if (host === 'api.z.ai') return 'zai';
   if (host === 'open.bigmodel.cn') return 'bigmodel';
   if (host === 'openrouter.ai') return 'openrouter';
+  if (host === 'api.deepseek.com') return 'deepseek';
   if (/(^|\.)minimax\.io$|(^|\.)minimaxi\.com$/.test(host)) return 'minimax';
   return null;
 }
@@ -565,6 +566,21 @@ export async function apiRouteQuota(baseUrl, key) {
     const info = await openrouterInfo(key);
     const status = info.auth === 'missing' ? 'auth_required' : info.networkError ? 'unknown' : 'available';
     return { ...info, status, windows: [], source: 'openrouter-key' };
+  }
+  if (vendor === 'deepseek') {
+    const source = 'deepseek-api-balance';
+    const { status, data } = await request('https://api.deepseek.com/user/balance', {
+      headers: { Authorization: `Bearer ${key}` }, redirect: 'error',
+    });
+    if ([401, 403].includes(status)) return authRequired(source, 'DeepSeek API anahtarı reddedildi.');
+    if (status === 429) return { status: 'rate_limited', source, windows: [], note: 'DeepSeek API bakiye sorgusu sınırlandı.' };
+    if (status === 0 || status >= 500) return unknown(source, 'DeepSeek API bakiyesi okunamadı.', { networkError: true });
+    if (status !== 200 || typeof data?.is_available !== 'boolean') return unknown(source, 'DeepSeek API bakiye yanıtı doğrulanamadı.');
+    const balances = (Array.isArray(data.balance_infos) ? data.balance_infos : [])
+      .filter(row => ['USD', 'CNY'].includes(row?.currency) && typeof row.total_balance === 'string' && /^\d{1,12}(?:\.\d{1,8})?$/.test(row.total_balance))
+      .map(row => `${row.total_balance} ${row.currency}`);
+    const note = balances.length ? `DeepSeek API bakiyesi: ${balances.join(' · ')}.` : 'DeepSeek API bakiyesi tutar bildirmedi.';
+    return { status: data.is_available ? 'available' : 'rate_limited', source, windows: [], note };
   }
   if (vendor === 'zai' || vendor === 'bigmodel') {
     const { status, data } = await zaiMonitor(key, vendor === 'zai' ? 'https://api.z.ai' : 'https://open.bigmodel.cn');

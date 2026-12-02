@@ -24,3 +24,10 @@ test('routing explains kind, quota, fixed effort and policy rejection without re
  assert.match(noRouteMessage({group:'low',mode:'execute'},new Map([['KIND_UNSUPPORTED',3]])),/low.*yazma yeteneği yok/);
  assert.match(noRouteMessage({group:'medium'},new Map()),/üyeliği bulunamadı/);
 });
+
+test('API presets require an explicit route even for free plans', () => {
+  const model = { enabled: true, billing: 'free', autoSelect: true, kinds: ['text'], efforts: [] };
+  const route = { minRemainingPercent: 0, api: { manualOnly: true } };
+  assert.equal(rejectionReason(model, route, null, { kind: 'text' }), 'API_ROUTE_REQUIRED');
+  assert.equal(rejectionReason(model, route, null, { kind: 'text', routeId: 'gemini-api-free' }), null);
+});

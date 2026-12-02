@@ -197,7 +197,15 @@
     </section>
     <section id="settings" class="settings-page" aria-labelledby="settings-heading" hidden>
       <div class="section-heading"><h2 id="settings-heading">Ayarlar</h2><label class="theme-field" for="theme"><span>Tema</span><select id="theme" aria-label="Tema"><option value="system">Sistem</option><option value="light">Açık</option><option value="dark" selected>Koyu</option></select></label></div>
-      <details class="settings-section"><summary>Web sohbetleri</summary><div class="settings-body"><p class="hint">Web oturumu CLI/API erişimi sağlamaz.</p><div class="actions"><a href="https://chat.deepseek.com/" target="_blank" rel="noopener noreferrer">DeepSeek</a><a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">ChatGPT</a><a href="https://chat.qwen.ai/" target="_blank" rel="noopener noreferrer">Qwen</a><a href="https://www.kimi.com/" target="_blank" rel="noopener noreferrer">Kimi</a></div></div></details>
+      <details class="settings-section"><summary>Hesap planları ve web sohbetleri</summary><div class="settings-body">
+        <ul>
+          <li><strong>ChatGPT:</strong> Mevcut Codex bağlantısı, ChatGPT hesabıyla giriş yapıldığında planın Codex kullanım hakkını kullanır. <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">ChatGPT’yi aç</a></li>
+          <li><strong>Gemini ve Antigravity:</strong> Antigravity bağlantısı resmî CLI’ın kotasını kullanır. Gemini web sohbetinin kullanım hakkı ayrıdır. <a href="https://gemini.google.com/" target="_blank" rel="noopener noreferrer">Gemini’yi aç</a></li>
+          <li><strong>Claude:</strong> Claude Code bağlantısı, Claude hesabıyla giriş yapıldığında plan kullanımını kullanır. <a href="https://claude.ai/" target="_blank" rel="noopener noreferrer">Claude’u aç</a></li>
+          <li><strong>DeepSeek:</strong> Web sohbeti tarayıcıda açılır. API bağlantısı için ayrı anahtar ve API bakiyesi gerekir. <a href="https://chat.deepseek.com/" target="_blank" rel="noopener noreferrer">DeepSeek’i aç</a></li>
+        </ul>
+        <div class="actions"><a href="https://chat.qwen.ai/" target="_blank" rel="noopener noreferrer">Qwen</a><a href="https://www.kimi.com/" target="_blank" rel="noopener noreferrer">Kimi</a></div>
+      </div></details>
       <div class="routes-toolbar">
         <h3>Bağlantı ve hesap ayarları</h3>
         <div class="routes-filters">
@@ -252,6 +260,9 @@
         <button id="add-route" type="button">CLI bağlantısını ekle</button>
       </fieldset></details>
       <details class="settings-section"><summary>Özel API sağlayıcısı ekle (Anthropic veya OpenAI uyumlu)</summary><fieldset class="settings-body"><legend class="sr-only">Özel API sağlayıcısı ekle (Anthropic veya OpenAI uyumlu)</legend>
+        <label class="setting-field" for="api-provider-preset">Sağlayıcı şablonu<select id="api-provider-preset"><option value="">Özel bağlantı</option><option value="gemini">Gemini Developer API · ücretsiz katman</option><option value="deepseek">DeepSeek API · ayrı bakiye</option></select></label>
+        <p id="api-provider-note" class="hint" aria-live="polite"></p>
+        <label id="api-provider-confirm-label" class="route-header" hidden><input id="api-provider-confirm" type="checkbox"><span id="api-provider-confirm-text"></span></label>
         <label class="setting-field" for="api-id">Bağlantı kimliği<input id="api-id" maxlength="60" placeholder="Örnek: qwen-api, zai-api, deepseek-api, openrouter-api"></label>
         <label class="setting-field" for="api-protocol">API yuvası / protokolü<select id="api-protocol"><option value="anthropic">Anthropic uyumlu (Claude Code üzerinden çalışır)</option><option value="openai">OpenAI uyumlu (OpenCode üzerinden çalışır)</option></select></label>
         <label class="setting-field" for="api-billing">Ödeme / plan türü<select id="api-billing"><option value="token_plan">Token planı / Abonelik API</option><option value="free_credits">Ücretsiz kredi / Deneme</option><option value="free">Ücretsiz API</option><option value="paid_api">Ücretli API (kullandıkça öde)</option></select></label>

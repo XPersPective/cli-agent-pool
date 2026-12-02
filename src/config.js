@@ -22,6 +22,7 @@ export const activeBillings = new Set(['subscription', 'token_plan', 'free_credi
 
 const apiBlockSchema = z.object({
   protocol: z.enum(['anthropic', 'openai']),
+  manualOnly: z.boolean().optional(),
   baseUrl: z.string().min(1).max(512).refine(value => {
     if (/[\u0000-\u001f\u007f]/.test(value)) return false;
     try { const parsed = new URL(value); return (parsed.protocol === 'https:' || parsed.protocol === 'http:') && !parsed.username && !parsed.password; }

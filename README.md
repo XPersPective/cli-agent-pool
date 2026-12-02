@@ -113,6 +113,18 @@ Web yönetim ekranındaki **"Özel API / Token Planı Ekle"** veya **"Özel CLI 
 API anahtarları `config.json` içine yazılmaz; yerel veri dizinindeki `secrets/<secretRef>.key`
 dosyasında saklanır ve tarayıcıya veya MCP istemcilerine hiçbir zaman geri döndürülmez.
 
+**Ayarlar → Özel API sağlayıcısı ekle** bölümündeki **Gemini Developer API** ve
+**DeepSeek API** şablonları resmî API adresini ve bir başlangıç modelini girer.
+Gemini için faturalandırması kapalı bir AI Studio projesinin anahtarını kullanın.
+DeepSeek için ayrı Platform API bakiyesi gerekir. İki bağlantı da modele havuz
+üyeliği verilmesini ve bağlantının açıkça seçilmesini ister. Bu API’ler OpenCode’un
+yerel dosya araçlarıyla çalışır. Dosya kapsamını görev türü ve CLI izinleri belirler.
+Web sohbeti kotası bu API’lere aktarılmaz.
+
+**Ayarlar → Hesap planları ve web sohbetleri** altında Codex, Claude Code ve
+Antigravity kullanım hakları ayrı gösterilir. Aynı anda farklı hesaplarla
+çalışmak için her hesabı kendi resmî CLI oturumunda yetkilendirin.
+
 ## Sağlayıcı Kapsamı ve CLI Giriş Yönlendirmesi
 
 | Adaptör | Desteklenen Plan / Modlar | Otomatik Keşif / Kota | CLI Giriş Komutu |
