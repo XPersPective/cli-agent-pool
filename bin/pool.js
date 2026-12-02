@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
+import { readFileSync, writeFileSync, rmSync, realpathSync, openSync, fstatSync, readSync, closeSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -14,6 +14,7 @@ import { prepareWslProfile, prepareNativeAgyProfile } from '../src/accounts.js';
 import { stdioBridge } from '../src/stdio.js';
 import { rpcRequest } from '../src/rpc.js';
 import { version } from '../src/version.js';
+import { webTransferInfo } from '../src/web-transfer.js';
 import { ensureInitialized, ensureDaemon, ensureRemoteDaemon, stopRemoteDaemon, managementRequest, openDashboardWindow, openRemoteWindow, windowsConsoleHostStatus, applyWindowsConsoleHostFix, withMcpClient, apiRequest, callPoolTool, waitTaskWithReconnect, runTaskFromCli, installDesktopAndSkills, scheduleServiceRestart } from '../src/daemon.js';
 import { createRemoteServer } from '../remote/server.js';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -110,6 +111,8 @@ export async function main(args = process.argv.slice(2)) {
       '  select                  Select best available model (--kind read|write|text --group <g>)',
       '  run                     Run a task (--client <name> --description <text> --prompt <text>; --after <task-id> continues a session)',
       '  task                    Read or cancel a task, or remove a completed output (--key <request-key> to recover)',
+      '  web providers            List browser handoff providers and URLs',
+      '  web import               Save a web download (--provider <id> --workspace <absolute path> --file <download> [--name <name>])',
       '  init                    Create private local configuration',
       '  discover                Scan system for all installed AI CLIs and local model configs',
       '  scan-import             Import all discovered CLIs and models into local config',
@@ -127,6 +130,40 @@ export async function main(args = process.argv.slice(2)) {
   }
   if (command === 'mcp-config') {
     print({ mcpServers: { 'cli-agent-pool': { command: process.execPath, args: [fileURLToPath(import.meta.url), 'stdio'] } } });
+    return;
+  }
+  if (command === 'web') {
+    const [action, ...options] = rest;
+    if (action === 'providers' && !options.length) {
+      print(webTransferInfo());
+      return;
+    }
+    const { flags, positional } = parseFlags(options);
+    if (action !== 'import' || positional.length || Object.keys(flags).some(key => !['provider', 'workspace', 'file', 'name'].includes(key))
+        || ['provider', 'workspace', 'file'].some(key => typeof flags[key] !== 'string' || !flags[key])
+        || (flags.name !== undefined && typeof flags.name !== 'string')) {
+      throw new PoolError('INVALID_REQUEST', 'web providers veya web import --provider <id> --workspace <klasör> --file <dosya> kullanın.');
+    }
+    ownerOnly();
+    const { maxBytes } = webTransferInfo();
+    const source = openSync(flags.file, 'r');
+    let bytes;
+    try {
+      const stat = fstatSync(source);
+      if (!stat.isFile() || !stat.size) throw new PoolError('INVALID_REQUEST', 'Boş olmayan normal bir dosya seçin.');
+      if (stat.size > maxBytes) throw new PoolError('REQUEST_TOO_LARGE', 'Dosya 32 MiB sınırını aşıyor.');
+      bytes = Buffer.alloc(stat.size);
+      let offset = 0;
+      while (offset < bytes.length) {
+        const size = readSync(source, bytes, offset, bytes.length - offset, null);
+        if (!size) throw new PoolError('INVALID_REQUEST', 'Dosya okunurken değişti.');
+        offset += size;
+      }
+      if (fstatSync(source).size !== stat.size) throw new PoolError('INVALID_REQUEST', 'Dosya okunurken değişti.');
+    } finally { closeSync(source); }
+    print(await apiRequest(directory, '/api/web/import', { method: 'POST', owner: true, body: {
+      provider: flags.provider, workspace: flags.workspace, name: flags.name || path.basename(flags.file), base64: bytes.toString('base64'),
+    } }));
     return;
   }
   if (command === 'install' || command === 'setup') {

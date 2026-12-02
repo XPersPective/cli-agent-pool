@@ -2,6 +2,7 @@ import http from 'node:http';
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { readWorkspaceArtifact } from '../src/artifacts.js';
+import { importWebOutput, webTransferInfo, webTransferRequestLimit } from '../src/web-transfer.js';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir, networkInterfaces } from 'node:os';
 import path from 'node:path';
@@ -287,7 +288,7 @@ async function readJsonBody(req, limitBytes = Infinity) {
   }
   let size = 0;
   const chunks = [];
-  for await (const chunk of req) {
+  for await (const chunk of Number.isFinite(limitBytes) ? req.iterator({ destroyOnReturn: false }) : req) {
     size += chunk.length;
     if (Number.isFinite(limitBytes) && size > limitBytes) {
       req.resume();
@@ -436,6 +437,7 @@ export function createRemoteServer({
     ['/', ['text/html; charset=utf-8', () => readFileSync(path.join(publicDir, 'index.html'))]],
     ['/style.css', ['text/css; charset=utf-8', () => readFileSync(path.join(publicDir, 'style.css'))]],
     ['/app.js', ['text/javascript; charset=utf-8', () => readFileSync(path.join(publicDir, 'app.js'))]],
+    ['/web-transfer.js', ['text/javascript; charset=utf-8', () => readFileSync(new URL('../web/web-transfer.js', import.meta.url))]],
     ['/manifest.webmanifest', ['application/manifest+json; charset=utf-8', () => readFileSync(path.join(publicDir, 'manifest.webmanifest'))]],
     ['/icon.svg', ['image/svg+xml; charset=utf-8', () => readFileSync(path.join(publicDir, 'icon.svg'))]],
   ]);
@@ -1025,6 +1027,14 @@ export function createRemoteServer({
         return sendJson(res, 200, { path: pickedPath, cancelled: !pickedPath });
       }
 
+      if (req.method === 'GET' && pathname === '/r/web/providers') {
+        return sendJson(res, 200, webTransferInfo());
+      }
+      if (req.method === 'POST' && pathname === '/r/web/import') {
+        const roots = [...new Set([...(pool.getConfig().workspaceRoots || []), ...remoteStore.state.sharedFolders])];
+        if (!roots.length) throw new PoolError('WORKSPACE_DENIED', 'Önce Remote ayarlarında proje klasörünü paylaşın.');
+        return sendJson(res, 201, importWebOutput(await readJsonBody(req, webTransferRequestLimit), { directory, roots }));
+      }
       // GET /r/file?workspace=...&file=... — safely read a workspace output document (<= 512 KB)
       if (req.method === 'GET' && pathname === '/r/file') {
         const ws = url.searchParams.get('workspace') || '';

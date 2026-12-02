@@ -73,8 +73,49 @@ async function createHttpApp(t) {
     store.close();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
-  return { root, pool, token, managementToken, base: `http://127.0.0.1:${address.port}` };
+  return { root, pool, token, managementToken, app, base: `http://127.0.0.1:${address.port}` };
 }
+
+test('browser providers are discoverable; web output import requires owner authorization', async t => {
+  const { root, token, managementToken, app, base } = await createHttpApp(t);
+  const discovery = await fetch(`${base}/api/web/providers`);
+  assert.equal(discovery.status, 200);
+  const info = await discovery.json();
+  assert.equal(info.requiresHuman, true);
+  assert.equal(info.mode, 'browser_handoff');
+  assert.ok(info.providers.some(row => row.id === 'flow-music'));
+
+  const workspace = mkdtempSync(path.join(tmpdir(), 'pool-http-web-project-'));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+  const body = { provider: 'gemini', workspace, name: 'notlar.md', text: '# Örnek' };
+  const send = headers => fetch(`${base}/api/web/import`, { method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body),
+  });
+  assert.equal((await send({})).status, 401);
+  assert.equal((await send({ Authorization: `Bearer ${token}` })).status, 401);
+  assert.equal((await send({ Authorization: `Bearer ${managementToken}`, 'x-pool-worker': '1' })).status, 403);
+  const response = await send({ Authorization: `Bearer ${managementToken}` });
+  const saved = await response.json();
+  assert.equal(response.status, 201, JSON.stringify(saved));
+  assert.equal(readFileSync(saved.path, 'utf8'), body.text);
+  assert.equal(saved.trust, 'external_data');
+
+  const source = path.join(root, 'indirme.md');
+  writeFileSync(source, 'CLI import');
+  const run = await runFile(process.execPath, [poolBin, 'web', 'import', '--provider', 'chatgpt', '--workspace', workspace, '--file', source],
+    { env: { ...process.env, CLI_AGENT_POOL_HOME: root, CLI_AGENT_POOL_WORKER: '0', CLI_AGENT_POOL_TASK_TOKEN: '' } });
+  assert.equal(readFileSync(JSON.parse(run.stdout).path, 'utf8'), 'CLI import');
+
+  const login = await fetch(app.uiURL(), { redirect: 'manual' });
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  const browserImport = Origin => fetch(`${base}/ui/web-import`, { method: 'POST',
+    headers: { Cookie: cookie, Origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  assert.equal((await browserImport('https://unrelated.invalid')).status, 403);
+  const browser = await browserImport(base);
+  assert.equal(browser.status, 200);
+  assert.equal(readFileSync((await browser.json()).path, 'utf8'), body.text);
+});
 
 test('HTTP /api serves compact cached catalog, pools, model and quotas without MCP overhead or email leaks', async t => {
   const { token, base, pool } = await createHttpApp(t);

@@ -16,6 +16,7 @@ import { childEnvironment, resolveWindowsPython, runProcess } from './process.js
 import { installDesktopAndSkills, scheduleServiceRestart, checkUpdateStatus, readInstalledVersion, updateNeedsRestart, ensureRemoteDaemon, openRemoteWindow, windowsConsoleHostStatus, applyWindowsConsoleHostFix } from './daemon.js';
 import { compactModel } from './catalog.js';
 import { z } from 'zod';
+import { webTransferInfo } from './web-transfer.js';
 
 const winLoginScript = fileURLToPath(new URL('./winlogin.py', import.meta.url));
 
@@ -281,6 +282,7 @@ export function browserUI(pool, management, { openLogin = openCliLogin, refreshI
     ['/', ['text/html; charset=utf-8', readFileSync(new URL('../web/index.html', import.meta.url))]],
     ['/pool-state.js', ['text/javascript; charset=utf-8', readFileSync(new URL('../web/pool-state.js', import.meta.url))]],
     ['/app.js', ['text/javascript; charset=utf-8', readFileSync(new URL('../web/app.js', import.meta.url))]],
+    ['/web-transfer.js', ['text/javascript; charset=utf-8', readFileSync(new URL('../web/web-transfer.js', import.meta.url))]],
     ['/style.css', ['text/css; charset=utf-8', readFileSync(new URL('../web/style.css', import.meta.url))]],
   ]);
   const equal = (a, b) => typeof a === 'string' && typeof b === 'string' && Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b));
@@ -391,6 +393,7 @@ export function browserUI(pool, management, { openLogin = openCliLogin, refreshI
     },
     async operation(body) {
       const { operation, payload = {} } = body;
+      if (operation === 'web_providers') return webTransferInfo();
       if (operation === 'snapshot') {
         const resolvedEmails = new Map();
         const quotas = Object.fromEntries(pool.config.routes.map(route => {

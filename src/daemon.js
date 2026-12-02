@@ -216,10 +216,11 @@ export async function openRemoteWindow(url, options = {}) {
   return openDashboardWindow(url, { ...options, remote: true });
 }
 
-export async function apiRequest(directory, routePath, { method = 'GET', body, timeoutMs = 0 } = {}) {
+export async function apiRequest(directory, routePath, { method = 'GET', body, timeoutMs = 0, owner = false } = {}) {
   const config = ensureInitialized(directory, !existsSync(path.join(directory, 'config.json')));
+  if (owner) await ensureDaemon(directory, config);
   const send = () => {
-    const token = readFileSync(path.join(directory, 'access-token'), 'utf8').trim();
+    const token = readFileSync(path.join(directory, owner ? 'management-token' : 'access-token'), 'utf8').trim();
     return fetch(`http://127.0.0.1:${config.port}${routePath}`, {
       method,
       headers: {
@@ -238,6 +239,7 @@ export async function apiRequest(directory, routePath, { method = 'GET', body, t
     if (error?.name === 'TimeoutError') {
       throw new PoolError('REQUEST_TIMEOUT', 'Havuz isteği zaman aşımına uğradı.');
     }
+    if (owner) throw error;
     await ensureDaemon(directory, config);
     response = await send();
   }

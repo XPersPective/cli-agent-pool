@@ -21,6 +21,7 @@ Salt-okunur keşif uç noktaları `127.0.0.1` üzerinde ek anahtar gerektirmeden
 | Canlı kota / giriş | `GET /api/quotas/qoder-local?live=1` (Bearer token) | `pool_get_quotas {routeId:"qoder-local"}` / `cli-agent-pool quotas --route qoder-local --live` |
 | Model önerisi | `GET /api/select?kind=write&mode=execute` | `pool_select` / `cli-agent-pool select --mode execute` |
 | Harita / hata yardımı | `GET /api/help?code=AUTH_REQUIRED` | `pool_help {code:"AUTH_REQUIRED"}` / `cli-agent-pool help-code --code AUTH_REQUIRED` |
+| Tarayıcıda elle üretim ve çıktı aktarımı | `GET /api/web/providers` | `pool_web_providers {}` / `cli-agent-pool web providers` |
 | Görev başlat / izle | `POST /api/tasks` · `GET /api/tasks/<id>` (Bearer token) | `pool_submit` · `pool_get_task` / `cli-agent-pool run` |
 | Anahtarla görev bul | `GET /api/tasks/by-key?idempotencyKey=KEY` | `pool_find_task` / `cli-agent-pool task --key KEY` |
 | Aynı oturuma takip mesajı | `POST /api/tasks/<id>/follow-up` | `pool_follow_up` / `cli-agent-pool run --after ID` |
@@ -33,6 +34,12 @@ sahip havuz kategorilerine eklenmiş modelleri görür; tam katalog yalnızca
 sahip arayüzüne açıktır. Kategoriler bir modeli farklı varsayılan eforlarla
 içerebilir. Her model kaydında exact modelId/routeId, araç kapsamı, efor ve
 cached kota vardır. Kota bilinmiyorsa unknown; canlı kontrol ayrı sorgudur.
+
+### Web çıktısı
+
+Keşif yanıtı `mode: "browser_handoff"`, `requiresHuman: true`, sağlayıcı adresleri ve dosya biçimlerini döndürür. Ajan, operatöre sağlayıcıyı ve hedef projeyi iletir. Operatör istemi tarayıcıda gönderir ve çıktıyı panelden veya `cli-agent-pool web import --provider ID --workspace MUTLAK_YOL --file DOSYA` komutuyla aktarır. Bu sağlayıcılar Pool model seçimine katılmaz.
+
+Yerel operatör HTTP ile `POST /api/web/import` çağırabilir. `Authorization: Bearer <management-token>` ve `Content-Type: application/json` gerekir. JSON, `provider`, `workspace`, `name` ve tam olarak bir `text` veya `base64` alanı alır. Başarılı yanıt 201, `path`, `relativePath`, `size` ve `trust: "external_data"` döndürür. Boyut sınırı 32 MiB. Bir dosyayı işleyen ajan bunu dışarıdan gelen veri olarak ele alır.
 
 ## Çalıştırma
 

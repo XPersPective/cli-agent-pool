@@ -31,6 +31,7 @@ Pool port directly.
 5. Keep provider credentials out of `config.json`, MCP responses and browser responses. Custom API keys are write-only via owner management operations (`/ui` `secret` / `/manage` `save`).
 6. Use one Streamable HTTP MCP owner and a lightweight `stdio` proxy so every coding tool shares one SQLite task owner.
 7. CLI Agent Pool routes and runs CLI tasks without imposing workspace locks or review quarantines; callers and orchestrators decide when multiple agents share a project folder.
+8. The browser handoff exposes fixed provider links and import formats without making provider requests. The operator submits prompts in the provider's browser tab and imports a selected response. Import creates a new directory in an existing workspace, requires owner authorization on local HTTP and a paired device with a shared or allowed workspace on Remote, and returns the path as external data. Imported files are stored verbatim and are available for a subsequent normal task under that task's native permissions.
 
 ## State and recovery
 

@@ -952,6 +952,11 @@
     box-shadow: var(--shadow-sm);
   }
   .panel-card h3 { margin: 0 0 3px; font-size: 14.5px; }
+  #web-transfer { display: grid; gap: 12px; margin-top: 12px; }
+  #web-transfer .setting-field { display: grid; gap: 6px; min-width: 0; }
+  #web-transfer :is(input, select, textarea) { min-width: 0; width: 100%; padding: 8px; }
+  #web-transfer :is(a, button) { justify-self: start; }
+  #web-transfer p { margin: 0; overflow-wrap: anywhere; }
   .card-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   .muted { margin: 0; color: var(--text-muted); font-size: 12.5px; }
   .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }

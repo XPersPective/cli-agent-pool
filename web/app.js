@@ -30,6 +30,7 @@ import {
 } from '/pool-state.js';
 import { dismissOnBackdrop } from '/dialogs.js';
 import { capabilityLabel } from '/capabilities.js';
+import { mountWebTransfer } from '/web-transfer.js';
 
 const $ = id => document.getElementById(id);
 document.querySelectorAll('dialog').forEach(dismissOnBackdrop);
@@ -3613,6 +3614,17 @@ $('clear-all-history')?.addEventListener('click', () => void (async () => {
 
 window.addEventListener('beforeunload', event => {
   if (poolDirty) { event.preventDefault(); event.returnValue = ''; }
+});
+
+void mountWebTransfer($('web-transfer'), {
+  getInfo: () => call('web_providers'),
+  save: async payload => {
+    const response = await fetch('/ui/web-import', { method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error?.message || 'Web çıktısı aktarılamadı.');
+    return result;
+  },
 });
 
 function fillOriginPlaceholders() {

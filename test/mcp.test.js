@@ -122,7 +122,7 @@ test('stdio MCP connector shares the HTTP owner without putting secrets in tool 
   const client = new Client({ name: 'stdio-test', version: '1.0.0' });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [fileURLToPath(new URL('../bin/pool.js', import.meta.url)), 'stdio'], env: { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => ['PATH', 'SystemRoot', 'SYSTEMROOT', 'TEMP', 'TMP'].includes(name))), CLI_AGENT_POOL_HOME: root }, stderr: 'pipe' }));
   t.after(() => client.close());
-  assert.equal((await client.listTools()).tools.length, 24);
+  assert.equal((await client.listTools()).tools.length, 25);
   const response = await client.callTool({ name: 'pool_submit', arguments: { prompt: 'Test through stdio', workspace: root, kind: 'read', clientLabel: 'Test', submitterDescription: 'stdio fixture', idempotencyKey: 'stdio-test-123' } });
   assert.ok(!response.isError);
   assert.equal(pool.list()[0].id, response.structuredContent.data.id);

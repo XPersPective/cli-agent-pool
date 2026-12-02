@@ -1060,6 +1060,8 @@
   .settings-body details > .actions { margin-top: 10px; flex-wrap: nowrap; }
   .settings-body > .actions > button, .settings-body > button { justify-self: start; }
   .settings-body > a { justify-self: start; }
+  #web-transfer p { margin: 0; overflow-wrap: anywhere; }
+  #web-transfer textarea { width: 100%; }
   .settings-body .actions > a {
     display: inline-flex;
     align-items: center;

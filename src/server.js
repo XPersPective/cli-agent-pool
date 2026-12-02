@@ -14,6 +14,7 @@ import { serviceHelp } from './service-help.js';
 import { preflightSchema } from './director.js';
 import { directorFeatures } from './lifecycle.js';
 import { handleApi } from './http-api.js';
+import { importWebOutput, webTransferInfo, webTransferRequestLimit } from './web-transfer.js';
 
 const tokenHash = value => createHash('sha256').update(value).digest('hex');
 
@@ -76,6 +77,7 @@ export function poolTools(pool, caller = {}) {
     taskId: z.string().uuid(), file: z.string().min(1).max(4096),
   }, ({ taskId, file }) => pool.artifact(taskId, file));
   register('pool_capabilities', 'Supported optional task contracts and director mechanisms.', {}, () => directorFeatures);
+  register('pool_web_providers', 'List web services for human browser handoff. Prompts are entered and outputs are selected by the user. These are not runnable model routes.', {}, webTransferInfo);
   register('pool_preflight', 'Owner-only verified director readiness probes; takes normal workspace lock.', preflightSchema.shape, input => { owner(); return pool.preflight(input); }, false);
   register('pool_preflight_status', 'Cached director readiness; lock-free and runs no model.', preflightSchema.omit({ force: true }).shape, input => pool.preflightStatus(input));
   register('pool_preflight_ack', 'Used only by the running preflight probe.', { nonce: z.string().regex(/^[a-f0-9]{64}$/) }, ({ nonce }) => pool.preflightAck(nonce, caller.taskToken), false);
@@ -120,7 +122,8 @@ export function createServer(pool, token, port = pool.config.port, management) {
     const actualPort = server.address()?.port;
     if (req.headers.host !== `127.0.0.1:${actualPort}`) return fail(403, 'ORIGIN_DENIED', 'Bu bağlantı kaynağına izin verilmiyor.');
     if (ui?.serve(req, res, actualPort)) return;
-    const browser = req.url === '/ui' && ui;
+    const browserImport = req.url === '/ui/web-import';
+    const browser = (req.url === '/ui' || browserImport) && ui;
     if (browser) {
       if (req.headers.origin !== `http://127.0.0.1:${actualPort}` || !ui.authorized(req, actualPort)) {
         if (req.headers.origin === `http://127.0.0.1:${actualPort}`) ui.noteAuth(false);
@@ -153,7 +156,9 @@ export function createServer(pool, token, port = pool.config.port, management) {
     const bearerMatches = expectedToken => Buffer.byteLength(authorization) === Buffer.byteLength(`Bearer ${expectedToken}`) && timingSafeEqual(Buffer.from(authorization), Buffer.from(`Bearer ${expectedToken}`));
     const pathname = (req.url || '/').split('?')[0];
     if (!browser && (pathname === '/api' || pathname.startsWith('/api/'))) {
-      if (authorization && !bearerMatches(token)) return fail(401, 'UNAUTHORIZED', 'Bearer anahtarı eşleşmiyor.');
+      const ownerImport = req.method === 'POST' && pathname === '/api/web/import';
+      const expectedToken = ownerImport ? management?.token : token;
+      if (authorization && (!expectedToken || !bearerMatches(expectedToken))) return fail(401, 'UNAUTHORIZED', 'Bearer anahtarı eşleşmiyor.');
       if (!['GET', 'POST', 'DELETE'].includes(req.method)) return fail(405, 'METHOD_NOT_ALLOWED', 'GET, POST veya DELETE kullanın.');
       if (req.method === 'POST' && !/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return fail(415, 'CONTENT_TYPE', 'JSON isteği gerekli.');
       if (inflight >= (authorization ? 512 : 128)) return fail(429, 'BUSY', 'Çok fazla eşzamanlı istek var. Aynı istek anahtarıyla tekrar deneyin.');
@@ -161,9 +166,14 @@ export function createServer(pool, token, port = pool.config.port, management) {
       res.once('close', () => { inflight--; });
       let url;
       try { url = new URL(req.url, `http://127.0.0.1:${actualPort}`); } catch { return fail(400, 'INVALID_URL', 'Geçersiz adres.'); }
-      const readBody = async () => {
+      const readBody = async (limit = Infinity) => {
         const parts = [];
-        for await (const chunk of req) parts.push(chunk);
+        let size = 0;
+        for await (const chunk of Number.isFinite(limit) ? req.iterator({ destroyOnReturn: false }) : req) {
+          size += chunk.length;
+          if (size > limit) { req.resume(); throw new PoolError('REQUEST_TOO_LARGE', 'Web çıktısı boyut sınırını aştı.'); }
+          parts.push(chunk);
+        }
         const text = Buffer.concat(parts).toString('utf8').trim();
         if (!text) return {};
         try { return JSON.parse(text); } catch { throw new PoolError('INVALID_JSON', 'Geçerli JSON gönderin.'); }
@@ -171,7 +181,9 @@ export function createServer(pool, token, port = pool.config.port, management) {
       const taskHeader = req.headers['x-pool-task'];
       const tools = poolTools(pool, { worker: req.headers['x-pool-worker'] === '1', taskToken: typeof taskHeader === 'string' && /^[a-f0-9]{64}$/.test(taskHeader) ? taskHeader : null, cachedOnly: !authorization });
       let status, body;
-      try { ({ status, body } = await handleApi({ pool, tools, invoke: invokeTool, method: req.method, url, authorized: Boolean(authorization), readBody, port: actualPort })); }
+      try { ({ status, body } = await handleApi({ pool, tools, invoke: invokeTool, method: req.method, url, authorized: Boolean(authorization), readBody, port: actualPort,
+        allowWebImport: ownerImport && !taskHeader && req.headers['x-pool-worker'] !== '1',
+      })); }
       catch (error) {
         const envelope = errorEnvelope(error);
         const code = envelope.error.code;
@@ -198,7 +210,13 @@ export function createServer(pool, token, port = pool.config.port, management) {
     res.once('close', () => { inflight--; });
     const chunks = [];
     try {
-      for await (const chunk of req) {
+      let size = 0;
+      for await (const chunk of browserImport ? req.iterator({ destroyOnReturn: false }) : req) {
+        size += chunk.length;
+        if (browserImport && size > webTransferRequestLimit) {
+          req.resume();
+          return fail(413, 'REQUEST_TOO_LARGE', 'Web çıktısı boyut sınırını aştı.');
+        }
         chunks.push(chunk);
       }
       let body;
@@ -206,8 +224,9 @@ export function createServer(pool, token, port = pool.config.port, management) {
       if (manage || browser) {
         if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(400, 'INVALID_JSON', 'JSON nesnesi gönderin.');
         try {
-          const value = browser
-            ? await ui.operation(body)
+          const value = browserImport
+            ? importWebOutput(body, { directory: pool.directory, roots: pool.config.workspaceRoots?.length ? pool.config.workspaceRoots : undefined })
+            : browser ? await ui.operation(body)
             : body.operation === 'pair_ui'
               ? { status: 'listening', version, endpoint: `http://127.0.0.1:${actualPort}/mcp`, dashboard: ui?.launchURL(actualPort), ...(ui?.needsReauth() ? { reauthNeeded: true } : {}) }
               : await managementOperation(pool, management, body);
@@ -215,7 +234,11 @@ export function createServer(pool, token, port = pool.config.port, management) {
           const renewed = browser ? ui.refreshCookie(req, actualPort) : null;
           res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...(renewed ? { 'Set-Cookie': renewed } : {}) });
           res.end(serialized);
-        } catch (error) { fail(error instanceof PoolError ? 409 : 400, error instanceof PoolError ? error.code : 'INVALID_CONFIG', error instanceof PoolError ? error.message : 'Ayarlar geçersiz. Girdiğiniz değerleri kontrol edin.'); }
+        } catch (error) {
+          let status = error instanceof PoolError ? 409 : 400;
+          if (browserImport) status = error.code === 'REQUEST_TOO_LARGE' ? 413 : error.code === 'WORKSPACE_DENIED' ? 403 : 400;
+          fail(status, error instanceof PoolError ? error.code : 'INVALID_CONFIG', error instanceof PoolError ? error.message : 'Ayarlar geçersiz. Girdiğiniz değerleri kontrol edin.');
+        }
         return;
       }
       const taskHeader = req.headers['x-pool-task'];

@@ -2785,6 +2785,11 @@
   initMobileBackNavigation();
   bindEvents();
   updateSendButton();
+  void import('/web-transfer.js').then(({ mountWebTransfer }) => mountWebTransfer($('web-transfer'), {
+    getInfo: () => api('/r/web/providers'),
+    save: body => api('/r/web/import', { method: 'POST', body }),
+    currentWorkspace: () => state.activeChat?.workspace || '',
+  })).catch(error => { $('web-transfer').textContent = error.message; });
   void refreshState(true);
   const wakeSync = () => {
     if (document.hidden) return;

@@ -4,11 +4,12 @@
 import { PoolError } from './config.js';
 import { compactModel } from './catalog.js';
 import { version } from './version.js';
+import { importWebOutput, webTransferRequestLimit } from './web-transfer.js';
 
 // Tools whose results are cached metadata only (no live CLI spawns or filesystem
 // probing). Account emails are stripped unless the caller presents the Bearer token.
 export const publicTools = new Set(['pool_help', 'pool_get_policy', 'pool_catalog', 'pool_list_models', 'pool_list_pools',
-  'pool_quota_overview', 'pool_capabilities', 'pool_select', 'pool_list_connections']);
+  'pool_quota_overview', 'pool_capabilities', 'pool_select', 'pool_list_connections', 'pool_web_providers']);
 
 const numeric = new Set(['limit', 'offset', 'after', 'minRemainingPercent', 'timeoutSeconds']);
 const booleans = new Set(['compact', 'force', 'activeFirst']);
@@ -48,6 +49,7 @@ export const apiIndex = port => ({
     'GET /api/help[?code=X]': 'service map or recovery for one error code',
     'GET /api/capabilities': 'optional task contracts',
     'GET /api/connections': 'enabled connections',
+    'GET /api/web/providers': 'human browser handoff services and import formats',
   },
   token: {
     header: 'Authorization: Bearer <access-token file in data directory>; or use the cli-agent-pool CLI (handles it)',
@@ -61,6 +63,10 @@ export const apiIndex = port => ({
     'POST /api/tools/pool_resources': 'local capacity and history totals (empty JSON object)',
     'GET /api/tasks/<id>/file?file=PATH': 'read a file listed in the task report',
     'POST /api/tools/<tool>': 'any pool tool, JSON body = arguments',
+  },
+  owner: {
+    header: 'Authorization: Bearer <management-token file in data directory>; or use cli-agent-pool web import',
+    'POST /api/web/import': 'save human-selected output in an existing workspace',
   },
   notes: 'Responses are compact JSON; errors are {error:{code,message,help}}. Pages: limit<=40 (default 12), nextOffset -> offset.',
 });
@@ -84,6 +90,8 @@ function route(method, segments, url) {
   if (head === 'help' && get && !action) return { tool: 'pool_help', args: id ? { code: id } : args };
   if (head === 'capabilities' && get && !id) return { tool: 'pool_capabilities', args: {} };
   if (head === 'connections' && get && !id) return { tool: 'pool_list_connections', args: {} };
+  if (head === 'web' && id === 'providers' && !action && get) return { tool: 'pool_web_providers', args: {} };
+  if (head === 'web' && id === 'import' && !action && post) return { webImport: true, token: true };
   if (head === 'tasks') {
     if (!id && get) return { tool: 'pool_list_tasks', args, token: true };
     if (!id && post) return { tool: 'pool_submit', body: true, token: true };
@@ -102,7 +110,7 @@ function route(method, segments, url) {
 }
 
 // Returns {status, body}. `tools` is the shared poolTools() table for this caller.
-export async function handleApi({ pool, tools, invoke, method, url, authorized, readBody, port }) {
+export async function handleApi({ pool, tools, invoke, method, url, authorized, readBody, port, allowWebImport = false }) {
   let segments;
   try { segments = url.pathname.replace(/^\/api\/?/, '').split('/').filter(Boolean).map(decodeURIComponent); }
   catch { throw new PoolError('INVALID_URL', 'Geçersiz adres kodlaması.'); }
@@ -113,8 +121,15 @@ export async function handleApi({ pool, tools, invoke, method, url, authorized, 
     const enabled = pool.config.routes.filter(r => r.enabled);
     return { status: 200, body: { status: 'ok', version, connections: enabled.length, models: pool.pooledModels().filter(m => m.enabled).length, active: pool.active.size } };
   }
+  if (target.webImport && !authorized)
+    return { status: 401, body: { error: { code: 'UNAUTHORIZED', message: 'Bu uç nokta yönetim anahtarı ister; cli-agent-pool web import komutunu kullanabilirsiniz.' } } };
   if ((target.token || (target.tool && !publicTools.has(target.tool))) && !authorized)
     return { status: 401, body: { error: { code: 'UNAUTHORIZED', message: 'Bu uç nokta Bearer access-token ister; görevler için cli-agent-pool CLI kullanılabilir.' } } };
+  if (target.webImport) {
+    if (!allowWebImport) throw new PoolError('OWNER_ONLY', 'Web çıktısını çalışma alanına yalnızca yerel operatör aktarabilir.');
+    const roots = pool.config.workspaceRoots;
+    return { status: 201, body: importWebOutput(await readBody(webTransferRequestLimit), { directory: pool.directory, roots: roots?.length ? roots : undefined }) };
+  }
   if (target.model) {
     const { routeId, modelId } = target.model;
     if (!routeId || !modelId) throw new PoolError('INVALID_REQUEST', 'route ve model sorgu alanları gerekli (örn. /api/model?route=codex-local&model=gpt-5; arama için /api/pools veya /api/catalog?q=...).');

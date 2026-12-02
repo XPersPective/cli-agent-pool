@@ -219,6 +219,7 @@ test('Remote server enforces one-time pairing, cookie auth, chat send, SSE strea
 
     // Unauthenticated API and root rejected
     assert.equal((await fetch(`${base}/r/state`)).status, 401);
+    assert.equal((await fetch(`${base}/r/web/providers`)).status, 401);
     assert.equal((await fetch(`${base}/`)).status, 401);
 
     // Prefetch / HEAD preview must NOT consume the single-use pairing code
@@ -243,6 +244,17 @@ test('Remote server enforces one-time pairing, cookie auth, chat send, SSE strea
     assert.match(setCookie, /HttpOnly/i);
     assert.match(setCookie, /SameSite=Lax/i);
     const cookieHeader = setCookie.split(';')[0];
+    const webInfo = await fetch(`${base}/r/web/providers`, { headers: { Cookie: cookieHeader } });
+    assert.equal((await webInfo.json()).requiresHuman, true);
+    const importMedia = (target, Origin = base) => fetch(`${base}/r/web/import`, { method: 'POST',
+      headers: { Cookie: cookieHeader, Origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'flow-music', workspace: target, name: 'sample.wav', base64: 'AQID' }),
+    });
+    assert.equal((await importMedia(workspace, 'https://unrelated.invalid')).status, 403);
+    assert.equal((await importMedia(path.dirname(workspace))).status, 403);
+    const imported = await importMedia(workspace);
+    assert.equal(imported.status, 201);
+    assert.deepEqual(readFileSync((await imported.json()).path), Buffer.from([1, 2, 3]));
 
     // Replaying the same one-time pairing link/code without cookie fails with 401
     assert.equal((await fetch(info.localUrl)).status, 401);
