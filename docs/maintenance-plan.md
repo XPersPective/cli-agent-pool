@@ -506,3 +506,7 @@
 - Plan: yalnız native OpenCode Zen ücretsiz metin çağrısında yapılandırılmış hata satırı eşleşirse kendi sürecini erken kapat ve açık kota/model hatası ver. Başka model, başlık isteği, geçici sağlayıcı/ağ sorunu, ücretli ve araçlı çağrı için erken durdurma yok. Açık başarılı son adım veren araçsız metinde mevcut exit grace uygulanır. Node offline gerçek subprocess fixture, tam repo kontrolleri ve sürüm geri okuması.
 - Doğrulama: 279/279 Node testi, JavaScript ve Python sözdizimi, 121 dosyada gizli bilgi taraması, npm audit 0 açık. Yerel fixture model ve kota hatasını, parçalı stderr iletimini, başlık/başka model ayrımını ve yanıtını yazdıktan sonra açık kalan sürecin kapanışını doğruladı.
 - Kurulum: origin/main 666bf35 üzerinden doğrulanmış paketten 2.35.1 yerel olarak kuruldu. Daemon health 2.35.1, active=0. Testten sonra dış model çağrısı yapılmadı.
+
+## 2.35.2 — Ücretsiz görev şartı
+- `freeOnly: true` alanı ilk kabulde, bekleme sonrası çalıştırmada ve takip mesajında yalnız `billing=free` rotaya izin verir. Kategori adı bir faturalama beyanı sayılmaz.
+- 280/280 test geçti. Yerel fixture, ücretsiz kategorisindeki abonelik, token planı, kredi ve ücretli API rotalarının reddini, ayrıca rota faturalaması değişen bekleyen isteğin korunmasını doğruladı. Dış model çağrısı yapılmadı.

@@ -52,3 +52,22 @@ test('legacy provider labels do not become owner categories during migration',()
  const config=configSchema.parse({selectionMode:'manual',routes:[{id:'r',adapter:'custom',argsTemplate:['--version'],executable:process.execPath,enabled:true,billing:'free',models:[{id:'m',alias:'M',group:'vendor-label',kinds:['text']}]}]});
  assert.deepEqual(config.categories.map(c=>c.id),['high','medium','low','free']);assert.deepEqual(config.routes[0].models[0].memberships,[]);assert(!('selectionMode' in config));
 });
+
+test('free-only selection rejects reassigned and non-free routes even in the free category', t => {
+  const config = configSchema.parse({ routes: ['free', 'subscription', 'token_plan', 'free_credits', 'paid_api'].map(billing => ({
+    id: billing.replaceAll('_', '-'), adapter: 'custom', argsTemplate: ['--version'], executable: process.execPath,
+    billing, enabled: true, models: [{ id: 'm', alias: 'M', group: 'free', memberships: [{ group: 'free' }], kinds: ['text'] }],
+  })) });
+  const store = new Store(':memory:');
+  const pool = new Pool(config, store);
+  t.after(() => { clearInterval(pool.historyTimer); store.close(); });
+  const request = { kind: 'text', mode: 'response', group: 'free', modelId: 'm', freeOnly: true };
+  assert.equal(pool.select(request).selected.routeId, 'free');
+  for (const route of config.routes.filter(route => route.billing !== 'free')) {
+    assert.throws(() => pool.select({ ...request, routeId: route.id }), { code: 'NO_ROUTE' });
+  }
+  const queued = { ...request, routeId: 'free' };
+  config.routes[0].billing = 'subscription';
+  assert.throws(() => pool.select(queued), { code: 'NO_ROUTE' });
+  assert.equal(pool.select({ ...queued, freeOnly: undefined }).selected.routeId, 'free');
+});

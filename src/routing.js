@@ -5,6 +5,7 @@ import { supportsExecution } from './task-protocol.js';
 export function rejectionReason(model, route, snapshot, request, inFlightCount = 0) {
   if (!model.enabled) return 'DISABLED';
   if (!activeBillings.has(model.billing)) return 'BILLING_UNCONFIRMED';
+  if (request.freeOnly && model.billing !== 'free') return 'FREE_ROUTE_REQUIRED';
   if (route.api?.manualOnly && !request.routeId) return 'API_ROUTE_REQUIRED';
   if (model.billing === 'paid_api' && !request.routeId && !model.autoSelect) return 'PAID_ROUTE_REQUIRED';
   if (!model.kinds.includes(request.kind)) return 'KIND_UNSUPPORTED';
@@ -31,6 +32,7 @@ export function rejectionReason(model, route, snapshot, request, inFlightCount =
 
 const explanations = {
   DISABLED: 'bağlantı veya model kapalı', BILLING_UNCONFIRMED: 'ödeme/plan türü doğrulanmamış',
+  FREE_ROUTE_REQUIRED: 'yalnız ücretsiz model kullanımına izin verildi',
   PAID_ROUTE_REQUIRED: 'ücretli API için bağlantıyı açıkça seçin', KIND_UNSUPPORTED: 'istenen metin/okuma/yazma yeteneği yok',
   API_ROUTE_REQUIRED: 'bu API bağlantısı yalnızca açıkça seçildiğinde kullanılır',
   EXECUTION_UNSUPPORTED: 'adaptör icra modunu desteklemiyor', FIXED_EFFORT: 'istenen efor havuzun sabit eforuyla çakışıyor',

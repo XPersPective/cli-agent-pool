@@ -28,6 +28,7 @@ export const taskSchema = z.object({
   routeId: z.string().max(100).optional(),
   modelId: z.string().max(100).optional(),
   group: z.string().max(100).optional(),
+  freeOnly: z.boolean().optional(),
   effort: z.string().max(100).optional(),
   clientLabel: z.string().trim().min(1).max(100).refine(value=>!/[\u0000-\u001f]/.test(value)).optional(),
   submitterDescription: z.string().trim().min(1).max(300).refine(value => !/[\u0000-\u001f]/.test(value)).optional(),
@@ -410,6 +411,7 @@ export class Pool {
     }
     request.routeId = prior.routeId;
     request.modelId = prior.modelId;
+    if (prior.freeOnly) request.freeOnly = true;
     request.conversationId = prior.conversationId || previous.id;
     return prior.billing;
   }
