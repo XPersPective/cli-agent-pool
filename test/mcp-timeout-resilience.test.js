@@ -434,6 +434,40 @@ test('execute completes cleanly via post-result exit grace when a CLI hangs afte
   assert.ok(Date.now() - t0 < 4000, 'hanging CLI after terminal result event must be reclaimed promptly');
 });
 
+test('OpenCode free text reports model and quota rejection without waiting for native retries', async t => {
+  const addCleanup = createCleanups(t);
+  const workDir = makeTempDir(addCleanup, 'pool-opencode-native-rejections-');
+  const executable = path.join(workDir, 'opencode-fixture.cjs');
+  writeFileSync(executable, [
+    'if (!process.argv.includes("--print-logs")) process.exit(2);',
+    'process.stdin.setEncoding("utf8");',
+    'let prompt = "";',
+    'process.stdin.on("data", chunk => { prompt += chunk; });',
+    'process.stdin.on("end", () => {',
+    '  const log = (model, small, message) => `timestamp=2026-12-04T04:27:20.953Z level=ERROR run=fixture message="stream error" providerID=opencode modelID=${model} small=${small} agent=plan error.error="AI_APICallError: ${message}"`;',
+    '  const unavailable = "Upstream request failed: Model is unavailable.";',
+    '  console.error(log("unrelated-model", false, unavailable));',
+    '  console.error(log("fixture-free", true, unavailable));',
+    '  if (prompt === "success") {',
+    '    for (const event of [{ type: "step_start" }, { type: "text", part: { text: "OK" } }, { type: "step_finish", part: { reason: "stop" } }]) console.log(JSON.stringify(event));',
+    '  } else {',
+    '    const current = log("fixture-free", false, prompt === "quota" ? "Free usage limit reached." : unavailable);',
+    '    process.stderr.write(current.slice(0, 75));',
+    '    setTimeout(() => process.stderr.write(current.slice(75) + "\\n"), 10);',
+    '  }',
+    '  setInterval(() => {}, 60_000);',
+    '});',
+  ].join('\n'));
+  const model = { id: 'opencode/fixture-free', alias: 'Fixture', kinds: ['text'] };
+  const route = { id: 'open-free-test', adapter: 'opencode', billing: 'free', executable, enabled: true };
+  const run = prompt => execute(route, model, { prompt, workspace: workDir, kind: 'text', timeoutSeconds: 8 },
+    process.platform === 'win32' ? 'python' : 'python3', () => {}, workDir, { directory: workDir, postResultExitMs: 250 }).done;
+  const [unavailable, quota, success] = await Promise.all([run('unavailable'), run('quota'), run('success')]);
+  assert.equal(unavailable.error, 'MODEL_UNAVAILABLE');
+  assert.equal(quota.error, 'QUOTA_EXHAUSTED');
+  assert.deepEqual(success, { result: 'OK' });
+});
+
 test('managementRequest and apiRequest honor explicit timeouts and qoder/mmx quota failures degrade to networkError', async t => {
   const addCleanup = createCleanups(t);
   const root = makeTempDir(addCleanup, 'pool-http-timeout-');

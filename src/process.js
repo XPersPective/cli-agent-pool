@@ -106,7 +106,7 @@ export function childEnvironment(extraEnv = {}) {
   return { ...env, ...overrides };
 }
 
-export function runProcess({ argv, cwd, input = '', relay = false, extraEnv = {}, python = process.platform === 'win32' ? 'python' : 'python3', timeoutMs = 30_000, onLine = () => {}, maxBytes = 1_048_576, retainBytes = maxBytes, windowsHide = true }) {
+export function runProcess({ argv, cwd, input = '', relay = false, extraEnv = {}, python = process.platform === 'win32' ? 'python' : 'python3', timeoutMs = 30_000, onLine = () => {}, onStderr, maxBytes = 1_048_576, retainBytes = maxBytes, windowsHide = true }) {
   let stopReason = null;
   let bytes = 0;
   let output = '';
@@ -158,7 +158,12 @@ export function runProcess({ argv, cwd, input = '', relay = false, extraEnv = {}
   child.stderr.on('data', chunk => {
     bytes += Buffer.byteLength(chunk);
     if (bytes > maxBytes) cancel('OUTPUT_LIMIT');
-    else stderr = retainBytes < maxBytes ? trimTail(stderr + chunk, retainBytes) : stderr + chunk;
+    else {
+      stderr = retainBytes < maxBytes ? trimTail(stderr + chunk, retainBytes) : stderr + chunk;
+      if (onStderr) {
+        try { onStderr(chunk); } catch { lineFailure = true; cancel('PROTOCOL_ERROR'); }
+      }
+    }
   });
   child.stdin.on('error', () => {});
   const done = new Promise(resolve => {

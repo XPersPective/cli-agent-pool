@@ -518,6 +518,26 @@ export function opencodeModelId(route, modelId) {
   return `${providerId}/${rawId}`;
 }
 
+function observesFreeOpenCodeErrors(route, model, task) {
+  return route.adapter === 'opencode' && !route.api && !route.argsTemplate?.length && task.kind === 'text'
+    && (model.billing ?? route.billing) === 'free' && model.id.startsWith('opencode/');
+}
+
+function freeOpenCodeFailure(line, modelId) {
+  if (!line.startsWith('timestamp=') || !line.includes(' level=ERROR ') || !line.includes(' message="stream error" ')) return null;
+  const host = /(?:^|\s)providerID=([^\s]+)\s+modelID=([^\s]+)/.exec(line);
+  if (host?.[1] !== 'opencode' || `opencode/${host[2]}` !== modelId || !/(?:^|\s)small=false(?:\s|$)/.test(line)) return null;
+  const error = /(?:^|\s)error\.error="AI_APICallError:\s*([^"\n]+)/.exec(line)?.[1];
+  if (!error) return null;
+  if (/^Free usage limit reached\b/i.test(error)) {
+    return { error: 'QUOTA_EXHAUSTED', detail: 'OpenCode ücretsiz kullanım sınırına ulaşıldığını bildirdi.' };
+  }
+  if (/^(?:Upstream request failed:\s*)?Model is unavailable\b/i.test(error)) {
+    return { error: 'MODEL_UNAVAILABLE', detail: 'Seçilen ücretsiz model şu anda OpenCode tarafından sunulmuyor.' };
+  }
+  return null;
+}
+
 function opencodePermission(taskKind = 'read', taskMode = null) {
   if (taskKind === 'text') return { '*': 'deny' };
   if (taskKind === 'write') {
@@ -677,7 +697,9 @@ export function buildArguments(route, model, task, context = null) {
     return [...argv, '-a', 'never', ...(task.mode === 'execute' ? ['--search'] : []), 'exec', '--ignore-user-config', ...(keepSession ? [] : ['--ephemeral']), '--skip-git-repo-check', '--json', '--sandbox', task.kind === 'write' ? 'workspace-write' : 'read-only', '-C', task.workspace, ...(process.platform === 'win32' ? ['-c', 'windows.sandbox="elevated"'] : []), ...(route.profile ? ['-c', 'cli_auth_credentials_store="file"'] : []), '-c', 'model_provider="openai"', ...(directorRun ? codexDirectorArguments(route, context) : []), '-m', model.id, ...(effort ? ['-c', `model_reasoning_effort=${JSON.stringify(effort)}`] : []), '-'];
   }
   if (route.adapter === 'claude') return [...argv, '-p', '--output-format', 'stream-json', '--verbose', ...(keepSession ? [] : ['--no-session-persistence']), ...(sessionId ? ['--resume', sessionId] : []), '--permission-mode', task.kind === 'write' ? 'acceptEdits' : 'dontAsk', '--permission-prompts', 'none', '--strict-mcp-config', '--mcp-config', directorRun ? JSON.stringify({ mcpServers: { 'cli-agent-pool': poolMcpServer(context) } }) : '{"mcpServers":{}}', '--disable-slash-commands', ...claudeSettingSources(route), '--tools', task.kind === 'text' ? '' : task.kind === 'read' ? 'Read,Glob,Grep' : task.mode === 'execute' ? 'default' : 'Read,Glob,Grep,Edit,Write', ...(directorRun && context.readPaths?.length ? ['--allowedTools', ...context.readPaths.map(claudeReadRule)] : []), '--model', model.id, ...(effort ? ['--effort', effort] : [])];
-  if (route.adapter === 'opencode' || route.adapter === 'mimo') return [...argv, 'run', '--format', 'json', '--pure', ...(sessionId ? ['--session', sessionId] : []), '-m', opencodeModelId(route, model.id), '--agent', task.kind === 'write' ? 'build' : 'plan', ...(effort ? ['--variant', effort] : [])];
+  if (route.adapter === 'opencode' || route.adapter === 'mimo') return [...argv, 'run', '--format', 'json', '--pure',
+    ...(observesFreeOpenCodeErrors(route, model, task) ? ['--print-logs', '--log-level', 'ERROR'] : []),
+    ...(sessionId ? ['--session', sessionId] : []), '-m', opencodeModelId(route, model.id), '--agent', task.kind === 'write' ? 'build' : 'plan', ...(effort ? ['--variant', effort] : [])];
   // ZCode -p has no model flag: it runs the default model selected in ZCode itself.
   if (route.adapter === 'zcode') {
     if (model.id !== 'zcode-default') throw new PoolError('MODEL_UNAVAILABLE', 'ZCode headless yalnızca ZCode içinde seçilen varsayılan modeli çalıştırır. GLM/free sağlayıcısını ZCode içinde seçin; Pool modeli zcode-default olmalı.');
@@ -822,7 +844,7 @@ export function classifyFailure(message) {
   if (/current subscription does not have access|active subscription (?:is )?required|no resource package|(?:code|err|status)\D{0,10}1113\b/i.test(message)) return 'SUBSCRIPTION_REQUIRED';
   if (/only (?:available|usable|supported) (?:within|in official)|only use official|unsupported client|client.{0,40}not allowed/i.test(message)) return 'PROVIDER_RESTRICTION';
   if (/unauthorized|unauthenticated|not logged in|login required|failed to authenticate|oauth session expired|session expired|token expired|invalid_grant|refresh_token_expired|invalid.{0,20}(?:api.?key|token)|(?:http|status|code|error)\s*[:=]?\s*401\b/i.test(message)) return 'AUTH_REQUIRED';
-  if (/rate.?limit|quota.{0,20}(?:exceeded|exhausted|limit|reached)|exceeded.{0,20}quota|resource_exhausted|insufficient_quota|usage_limit_reached|credit balance is too low|insufficient.{0,20}(?:credit|balance)|(?:http|status|code|error)\s*[:=]?\s*429\b/i.test(message)) return 'QUOTA_EXHAUSTED';
+  if (/rate.?limit|quota.{0,20}(?:exceeded|exhausted|limit|reached)|exceeded.{0,20}quota|resource_exhausted|insufficient_quota|usage_limit_reached|free usage limit reached|credit balance is too low|insufficient.{0,20}(?:credit|balance)|(?:http|status|code|error)\s*[:=]?\s*429\b/i.test(message)) return 'QUOTA_EXHAUSTED';
   if (/model.{0,30}(?:not found|unavailable|not exist|not supported)|unknown model|unrecognized[_ ]model|select a model/i.test(message)) return 'MODEL_UNAVAILABLE';
   if (/workspace.{0,20}trust|permission check failed|native permission denied|tool permission denied/i.test(message)) return 'PERMISSION_REQUIRED';
   if (/\b(?:ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|UND_ERR_CONNECT_TIMEOUT)\b|fetch failed|socket hang up|tls handshake timeout|(?:dial|read|write) tcp\b|wsarecv|wsasend|i\/o timeout|connection reset by peer|broken pipe|network issue connecting to the server|network (?:is )?(?:unreachable|unavailable)|Post "https?:\/\/[^"]+": EOF/i.test(message)) return 'NETWORK_UNAVAILABLE';
@@ -1005,8 +1027,23 @@ export function execute(route, model, task, python, progress, directory = dataDi
   // Streamed results are parsed independently. Keep a bounded diagnostic tail,
   // rather than a second in-memory copy of every CLI event.
   const streamed = strictJsonlAdapters.has(route.adapter);
+  let stderrLine = '';
+  let nativeFailure = null;
+  const onStderr = observesFreeOpenCodeErrors(route, model, task) ? chunk => {
+    if (nativeFailure || sawResult) return;
+    const lines = (stderrLine + chunk).split('\n');
+    stderrLine = lines.pop().slice(-8192);
+    for (const line of lines) {
+      nativeFailure = freeOpenCodeFailure(line, model.id);
+      if (nativeFailure) {
+        proc?.cancel(nativeFailure.error);
+        return;
+      }
+    }
+  } : undefined;
   proc = runProcess({ argv, cwd: task.workspace, input, extraEnv, python, timeoutMs, maxBytes: Infinity,
     retainBytes: streamed ? 2 * 1024 ** 2 : Infinity,
+    onStderr,
     onLine(line) {
       if (!line.trim()) return;
       context?.onActivity?.();
@@ -1080,13 +1117,16 @@ export function execute(route, model, task, python, progress, directory = dataDi
         if (event.type === 'turn.completed' && typeof event.model?.modelId === 'string') progress('model:' + event.model.modelId.slice(0, 100));
       } else if (route.adapter === 'opencode' || route.adapter === 'mimo') {
         if (event.type === 'step_start') {
+          if (postResultTimer) { clearTimeout(postResultTimer); postResultTimer = null; }
           if (answer.trim()) previousStepAnswer = answer;
           answer = '';
         }
         if (event.type === 'text' && event.part?.text) answer += event.part.text;
         if (event.type === 'step_finish') {
-          if (!answer.trim() && previousStepAnswer) answer = previousStepAnswer;
+          const hasStepText = Boolean(answer.trim());
+          if (!hasStepText && previousStepAnswer) answer = previousStepAnswer;
           sawResult = true;
+          if (task.kind === 'text' && event.part?.reason === 'stop' && hasStepText && !productError) armPostResultExit();
         }
         if (event.type === 'error') productError = true;
       } else {
@@ -1119,6 +1159,9 @@ export function execute(route, model, task, python, progress, directory = dataDi
     },
     done: proc.done.then(result => {
       if (postResultTimer) { clearTimeout(postResultTimer); postResultTimer = null; }
+      if (nativeFailure && (result.stopReason === nativeFailure.error || result.stopReason === 'TIMEOUT' || !sawResult && !result.stopReason)) {
+        return nativeFailure;
+      }
       const postResultReclaimed = result.stopReason === 'RESULT_COMPLETE' && sawResult;
       if (result.stopReason && !postResultReclaimed) {
         return {
