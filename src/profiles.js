@@ -147,7 +147,10 @@ export function wslUriToWindows(uri) {
 }
 
 function windowsUriToWsl(uri) {
-  try { return windowsToWsl(fileURLToPath(uri)); } catch { /* not a Windows file URI */ }
+  // fileURLToPath succeeds on POSIX for drive URIs like file:///d%3A/repo and
+  // yields a non-drive path; when that branch cannot produce a drive path, fall
+  // through to the explicit URI form so both platforms mirror identically.
+  try { const viaPath = windowsToWsl(fileURLToPath(uri)); if (viaPath) return viaPath; } catch { /* not a Windows file URI */ }
   const decoded = /^file:\/\/\/([a-zA-Z])(?:%3A|:)\/(.*)$/i.exec(uri || '');
   return decoded ? windowsToWsl(`${decoded[1]}:/${decodeURIComponent(decoded[2])}`) : null;
 }

@@ -922,10 +922,12 @@ test('v2.25.0: project chat runs write without forced execute JSON protocol, no 
         body: JSON.stringify({ path: ws }),
       });
       assert.equal((await favAdd.json()).favoriteFolders.length, 1);
+      // Windows compares these paths case-insensitively; POSIX is exact-match by design.
+      const removedVia = process.platform === 'win32' ? ws.toUpperCase() : ws;
       const sharedRm = await fetch(`http://127.0.0.1:${dynInfo.port}/r/folders/shared`, {
         method: 'POST',
         headers: { Cookie: dynCookie, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'remove', path: ws.toUpperCase() }),
+        body: JSON.stringify({ action: 'remove', path: removedVia }),
       });
       const rmData = await sharedRm.json();
       assert.equal(rmData.favoriteFolders.length, 0);

@@ -17,7 +17,9 @@ async function fixture(t, executeTask) {
  const root=mkdtempSync(path.join(tmpdir(),'pool-subagents-'));
  const config=configSchema.parse({concurrency:32,routes:[{id:'test',adapter:'codex',executable:process.execPath,enabled:true,billing:'subscription',models:[{id:'model',alias:'Model',group:'medium',kinds:['text','read','write']}]}]});
  const store=new Store(':memory:');
- const pool=new Pool(config,store,{directory:root,freeMemory:()=>16*1024**3,checkAuth:async()=>{},execute:executeTask,fingerprint:changedWorkspace()});
+ // Stub total memory too: this test asserts workspace concurrency, not the
+ // memory-pressure admission ceiling covered by session-recovery.test.js.
+ const pool=new Pool(config,store,{directory:root,freeMemory:()=>16*1024**3,totalMemory:()=>32*1024**3,checkAuth:async()=>{},execute:executeTask,fingerprint:changedWorkspace()});
  t.after(async()=>{await pool.close();store.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:100});});
  const submit=(key,kind='read',extra={})=>pool.submit({prompt:'implement',workspace:root,kind,idempotencyKey:`subagent-${key}`, ...extra});
  return {root,pool,store,submit};
