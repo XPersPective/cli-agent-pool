@@ -210,7 +210,10 @@ def main():
     si.wShowWindow = SW_SHOWNORMAL
     pi = PROCESS_INFORMATION()
 
-    base_flags = CREATE_NEW_CONSOLE | CREATE_NEW_PROCESS_GROUP
+    # A GUI browser uses the same interactive desktop and does not need a console.
+    base_flags = CREATE_NEW_PROCESS_GROUP
+    if request.get("window") != "browser":
+        base_flags |= CREATE_NEW_CONSOLE
     last_error = 0
     opened = False
     for flags in (base_flags | CREATE_BREAKAWAY_FROM_JOB, base_flags):

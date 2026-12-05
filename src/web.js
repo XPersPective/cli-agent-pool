@@ -16,7 +16,7 @@ import { childEnvironment, resolveWindowsPython, runProcess } from './process.js
 import { installDesktopAndSkills, scheduleServiceRestart, checkUpdateStatus, readInstalledVersion, updateNeedsRestart, ensureRemoteDaemon, openRemoteWindow, windowsConsoleHostStatus, applyWindowsConsoleHostFix } from './daemon.js';
 import { compactModel } from './catalog.js';
 import { z } from 'zod';
-import { webTransferInfo } from './web-transfer.js';
+import { openWebBrowser, webBrowserInfo } from './web-browser.js';
 
 const winLoginScript = fileURLToPath(new URL('./winlogin.py', import.meta.url));
 
@@ -393,7 +393,8 @@ export function browserUI(pool, management, { openLogin = openCliLogin, refreshI
     },
     async operation(body) {
       const { operation, payload = {} } = body;
-      if (operation === 'web_providers') return webTransferInfo();
+      if (operation === 'web_providers') return webBrowserInfo();
+      if (operation === 'web_profile_open') return openWebBrowser(payload, { directory: management.directory, python: pool.config.python });
       if (operation === 'snapshot') {
         const resolvedEmails = new Map();
         const quotas = Object.fromEntries(pool.config.routes.map(route => {

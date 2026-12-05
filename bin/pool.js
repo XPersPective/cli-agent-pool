@@ -15,6 +15,7 @@ import { stdioBridge } from '../src/stdio.js';
 import { rpcRequest } from '../src/rpc.js';
 import { version } from '../src/version.js';
 import { webTransferInfo } from '../src/web-transfer.js';
+import { openWebBrowser } from '../src/web-browser.js';
 import { ensureInitialized, ensureDaemon, ensureRemoteDaemon, stopRemoteDaemon, managementRequest, openDashboardWindow, openRemoteWindow, windowsConsoleHostStatus, applyWindowsConsoleHostFix, withMcpClient, apiRequest, callPoolTool, waitTaskWithReconnect, runTaskFromCli, installDesktopAndSkills, scheduleServiceRestart } from '../src/daemon.js';
 import { createRemoteServer } from '../remote/server.js';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -112,6 +113,7 @@ export async function main(args = process.argv.slice(2)) {
       '  run                     Run a task (--client <name> --description <text> --prompt <text>; --after <task-id> continues a session)',
       '  task                    Read or cancel a task, or remove a completed output (--key <request-key> to recover)',
       '  web providers            List browser handoff providers and URLs',
+      '  web open                 Open a separate browser login (--provider deepseek [--profile <name>])',
       '  web import               Save a web download (--provider <id> --workspace <absolute path> --file <download> [--name <name>])',
       '  init                    Create private local configuration',
       '  discover                Scan system for all installed AI CLIs and local model configs',
@@ -139,6 +141,15 @@ export async function main(args = process.argv.slice(2)) {
       return;
     }
     const { flags, positional } = parseFlags(options);
+    if (action === 'open') {
+      ownerOnly();
+      if (positional.length || Object.keys(flags).some(key => key !== 'provider' && key !== 'profile')) {
+        throw new PoolError('INVALID_REQUEST', 'web open --provider deepseek [--profile ad] kullanın.');
+      }
+      const config = ensureInitialized(directory, false);
+      print(await openWebBrowser({ provider: flags.provider, profile: flags.profile }, { directory, python: config.python }));
+      return;
+    }
     if (action !== 'import' || positional.length || Object.keys(flags).some(key => !['provider', 'workspace', 'file', 'name'].includes(key))
         || ['provider', 'workspace', 'file'].some(key => typeof flags[key] !== 'string' || !flags[key])
         || (flags.name !== undefined && typeof flags.name !== 'string')) {
