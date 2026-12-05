@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, symlinkSync, realpathSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -54,7 +54,16 @@ test('preflight cache separates effort and hashes common git config from worktre
   assert.notEqual(low, await preflightKey({ ...input, effort: 'high' }));
   git(root, 'config', 'remote.origin.url', 'https://example.invalid/fixture.git');
   assert.notEqual(low, await preflightKey({ ...input, effort: 'low' }));
-  assert.ok(nativeSettingsFiles(input.route, wt, root).includes(path.join(root, '.git', 'config')));
+  const expectedConfig = path.join(root, '.git', 'config');
+  const settingsFiles = nativeSettingsFiles(input.route, wt, root);
+  // Git may write the worktree gitdir marker in a different but equivalent
+  // form than Node's tmpdir string (8.3 short names or different casing on
+  // Windows); compare the same file semantically on win32.
+  const sameFile = file => file === expectedConfig || (process.platform === 'win32' && (() => {
+    try { return realpathSync(file).toLowerCase() === realpathSync(expectedConfig).toLowerCase(); }
+    catch { return file.toLowerCase() === expectedConfig.toLowerCase(); }
+  })());
+  assert.ok(settingsFiles.some(sameFile), `repositorySettings returned ${JSON.stringify(settingsFiles)}`);
 });
 
 test('fingerprints catch hidden tracked edits, staged-only changes and custom hooks', { timeout: 30_000 }, async t => {
