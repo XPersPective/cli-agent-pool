@@ -47,8 +47,10 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           # CI log downloads are not always reachable; mirror the failing test
           # names as annotations so the failure is identifiable via the API.
-          grep -aE "^not ok [0-9]+ -|^# (tests|pass|fail|cancelled|skipped) [0-9]+|failureType: '[a-zA-Z]+'|^ {4}error: .{0,160}" /tmp/pool-test-output.txt | head -40 | cut -c1-360 | while IFS= read -r line; do
-            echo "::error title=test-digest::$line"
+          # Strip CR (CRLF on Windows) or the :: command parser drops the line;
+          # GitHub records at most 10 error annotations per step.
+          grep -aE "^not ok [0-9]+ -|^# (tests|pass|fail|cancelled|skipped) [0-9]+|failureType: '[a-zA-Z]+'|^ {4}error: .{0,160}" /tmp/pool-test-output.txt | head -8 | cut -c1-300 | while IFS= read -r line; do
+            printf '%s\n' "::error title=test-digest::${line%$'\r'}"
           done || true
       - run: npm run secrets
       - run: npm audit --audit-level=moderate
