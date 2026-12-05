@@ -5,6 +5,7 @@ permissions:
 jobs:
   checks:
     strategy:
+      fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
@@ -29,6 +30,20 @@ jobs:
           & $csc /nologo /target:winexe /out:"$env:TEMP\ci-folder-picker.exe" /reference:System.dll,System.Windows.Forms.dll,System.Web.Extensions.dll src\folder-picker.cs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Remove-Item -Force "$env:TEMP\ci-dashboard.exe","$env:TEMP\ci-folder-picker.exe"
-      - run: npm test
+      - name: Run tests
+        shell: bash
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee /tmp/pool-test-output.txt
+      - name: Publish test output tail on failure
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo "### npm test output tail"
+            echo '```'
+            tail -c 30000 /tmp/pool-test-output.txt || echo "(output missing)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - run: npm run secrets
       - run: npm audit --audit-level=moderate
