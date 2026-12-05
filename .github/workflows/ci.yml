@@ -45,5 +45,10 @@ jobs:
             tail -c 30000 /tmp/pool-test-output.txt || echo "(output missing)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          # CI log downloads are not always reachable; mirror the failing test
+          # names as annotations so the failure is identifiable via the API.
+          grep -aE "^not ok [0-9]+ -|^# (tests|pass|fail|cancelled|skipped) [0-9]+|failureType: '[a-zA-Z]+'|^ {4}error: .{0,160}" /tmp/pool-test-output.txt | head -40 | cut -c1-360 | while IFS= read -r line; do
+            echo "::error title=test-digest::$line"
+          done || true
       - run: npm run secrets
       - run: npm audit --audit-level=moderate
