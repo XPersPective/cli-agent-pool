@@ -1,11 +1,10 @@
 # Architecture and acceptance boundary
 
-Release 1.1.0 keeps Project Brain separate: its stdlib Python bridge invokes the
-Pool's bounded, agent-only JSON RPC stdin command. Normal Brain scans/selections
-and task dispatch use this backend; plans and evidence remain in Brain. Caller
-quota reserves can only raise owner minimums. Freebuff connects as an ordinary
-stdio MCP client through its supported `.agents/mcp.json` configuration. It is not
-a provider adapter without a verified headless execution/model-selection contract.
+The product is standalone. Every external client — a coding CLI over `stdio` MCP,
+an editor, or any tool configured as an ordinary MCP client — reaches the same
+bounded, agent-only JSON RPC surface. No host integration, harness or planner
+dependency exists: relay decisions, plans and evidence belong to the caller.
+Caller quota reserves can only raise owner minimums.
 
 One local Node process owns configuration, the SQLite task database, write-only
 custom API secret files, quota/plan snapshots, admission and its own web dashboard
@@ -131,7 +130,8 @@ in the selected local project and central Skills Manager library. Project roots
 that resolve outside the selected project, symlink files, oversized files and forged
 skill IDs are rejected or excluded. No skill executes during discovery. Explicit
 attachment sends text plus its source path as task instructions, without installation.
-Agent MCP schemas are unchanged. Brain 3.3.1 documents source-relative script resolution.
+Agent MCP schemas are unchanged; attachments resolve scripts relative to their
+declared source directory.
 
 Codex keeps --ignore-user-config and native sandbox checks, explicitly selects its
 working root and Windows elevated sandbox backend when running on Windows. Workspace
@@ -261,11 +261,11 @@ Account choice and switching thresholds belong to the caller; routes expose
 `account`, `email` and per-route quota.
 
 
-2.2.0 adds optional pb-director/1 mechanisms, with no Project Brain dependency.
-The caller alone owns relay records and successor selection. Pool owns a native
-non-paid director profile, HMAC/tool-event verified cached preflight, task-token
-worker linking, ack/start/idle deadlines, quota-barrier/handoff supervision,
-memory-only PB_ secret environment and durable owner exit hooks. Hook claims
-are persisted before shell-free dispatch after process teardown; exit 75 alone
-retries (with optional `CAP_WAKE_AT`/`CAP_RETRY_AFTER` extended wakeups). See
-director-tasks.md for trust boundaries and at-most-once crash limits.
+2.2.0 adds optional pb-director/1 mechanisms, fully standalone. The caller alone
+owns relay records and successor selection. Pool owns a native non-paid director
+profile, HMAC/tool-event verified cached preflight, task-token worker linking,
+ack/start/idle deadlines, quota-barrier/handoff supervision, memory-only PB_
+secret environment and durable owner exit hooks. Hook claims are persisted before
+shell-free dispatch after process teardown; exit 75 alone retries (with optional
+`CAP_WAKE_AT`/`CAP_RETRY_AFTER` extended wakeups). See director-tasks.md for
+trust boundaries and at-most-once crash limits.

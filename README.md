@@ -2,33 +2,14 @@
 
 Yerel AI CLI aboneliklerini, token planlarını, ücretsiz modelleri ve özel API sağlayıcılarını
 MCP üzerinden ortak bir görev havuzunda kullanın. Kendi yerel web ekranı ve standart MCP
-arayüzü vardır. DeepSeek Harness, Hermes veya Project Brain bağımlılığı yoktur.
+arayüzü vardır. DeepSeek Harness, Hermes, Project Brain veya Freebuff bağımlılığı yoktur;
+dış hostlar ve editörler yalnızca sıradan MCP istemcisi olarak bağlanır.
 
 **Kapsam:** Çekirdek havuz servisi yalnızca yerel `127.0.0.1:43127` üzerinde
 çalışır ve yerel CLI/model havuzunu yönetir. İsteğe bağlı **`CLI Agent Remote`**
 (`remote/`, varsayılan `127.0.0.1:43128`, Tailscale için `--host tailscale`)
 eşleştirilmiş tarayıcı/mobil istemciler için yerel havuza köprü kuran yardımcı
 PWA sunucusudur. Gemini CLI desteği kaldırılmıştır.
-
-### Ajanlar için kısa kullanım
-
-2.33.0: **katalog** yalnızca sahibinin UI üzerinden havuzlara model ekleyip çıkarması içindir; dış ajanların muhatap olduğu arka uç yüzeyi **yalnız havuz kategorileridir (`pools`)**. Bir havuz kategorisine eklenmemiş modeller ajan keşfinde gizlidir ve doğrudan çağrılırsa `MODEL_NOT_IN_POOL` ile reddedilir. Kullanıcı belirli bir kategori (`group`) seçtiğinde yalnız o kategori kullanılır. `pool_help` kısa haritayı, hata kodu verilirse yalnız o sorunun çözüm yolunu sunar. Boş keşif sorguları bütün modelleri dökmez.
-
-Havuz belli ise doğrudan çalıştırın; kaynak kodu veya bütün kataloğu taramak gerekmez:
-
-```powershell
-cli-agent-pool run --client "Proje ajanı" --description "Uygulama koordinatörü" --mode execute --group medium --workspace "D:\projeler\uygulama" --prompt "İstenen değişikliği uygula ve ilgili kontrolleri çalıştır"
-cli-agent-pool pools --group medium
-```
-
-İkinci komut yalnız kategori üyeleri bilinmiyorsa gerekir. MCP'de birincil keşif `pool_list_pools`, ardından `pool_submit` → `pool_get_task(compact:true)`; diğer kısa keşif araçları `pool_catalog` (yalnız havuzlu modellerde filtre) ve `pool_quota_overview`.
-Ajanlar MCP handshake yükü olmadan doğrudan yerel HTTP API'yi (`http://127.0.0.1:43127/api`) de sorgulayabilir:
-`GET /api/catalog`, `GET /api/pools`, `GET /api/quotas`, `GET /api/model?route=R&model=M`, `GET /api/select`, `GET /api/help`.
-CLI'da `cli-agent-pool quotas`, `cli-agent-pool model`, `cli-agent-pool api` komutları aynı hızlı uç noktaları kullanır.
-Seçim, kota kontrolü ve native araç kapsamı havuz tarafından uygulanır.
-1.9.0 Qoder CLI native giriş, katalog, text/read/write ve execute desteği ekler.
-Ücretsiz/hesap kredili modeller yalnız hesabın gerçek erişimi ve native billing
-kurallarıyla çalışır; desktop girişi tek başına CLI oturumu değildir.
 
 ## Gereksinimler
 
@@ -92,6 +73,26 @@ cli-agent-pool stop            # Güvenli çıkış (--force ile aktif görevler
 OpenCode ve ZCode üzerindeki ücretsiz modelleri (`:free` veya `cost.input === 0`) otomatik
 olarak `free` grubuna ayırır. Mevcut manuel gruplar korunur.
 
+## Ajanlar için Kısa Kullanım
+
+**Katalog** yalnızca sahibinin UI üzerinden havuzlara model ekleyip çıkarması içindir; dış ajanların muhatap olduğu arka uç yüzeyi **yalnız havuz kategorileridir (`pools`)**. Bir havuz kategorisine eklenmemiş modeller ajan keşfinde gizlidir ve doğrudan çağrılırsa `MODEL_NOT_IN_POOL` ile reddedilir. Kullanıcı belirli bir kategori (`group`) seçtiğinde yalnız o kategori kullanılır. `pool_help` kısa haritayı, hata kodu verilirse yalnız o sorunun çözüm yolunu sunar. Boş keşif sorguları bütün modelleri dökmez.
+
+Havuz belli ise doğrudan çalıştırın; kaynak kodu veya bütün kataloğu taramak gerekmez:
+
+```powershell
+cli-agent-pool run --client "Proje ajanı" --description "Uygulama koordinatörü" --mode execute --group medium --workspace "D:\projeler\uygulama" --prompt "İstenen değişikliği uygula ve ilgili kontrolleri çalıştır"
+cli-agent-pool pools --group medium
+```
+
+İkinci komut yalnız kategori üyeleri bilinmiyorsa gerekir. MCP'de birincil keşif `pool_list_pools`, ardından `pool_submit` → `pool_get_task(compact:true)`; diğer kısa keşif araçları `pool_catalog` (yalnız havuzlu modellerde filtre) ve `pool_quota_overview`.
+Ajanlar MCP handshake yükü olmadan doğrudan yerel HTTP API'yi (`http://127.0.0.1:43127/api`) de sorgulayabilir:
+`GET /api/catalog`, `GET /api/pools`, `GET /api/quotas`, `GET /api/model?route=R&model=M`, `GET /api/select`, `GET /api/help`.
+CLI'da `cli-agent-pool quotas`, `cli-agent-pool model`, `cli-agent-pool api` komutları aynı hızlı uç noktaları kullanır.
+Seçim, kota kontrolü ve native araç kapsamı havuz tarafından uygulanır.
+Ücretsiz/hesap kredili modeller yalnız hesabın gerçek erişimi ve native billing
+kurallarıyla çalışır; desktop girişi tek başına CLI oturumu değildir.
+Ayrıntılar: [Ajan API rehberi](docs/agent-api.md).
+
 ## Ödeme / Plan Türleri, Özel API ve Özel CLI Desteği
 
 Her bağlantı (`route`) aşağıdaki `billing` modlarından biriyle tanımlanır:
@@ -117,9 +118,9 @@ dosyasında saklanır ve tarayıcıya veya MCP istemcilerine hiçbir zaman geri 
 **DeepSeek API** şablonları resmî API adresini ve bir başlangıç modelini girer.
 Gemini için faturalandırması kapalı bir AI Studio projesinin anahtarını kullanın.
 DeepSeek için ayrı Platform API bakiyesi gerekir. İki bağlantı da modele havuz
-üyeliği verilmesini ve bağlantının açıkça seçilmesini ister. Bu API’ler OpenCode’un
+üyeliği verilmesini ve bağlantının açıkça seçilmesini ister. Bu API'ler OpenCode'un
 yerel dosya araçlarıyla çalışır. Dosya kapsamını görev türü ve CLI izinleri belirler.
-Web sohbeti kotası bu API’lere aktarılmaz.
+Web sohbeti kotası bu API'lere aktarılmaz.
 
 **Ayarlar → Hesap planları ve web sohbetleri** altında Codex, Claude Code ve
 Antigravity kullanım hakları ayrı gösterilir. Aynı anda farklı hesaplarla
@@ -127,11 +128,11 @@ Antigravity kullanım hakları ayrı gösterilir. Aynı anda farklı hesaplarla
 
 ## Web sohbeti ve medya çıktıları
 
-Yerel panelde veya Remote’da **Ayarlar → Web çıktısı aktarımı** bölümünü açın. ChatGPT, Gemini, Claude, DeepSeek, Qwen ve Kimi için kendi tarayıcı hesabınızda istemi gönderin. Google Flow ve Google Flow Music’te ürettiğiniz dosyayı indirin. Diğer web araçlarından gelen dosyaları da aktarabilirsiniz.
+Yerel panelde veya Remote'da **Ayarlar → Web çıktısı aktarımı** bölümünü açın. ChatGPT, Gemini, Claude, DeepSeek, Qwen ve Kimi için kendi tarayıcı hesabınızda istemi gönderin. Google Flow ve Google Flow Music'te ürettiğiniz dosyayı indirin. Diğer web araçlarından gelen dosyaları da aktarabilirsiniz.
 
 Metni yapıştırın veya indirdiğiniz dosyayı seçin. Pool, çıktıyı seçtiğiniz proje altında yeni bir `web-output-…` klasörüne kaydeder. Remote yalnızca paylaşılan ya da izin listesine alınan klasörlere yazabilir. Bir CLI ajanına dönen dosya yolunu vererek aynı projede devam edebilirsiniz.
 
-Bu akış sağlayıcının kendi web kullanım hakkıyla çalışır. Ücretsiz hak hesabınıza ve bölgenize bağlıdır. Pool’da bir API anahtarı veya sağlayıcı bağlantısı açmanız gerekmez. İstem gönderimi ve sonuç seçimi tarayıcıda kullanıcı tarafından yapılır. [Google Flow kullanım hakları](https://support.google.com/flow/answer/16353333) · [Flow çıktısını indirme](https://support.google.com/flow/answer/16935308) · [Flow Music çıktısını indirme](https://support.google.com/flow/answer/17084348)
+Bu akış sağlayıcının kendi web kullanım hakkıyla çalışır. Ücretsiz hak hesabınıza ve bölgenize bağlıdır. Pool'da bir API anahtarı veya sağlayıcı bağlantısı açmanız gerekmez. İstem gönderimi ve sonuç seçimi tarayıcıda kullanıcı tarafından yapılır. [Google Flow kullanım hakları](https://support.google.com/flow/answer/16353333) · [Flow çıktısını indirme](https://support.google.com/flow/answer/16935308) · [Flow Music çıktısını indirme](https://support.google.com/flow/answer/17084348)
 
 ```powershell
 cli-agent-pool web providers
@@ -195,27 +196,31 @@ Hangi hesaba ne zaman geçileceği havuzun işi değildir: çağıran sistem
 `pool_get_quotas` ile her bağlantının kotasını okur, `pool_catalog` / `pool_list_connections`
 çıktısındaki `routeId`, `account` ve `email` alanıyla hesabı kendisi seçer.
 
-### Büyük model sağlayıcıları ve token planları
+Qwen için giriş terminal TUI'sidir: `qwen` açın, `/auth` → QwenCloud → Token Plan → International seçin ([resmî giriş kılavuzu](https://github.com/QwenLM/qwen-code/blob/main/docs/users/configuration/auth.md)). Qwen anahtarı ve sağlayıcı ayarını kendi `~/.qwen/settings.json` dosyasına kaydeder; Pool'a geri token göndermez. Pool seçili sağlayıcıda anahtar yapılandırmasını gösterir; bu, girişin veya kotanın doğrulandığı anlamına gelmez. Gerçek erişim kısa model yanıtıyla doğrulanır. Hesap değiştirince Pool'daki **Hesabı değiştir** ile `/auth` akışını yeniden açıp **Kontrol et** ile yerel durumu yenileyin. Güncel Qwen CLI'da `qwen auth status` kaldırılmıştır.
 
-Havuz modellere her zaman bir CLI üzerinden bağlanır; böylece modelin kendi araçları ve izin
-sistemi bozulmadan çalışır. Resmî CLI'ı olan sağlayıcılar (OpenAI Codex, Anthropic Claude Code,
-Google Antigravity/Gemini Argon, Qwen, Z.AI ZCode, Kimi, MiniMax, Xiaomi MiMo) doğrudan kendi
-adaptörüyle kullanılır. Resmî CLI'ı olmayan veya token planını API anahtarıyla veren sağlayıcılar
-(DeepSeek, xAI Grok, Meta Muse Spark API, OpenRouter ücretli/ücretsiz, kendi sağlayıcınız)
-**Özel API / Token Planı Ekle** ile eklenir: Anthropic uyumlu uç noktalar Claude Code CLI,
-OpenAI uyumlu uç noktalar OpenCode CLI üzerinden çalışır. Z.AI/BigModel, OpenRouter ve MiniMax
-anahtarlarında kota/bakiye otomatik okunur; diğerlerinde bilinmiyor olarak gösterilir.
-OpenRouter'ın OpenCode'a kayıtlı anahtarı için bakiye ve ücretsiz model günlük istek sınırı
-(kredi 10$ altındaysa 50, üstündeyse 1000) OpenCode kartında görünür. Meta Muse Code gibi kurulu
-başka bir CLI **Özel CLI** şablonuyla (`argsTemplate`) eklenebilir; doğrulanmamış yerleşik
-adaptör uydurulmaz.
+### Sağlayıcı davranış notları
 
-Yönetim ekranındaki **Kota, Plan ve Kredi Durumu** bölümü her bağlantının plan türünü,
-varsa kalan kota yüzdesini, API protokol yuvasını ve giriş yapılması gerektiğinde
-çalıştırılacak CLI komutunu gösterir.
-
-Herhangi bir mevcut yerel proje klasörü MCP veya CLI üzerinden doğrudan kullanılabilir.
-Havuzda klasör kaydı veya proje başına ek izin gerekmez; native CLI izinleri korunur.
+- ZCode `-p` yolu yalnızca `zcode-default` modelini kabul eder; belirli GLM veya
+  free sağlayıcısını ZCode içinde seçmek gerekir. Desteklenmeyen model pinleme
+  varsayılan modele sessizce dönmek yerine `MODEL_UNAVAILABLE` verir.
+- MiniMax Code yazma görevleri dosya araçlarını açan `standard` modda, `text`
+  görevleri `lightweight` modda çalışır. `smart` izin politikası salt okunur olmadığından
+  bu adaptörde bağımsız `read` görevi sunulmaz; Pool başka uygun okuma çalışanını seçer.
+- Antigravity modelleri `agy models` çıktısından alınır; Claude ve GPT dahil yalnızca
+  CLI'ın gerçekten bildirdiği kimlikler eklenir, eski sabit Gemini listesi kullanılmaz.
+  Efor varyantları tek modelde toplanır; gerçek native kimlikler korunur.
+- Claude kataloğu kullanıcı istemi göndermeden CLI kontrol protokolünün `resolvedModel`
+  alanından alınır; `opus` gibi alias kayıtları kesin kimliklerle birleştirilir,
+  mevcut havuz üyelikleri korunur. Sağlayıcı sürüm bildirmiyorsa numara uydurulmaz.
+- Büyük model sağlayıcıları ve token planları: Resmî CLI'ı olmayan sağlayıcılar
+  (DeepSeek, xAI Grok, Meta Muse Spark API, OpenRouter vb.) **Özel API / Token Planı Ekle**
+  ile eklenir. Z.AI/BigModel, OpenRouter ve MiniMax anahtarlarında kota/bakiye otomatik
+  okunur; diğerlerinde bilinmiyor olarak gösterilir. OpenRouter'ın OpenCode'a kayıtlı
+  anahtarı için bakiye ve ücretsiz model günlük istek sınırı OpenCode kartında görünür.
+- Tencent WorkBuddy gibi diğer araçlar Settings → MCP/Connectors üzerinden aynı Pool
+  MCP sunucusunu yerel istemci olarak ekleyebilir ([WorkBuddy connector kılavuzu](https://open.workbuddy.cn/en/docs/connector)). Bu istemciler sağlayıcı hesabını Pool'a aktaran
+  login adaptörleri değildir; kendi araç güven/onay pencereleri geçerli kalır.
+  Bağlantı sonrası `cli-agent-pool status` ile Pool'un bağlantı durumunu kontrol edin.
 
 ## MCP Bağlantısı
 
@@ -257,8 +262,7 @@ model/efor seçimi, görev başlatma, iptal, geçmiş ve kota/giriş durumu bulu
 Açılış ekranındaki ana havuzlar **Yüksek / Orta / Hafif**. Bir havuza tıklayın;
 aşağıdaki **Codex, Claude, Qwen, ZCode…** sekmelerinden modeli bulun, küçük **Ekle**
 düğmesine basın; açılan pencerede eforu ve hedef havuzu seçin. Üstteki havuz görünümü
-değişmez. Aynı model farklı
-havuzlara farklı eforlarla eklenebilir. Çıkar düğmesi yalnızca seçili havuzdaki
+değişmez. Aynı model farklı havuzlara farklı eforlarla eklenebilir. Çıkar düğmesi yalnızca seçili havuzdaki
 üyeliği kaldırır. Araç kataloğu ve havuzlar ayrı hiyerarşilerdir.
 
 Kategoriler UI'da oluşturulabilir, yeniden adlandırılabilir ve kaldırılabilir.
@@ -271,6 +275,26 @@ reddedilir). Kullanıcı açıkça bir kategori (`group`) belirlediğinde yalnı
 kategori geçerlidir. Kategoriden çıkarmak modeli yönetim kataloğundan gizlemez;
 kapalı/gizli veya havuz dışı modeller dışarıya verilmez.
 
+**Gizle ve filtreler:** Model kartındaki **Gizle** ile yalnızca o bağlantıdaki tam modeli, aynı modelin tüm
+bağlantılardaki efor varyantlarını veya bir model ailesini gizleyebilirsiniz.
+**Gizlenenler → Göster** işlemi kuralı kaldırır. Filtreler diğer taslak ayarlardan
+bağımsız olarak anında kaydedilir; ajan listeleri/seçimi ve yeniden tarama da bu
+kurallara uyar. Model üyelikleri silinmez; filtre kaldırıldığında tekrar görünür.
+Gizlenenler paneli kuralları nedenine, aileye, araca veya e-postaya göre gruplar.
+
+**Görünüm ve sıralama:** Katalog **Araçlara göre / Model ailesine göre** ve **A → Z / Z → A** görünür.
+Aynı modelin farklı abonelikleri ayrı bağlantı kartlarıdır. Havuzlarım ve Model kataloğu
+A→Z, Z→A, elle `↑`/`↓` özel sıra, model ailesi, sağlayıcı, e-posta, kota yüzdesi,
+5 saatlik/haftalık kota ve havuz kategorisine göre sıralanabilir; sürükle-bırak ile
+tanımlanan elle sıra kalıcıdır. **Tümünü Göster** kartı havuza alınmış tüm
+kategorilerdeki modelleri tek ekranda yönetmenizi sağlar; bu görünüm dış ajanlara
+hiçbir zaman kategori olarak sunulmaz. Normal/Mini görünüm arasında tek düğmeyle
+geçilir; Mini kartta çift tıklama yalnız o kartı tam genişlikte açar.
+
+**Hesap sorunları:** Giriş/abonelik hatası veya %0 kotası olan modeller **kırmızı**,
+kotası okunamayanlar **sarı** kart rengiyle ayrılır; tek tıkla **Devre dışı bırak /
+Etkinleştir** yapılabilir ve **Kapalıları da göster** düğmesiyle kapalı bağlantılar denetlenebilir.
+
 Kullanıcı onayından sonra eklenen model ve bağlantısı etkinleşir; CLI ayarlarını
 inceleme, yerel oturum ve ücretli API otomatik seçim izinleri geçerliliğini korur.
 Ücretli API için mevcut açık `paid_api` / `autoSelect` kuralları aynen uygulanır.
@@ -280,14 +304,7 @@ kaydırma alanları yerine Modeller sayfası kaydırılır. Başlıktaki ok ile 
 veya kataloğun tamamı kapatılabilir; açık/kapalı tercihi hatırlanır. Kapalı
 modellerin etkinleştirme ve giriş kontrolleri kartın içindedir.
 
-Claude sürümleri, kullanıcı istemi göndermeden CLI kontrol protokolünün
-`resolvedModel` alanından alınır. `opus` gibi alias kayıtları kesin kimliklerle
-birleştirilir; mevcut havuz üyelikleri korunur. Diğer araçların da tam katalog
-kimlikleri gösterilir. Sağlayıcı sürüm bildirmiyorsa numara uydurulmaz. Görev
-ayrıntısı istenen kimlik, havuz ve eforu, CLI olaylarında bildirilmişse gerçek
-çalışan model kimliğini ayrı gösterir.
-
-Kotalar Normal ve Mini görünümlerde her zaman açık görünür: büyük kalan yüzdesi,
+**Kotalar:** Normal ve Mini görünümlerde her zaman açık görünür: büyük kalan yüzdesi,
 ince ilerleme çubuğu, kullanım ve yenilenme zamanı gösterilir. Kullanım yüzdeleri
 hesap kotasıdır; hesap ortak kotası model başına ayrı bakiye gibi sunulmaz. Kota,
 kapalı bağlantılar için de okunabilir.
@@ -301,71 +318,64 @@ Desteklenmeyen veya ulaşılamayan bilgiler açıkça belirtilir. Yeni işten ö
 bağlantıların kotaları 15 saniyelik önbellekle yenilenir. Kota doluysa yeni iş aynı
 havuzdaki uygun alternatife atanabilir; başlamış iş otomatik tekrarlanmaz.
 
+**Giriş:** **Giriş gerekli** uyarısındaki **Giriş yap** Windows'ta resmî CLI'ı görünür bir
+terminalde açar. Giriş kullanıcı tarafından tamamlanır; **Kontrol et** önbelleği
+beklemeden durumu yeniden sorgular. API bağlantıları anahtar ayarlarına yönlenir.
+Bilinmeyen oturum bilgisi giriş yapılmış gibi sunulmaz; Ayarlar'da giriş eylemi de vardır.
+
 **Modelleri tara** öncesinde kaydetmek gerekmez. Yeni katalog kalıcı olarak alınır;
 kaydedilmemiş havuz/efor/bağlantı seçimleri taslak olarak korunur ve kendiliğinden
-kaydedilmez. Sonrasında **Havuzu kaydet** kullanılır.
+kaydedilmez. Sonrasında **Havuzu kaydet** kullanılır. Ayarlar ekranında her hesabın
+tüm kayıtlı ve yeni çekilen modelleri bir listede görünür; işaretlenen modeller
+Model kataloğuna ve havuzlara girmez, **Gizlenenler → Ayarlarda filtrelenenler**
+altından geri alınabilir.
 
-**Çağrılar** ekranı çalışan işleri ve son 50 tamamlanan isteği okunabilir biçimde
-izletir. Model kartındaki **Test et**, izole çalışma klasöründe kısa metin testi
-başlatır; kota, plan, etkinlik ve manuel havuz kuralları geçerlidir. İstemci adı
-bildirilmediyse tahmin edilmez. Sohbet/composer ve proje seçimi bu ekrandan kaldırıldı;
-ajanlar çalışma kökünü MCP/CLI üzerinden göndermeye devam eder.
+**Çağrılar** ekranı çalışan işleri ve son tamamlanan istekleri okunabilir biçimde
+izletir; aktif işler her zaman en üstte görünür. Model kartındaki **Test et**, izole çalışma
+klasöründe kısa metin testi başlatır; kota, plan, etkinlik ve manuel havuz kuralları geçerlidir.
+İstemci adı bildirilmediyse tahmin edilmez.
 
 Tamamlanan çağrıların çıktıları siz veya yetkili çağıran silene kadar tutulur.
-Tamamlanma sonrası ve saatlik temizlik kayıtları, olayları ve idempotency anahtarlarını siler.
-Çağrılar ekranındaki “Tamamlananları temizle” düğmesi elle temizlik sağlar; aktif ve inceleme bekleyen işler korunur. Resmî web sohbeti bağlantıları Ayarlar'dadır; tarayıcı oturumu
-otomatik CLI çalışanı veya ücretsiz API erişimi sayılmaz.
+Çağrılar ekranındaki temizleme düğmesi yalnız seçilen bitmiş çağrıları siler; aktif işler korunur.
 
 **Kaydet** yalnızca değişiklik olduğunda etkinleşir; **Vazgeç** kaydedilmemiş
 havuz/ayar değişikliklerini geri alır. Aynı üyeliği tekrar eklemek çoğaltmaz ve
 varsayılan olarak mevcut eforunu korur. Efor adları Türkçe gösterilir; API değerleri
 (low/medium/high vb.) değişmez. Kota sorgu sonucu ekranda JSON yerine bilgi olarak gösterilir.
 
+**Tema:** Ayarlar içindeki **Tema** menüsünden Açık / Koyu / Sistem seçilir; tercih bu tarayıcıda hatırlanır.
+Uygulama sürümü üst çubukta görünür; MCP ve CLI aynı paket sürümünü bildirir.
+
 Bağlı ajanlar için örnekler ve hata kodları: [Ajan API rehberi](docs/agent-api.md).
 
-### Project Brain ve Freebuff
+### Uygulayan alt ajanlar ve paralel görevler
 
-1 Kasım 2026 yerel uyumluluk kontrolünde Claude Opus/Sonnet/Haiku 5.5,
-Antigravity'nin katalogdaki beş modeli, Codex Astra ve MiniMax Code Flash kısa
-metin yanıtı verdi. Bu, dosya araçlarının veya her hesabın erişiminin kanıtı değildir.
-Model kataloğu hesap erişimi garantisi vermez: Sol/Luna için ChatGPT CLI erişimi,
-Fable için ek kullanım kredisi, Qwen/ZCode için kota ayrı denetlenir. Native Claude
-kataloğu Fable 5.1 bildirir; 5.5 adı uydurulmaz. `CREDITS_REQUIRED` ek kullanım
-kredisi gerektiğini bildirir; ödeme açılmaz. MiniMax Code account credits rotası
-`free_credits` kullanır; kota API'si bakiyeyi göstermediğinden gerçek `mcode`
-çağrısı başarılı olana kadar kullanılabilirlik bilinmiyor kalır. Ayrı `mmx` CLI
-Token Plan içindir ve MiniMax Code kredilerini kullanmaz/doğrulamaz.
+Kodlama işlerinde `--kind write --mode execute` (MCP: `kind: "write", mode: "execute"`)
+kullanın. Alt ajan çağıran projenin `--workspace` yolunda araçlarla değişikliği yapar,
+kontrolleri çalıştırır ve kısa dosya/test/engel raporu döndürür. Native CLI izinleri,
+kota ve ödeme kuralları korunur. `pool_get_task` için `compact: true` token tüketimini
+azaltır. Pool çalışma klasörü kilidi koymaz; paralel yazma için ayrı Git worktree ve
+ardından tek entegrasyon görevi kullanmak çağıranın sorumluluğundadır. `--wait` bekleme
+bütçesini, `--timeout` çalışan CLI süresini belirler (varsayılan `0` = süresiz). Ayrıntılar:
+[Ajan protokolü](docs/agent-api.md).
 
-ZCode `-p` yolu yalnızca `zcode-default` modelini kabul eder; belirli GLM veya
-free sağlayıcısını ZCode içinde seçmek gerekir. Desteklenmeyen model pinleme
-varsayılan modele sessizce dönmek yerine `MODEL_UNAVAILABLE` verir.
-WorkBuddyAI masaüstü kurulumunun varlığı bağımsız CodeBuddy CLI çalıştığını
-kanıtlamaz; gömülü giriş noktasında eksik modül hatası doğrulanmıştır.
-MiniMax Code yazma görevleri artık dosya araçlarını açan `standard` modda çalışır;
-gerçek dosya oluşturma ve içeriği ana süreçten okuma doğrulanmıştır. `smart` izin
-politikası salt okunur olmadığından bu adaptörde bağımsız `read` görevi sunulmaz;
-Pool başka uygun okuma çalışanını seçer. `text` görevleri `lightweight` kalır.
+Native kodlama CLI'larında eski metin-only model kaydı dosya araçlarını kapatmaz.
+İstek `kind: text/read/write` seçer; `write + mode: execute` işi uygular ve kısa
+rapor döndürür. Ayarlardaki Dosya araçları
+seçimiyle bağlantının kayıtlı model kapsamı ayrıca sınırlandırılabilir. Sohbet CLI'ı
+(MMX vb.) dosya aracı sağlamıyorsa yazma yeteneği varmış gibi gösterilmez.
+Antigravity metin görevlerinde oturumluk `agentMode: plan` kullanılır; native izinler değişmez.
 
-Project Brain 3.3.0+ ayrı skill olarak kalır; görev planını ve kalite kanıtlarını
-yönetir. Varsayılan ajan keşfi ve görev yürütmesi bu Pool'a bağlanır. Servis kapalıysa
-başlar; çağıranın kategori/model tercihi, desteklenen efor ve kota rezervleri
-uygulanır. Kayıp yanıt aynı istek anahtarıyla, başlamış görev mevcut kimliğiyle okunur.
-Başarısız yazma görevi otomatik tekrarlanmaz. Ek bir Project Brain bağımlılığı yoktur.
+### Director profili ve hazırlık kontrolü
 
-Qwen için giriş terminal TUI’sidir: `qwen` açın, `/auth` → QwenCloud → Token Plan → International seçin ([resmî giriş kılavuzu](https://github.com/QwenLM/qwen-code/blob/main/docs/users/configuration/auth.md)). Qwen anahtarı ve sağlayıcı ayarını kendi `~/.qwen/settings.json` dosyasına kaydeder; Pool’a geri token göndermez. Pool seçili sağlayıcıda anahtar yapılandırmasını gösterir; bu, girişin veya kotanın doğrulandığı anlamına gelmez. Gerçek erişim kısa model yanıtıyla doğrulanır. Hesap değiştirince Pool’daki **Hesabı değiştir** ile `/auth` akışını yeniden açıp **Kontrol et** ile yerel durumu yenileyin. Güncel Qwen CLI’da `qwen auth status` kaldırılmıştır.
-
-`cli-agent-pool rpc`, stdin üzerinden `{tool, arguments}` JSON alır; editörden bağımsız
-19 ajan aracına erişim sağlar. `cli-agent-pool mcp-config` ise tokensız stdio bağlantı
-ayarını üretir. Freebuff Desktop/CLI bunu `~/.agents/mcp.json` üzerinden kullanabilir.
-Freebuff burada istemcidir; desteklenmeyen otomatik model yürütmesi uydurulmaz.
-Tencent WorkBuddy de Settings → MCP/Connectors üzerinden aynı Pool MCP sunucusunu
-yerel istemci olarak ekleyebilir ([resmî connector kılavuzu](https://open.workbuddy.cn/en/docs/connector)). Bu istemciler sağlayıcı hesabını Pool’a aktaran
-login adaptörleri değildir; kendi araç güven/onay pencereleri geçerli kalır. Bağlantı
-sonrası WorkBuddy araçlarını etkinleştirin, Freebuff MCP bağlantısını yeniden yükleyin
-ve `cli-agent-pool status` ile Pool’un bağlantı durumunu kontrol edin.
-
-Ayarlar içindeki **Tema** menüsünden Açık / Koyu / Sistem seçilir; tercih bu tarayıcıda hatırlanır.
-Uygulama sürümü üst çubukta görünür; MCP ve CLI aynı paket sürümünü bildirir.
+Uzun süren director görevleri için `pool_capabilities` ile `pb-director/1`
+desteğini sorgulayın. Sahip oturumundan `cli-agent-pool preflight --route ROUTE
+--model MODEL --workspace "D:/project"` çalıştırın; başarısız yetenekler native
+izin düzeltmesini gösterir. Ardından aynı kapsamla `profile:"director"`,
+`kind:"write"`, `mode:"execute"` gönderilebilir. İsteğe bağlı çıkış kancası,
+devralma/kuyruk/boşta kalma süreleri ve bellekte tutulan `secretEnv` desteklenir.
+Relay yönetimi ve halef seçimi çağırana aittir; Pool ikinci relay oluşturmaz.
+Ayrıntılar: [director tasarımı](docs/director-tasks.md).
 
 ## Güvenli Çalışma
 
@@ -388,102 +398,4 @@ git config core.hooksPath .githooks
 
 Mimari ve kabul sınırları: [docs/architecture.md](docs/architecture.md).
 Gizlilik ve güvenlik: [SECURITY.md](SECURITY.md).
-
-### Katalog filtreleri ve görünüm (1.3.0)
-
-Model kartındaki **Gizle** ile yalnızca o bağlantıdaki tam modeli, aynı modelin tüm
-bağlantılardaki efor varyantlarını veya bir model ailesini gizleyebilirsiniz.
-**Gizlenenler → Göster** işlemi kuralı kaldırır. Filtreler diğer taslak ayarlardan
-bağımsız olarak anında kaydedilir; ajan listeleri/seçimi ve yeniden tarama da bu
-kurallara uyar. Model üyelikleri silinmez; filtre kaldırıldığında tekrar görünür.
-Örnek modeller otomatik kara listeye alınmaz.
-
-Katalog **Araçlara göre / Model ailesine göre** ve **A → Z / Z → A** görünür.
-Aynı modelin farklı abonelikleri ayrı bağlantı kartlarıdır. Havuzlarım da araç veya
-model ailesine göre sıralanabilir. Bölümleri açıp kapatma, kota görünümü, seçili
-havuz/araç/aile ve sıralama bu tarayıcıda korunur. Havuz kartlarında da ince kota
-çubukları vardır. Geniş ekranın tamamı kullanılır; daraltıp büyütmek düzeni geri açar.
-
-Antigravity modelleri `agy models` çıktısından alınır; Claude ve GPT dahil yalnızca
-CLI'ın gerçekten bildirdiği kimlikler eklenir. Eski sabit Gemini listesi kullanılmaz.
-
-**Giriş gerekli** uyarısındaki **Giriş yap** Windows'ta resmî CLI'ı görünür bir
-terminalde açar. Giriş kullanıcı tarafından tamamlanır; **Kontrol et** önbelleği
-beklemeden durumu yeniden sorgular. API bağlantıları anahtar ayarlarına yönlenir.
-Bilinmeyen oturum bilgisi giriş yapılmış gibi sunulmaz; Ayarlar'da giriş eylemi de vardır.
-
-Kartlar katalogdan üyelik gerektirmeden test edilebilir; kategori eforu varsayılandır.
-Tema Ayarlar'dadır; bağlantı noktası ve simgeli işlemler üst çubuğu sade tutar.
-
-### Kartlar ve çağrı izleme (1.5.0)
-
-Havuz ve katalog aynı kart düzenini, farklı yakın zemin tonlarını kullanır.
-İç model kaydırması yerine sayfa aşağı uzar; panellerin okları açık/kapalı durumunu
-gösterir. Gizleme/gösterme kuralları hemen ve diğer taslak ayarlardan bağımsız kaydedilir.
-
-Antigravity'de aynı sürümün efor varyantları tek modelde toplanır; gerçek native CLI
-kimlikleri efor eşlemesinde korunur. Çakışan eski havuz eforları sessizce silinmez.
-Sağlayıcının açıkça Argon'a bağlamadığı Gemini kotası Argon kotası olarak gösterilmez.
-Native CLI credential dosyası bulunması tek başına çalışan oturum kanıtı değildir.
-
-Windows Codex çalıştırmaları çalışma kökünü ve yerel Windows sandbox backend'ini
-explicit seçer; yazma workspace-write, diğer görevler read-only sınırında kalır.
-Kullanıcı ayarlarını yüklememek Windows sandbox ayarını yanlışlıkla düşürmez.
-
-Model ekleme, havuza ekleme/çıkarma ve havuz eforu değişiklikleri hemen kaydedilir.
-Diğer ayarlardaki bekleyen değişiklikler bu işlemle kaydedilmez. Kaydedilmemiş
-ayar taslağı aynı tarayıcıda sayfa yeniden açıldığında geri yüklenir; kaydetme veya
-vazgeçme işlemi taslağı temizler.
-
-### Uygulayan alt ajanlar ve paralel görevler
-
-Kodlama işlerinde `--kind write --mode execute` (MCP: `kind: "write", mode: "execute"`)
-kullanın. Alt ajan çağıran projenin `--workspace` yolunda araçlarla değişikliği yapar,
-kontrolleri çalıştırır ve kısa dosya/test/engel raporu döndürür. Native CLI izinleri,
-kota ve ödeme kuralları korunur. `pool_get_task` için `compact: true` token tüketimini
-azaltır. Pool çalışma klasörü kilidi koymaz; paralel yazma için ayrı Git worktree ve
-ardından tek entegrasyon görevi kullanmak çağıranın sorumluluğundadır. `--wait` bekleme
-bütçesini, `--timeout` çalışan CLI süresini belirler (varsayılan `0` = süresiz). Ayrıntılar:
-[Ajan protokolü](docs/agent-api.md).
-
-### Dosya kapsamı (1.8)
-
-Native kodlama CLI'larında eski metin-only model kaydı dosya araçlarını kapatmaz.
-İstek `kind: text/read/write` seçer; `write + mode: execute` işi uygular ve kısa
-rapor döndürür. Native CLI izinleri ve kotaları korunur. Ayarlardaki Dosya araçları
-seçimiyle bağlantının kayıtlı model kapsamı ayrıca sınırlandırılabilir. Sohbet CLI'ı
-(MMX vb.) dosya aracı sağlamıyorsa yazma yeteneği varmış gibi gösterilmez.
-Antigravity metin görevlerinde slash genişletmesi kapalıyken etkisiz kalan
-`--mode plan` yerine oturumluk `agentMode: plan` kullanılır; native izinler değişmez.
-
-
-### Director profili ve hazırlık kontrolü (2.2.0)
-
-Uzun süren director görevleri için `pool_capabilities` ile `pb-director/1`
-desteğini sorgulayın. Sahip oturumundan `cli-agent-pool preflight --route ROUTE
---model MODEL --workspace "D:/project"` çalıştırın; başarısız yetenekler native
-izin düzeltmesini gösterir. Ardından aynı kapsamla `profile:"director"`,
-`kind:"write"`, `mode:"execute"` gönderilebilir. İsteğe bağlı çıkış kancası,
-devralma/kuyruk/boşta kalma süreleri ve bellekte tutulan `secretEnv` desteklenir.
-Relay yönetimi ve halef seçimi çağırana aittir; Pool ikinci relay oluşturmaz.
-Ayrıntılar: [director tasarımı](docs/director-tasks.md).
-
-### Yönetim ekranı düzeni, çok boyutlu sıralama, iki tonlu uyarılar ve Gizlenenler (2.6.0)
-
-- **Yalnızca UI "Tümünü Göster"**: Havuzlarım özet şeridindeki **Tümünü Göster** kartı, havuza alınmış tüm kategorilerdeki modelleri tek ekranda filtreleyip yönetmenizi sağlar; dış ajanlara (`/api/pools` ve MCP `pool_list_pools`) hiçbir zaman kategori olarak sunulmaz (`isCategoryId` `all`/`__all__` reddeder).
-- **Çok boyutlu sıralama ve elle özel sıra**: Hem Havuzlarım hem Model kataloğu `A → Z`, `Z → A`, `Özel sıra (Elle ↑/↓)` (kart üzerindeki `↑`/`↓` ve tutamaçtan sürükle-bırak ile kalıcı `order`/`member.order`), `Model ailesi (Argon…)`, `Sağlayıcı yan yana`, `E-posta yan yana`, `Kota % (Yüksek/Düşük)`, `5 saatlik kota %`, `Haftalık kota %`, `Havuz kategorisine göre` ve `Sorunlular önce` seçeneklerini destekler.
-- **Görünür e-posta ve iki tonlu durum vurgusu**: Her kartta bağlı hesabın tam e-posta adresi (`model-email-badge`) kesilmeden ve büyük puntoyla gösterilir. Giriş/abonelik hatası veya %0 kotası olan modeller **kırmızı**, giriş sorunu olmayıp kotası okunamayanlar **sarı** kart rengi + açık metin rozetiyle ayrılır; tek tıkla **Devre dışı bırak / Etkinleştir** yapılabilir ve **Kapalıları da göster** düğmesiyle kapalı bağlantılar denetlenebilir.
-- **Kategorize Gizlenenler ve seçici geri yükleme**: Katalog altındaki katlanabilir **Gizlenenler** paneli nedenine göre (`Giriş / Abonelik sorunlu`, `Kotası okunamayan`, `Elle gizlenen`), aileye, araca veya e-postaya göre gruplar; aile/genel kurallar bölünerek yalnızca seçili modeller tekil ya da topluca (`Kotası bilinmeyenleri geri yükle`, `Giriş sorunluları geri yükle`) geri yüklenebilir.
-- **Arka plan penceresi yok, Tek Tık Güncelle & Güvenli Çıkış**: `src/supervisor.py` ve `src/preflight.js` Windows arka plan çağrılarında terminal penceresi açmaz; üst çubuktaki **Güncelle** kurulumu ve skill dağıtımını yeniler, **Güvenli çıkış** (ve `cli-agent-pool stop`) aktif görev kontrolüyle servisi kapatır.
-
-### Otomatik canlı model çekme, Hydrogen/Fable eşleme ve Ayarlar model filtresi (2.7.0)
-
-- **Çoklu adaptörde otomatik model çekme**: `scan_import` ve açılış senkronizasyonu (`autoSyncCatalogs`), Codex (`models_cache.json` + CLI önbellekleri), Claude, Antigravity, Qoder, OpenCode, MiMo, LM Studio ve Ollama için canlı kataloğu paralel çeker ve her bağlantının kendi rotasına ekler; yeni çıkan modeller varsayılan olarak sisteme dahil olur.
-- **Hydrogen ve Fable aileleri + Antigravity kota eşlemesi**: `gemini-4-hydrogen` (ve diğer `hydrogen` / `fable` modelleri) kendi ailesinde sınıflandırılır; Antigravity `agy -p /usage` çıktısındaki `"Gemini Models"` kovası `hydrogen` modellerine ve `"Claude and GPT models"` kovası `fable` modellerine 5 saatlik / haftalık kota penceresi olarak bağlanır.
-- **Ayarlarda hesaba bağlı modeller listesi ve dışlama filtresi**: **Ayarlar → Bağlantı ve hesap ayarları** altında her hesabın tüm kayıtlı ve yeni çekilen modelleri görünür bir liste (`route-models-panel`) olarak açılır; **Model sürümlerini yenile** ile doğrudan buradan yenilenir. İşaretlenen modeller `reason: "settings"` filtresiyle işaretlenerek Model kataloğu ve Havuzlara hiç girmez (yine de Modeller sayfasındaki **Gizlenenler → Ayarlarda filtrelenenler** altından görülebilir).
-
-### İki katmanlı Araç → Abonelik sekmesi, birleşik Model Ailesi filtresi ve gruplu Ayarlar (2.8.0)
-
-- **Araç → Abonelik → Model Ailesi hiyerarşisi**: Havuzlarım, Model kataloğu ve Gizlenenler panelleri üst satırda alfabetik **Araç** sekmelerini (`Antigravity`, `Claude`, `Codex`, `Qoder`, `Qwen`, `ZCode`…), bir araç seçildiğinde hemen altında o araca ait **Abonelik** alt sekmelerini (varsayılan `Tümü` seçili + e-posta / API / `Varsayılan abonelik`; gereksiz `-local` sonekleri kaldırıldı) ve son satırda **Model ailesi** filtrelerini (`Tüm aileler`, `Argon`, `Hydrogen`, `Fable`…) birlikte sunar.
-- **Kaza önleyici Gizlenenler ekranı**: Tek tıkla yanlışlıkla gizleme kuralını silebilen `×` kural butonları kaldırıldı; modeller yalnızca bilinçli seçim (`Seçilenleri geri yükle` veya kart üzerindeki `Geri yükle`) ile kataloga geri alınır.
-- **Araç bazlı sekmeli Ayarlar (`Ayarlar → Bağlantı ve hesap ayarları`)**: Her araç üstte alfabetik tek sekme olarak listelenir; alt sekmelerde o aracın tüm abonelikleri (e-posta, API veya `Varsayılan abonelik`), her aboneliğin kendi giriş/çıkış/kota kontrol çubuğu (`.subscription-session-bar`) ve model ailesine göre filtrelenebilen model onay listesi yer alır.
+Sürüm geçmişi ve bakım kaydı: [docs/maintenance-plan.md](docs/maintenance-plan.md).

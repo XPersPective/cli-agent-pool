@@ -86,20 +86,21 @@ kaldırılır.
 Birden fazla istemci aynı servisi kullanabilir; Pool çalışma klasörü kilidi veya
 karantina (`needs_review`) uygulamaz, eşzamanlı yazma koordinasyonu çağırana
 aittir. Native CLI dosya/komut araçlarını kullanır. Execute raporu JSON
-status, summary, files, checks, research, blockers alanlarıyla istemde 6000
-karakter / tercihen 200 kelime hedefler (ayrıştırıcı tavanı 32.768 karakterdir).
+status, summary, files, checks, research, blockers alanlarından oluşur; özet kısa
+tutulur (girdi/çıktı için karakter tavanı veya varsayılan görev zaman aşımı yoktur).
 Tam protokol ayrıntısı yalnız gerekirse paketli skill references/operations.md
 dosyasında bulunur.
 
 Bağımsız görevler bellek ve kapasite sınırına kadar paralel başlar. Aynı konuşmaya
 takip mesajı sıraya alınır ve önceki CLI kapandıktan sonra kayıtlı oturumdan devam
 eder. Sıradaki mesajı kendi görev kimliğiyle iptal edin. Görevlerin varsayılan
-zaman sınırı yoktur. Çıktılar açıkça silinene kadar saklanır.
+zaman sınırı yoktur. Çıktılar açıkça silinene kadar saklanır; tamamlanan kayıtlar
+otomatik silinmez, temizlik yalnızca seçilen bitmiş çağrıları siler ve aktif
+görevleri korur. Gerekli raporları dışarı kopyalayın; idempotency anahtarları
+kayıt silinene kadar geçerlidir.
 
-Completed tasks expire after 7 days or the most recent 500 completed tasks. Keep needed reports externally; idempotency keys expire with their records. The UI can clear completed history while preserving active tasks.
 
-
-## Director mechanisms (2.2.0)
+## Director mechanisms
 
 `pool_capabilities` discovers `pb-director/1` and optional features. Director
 profile, verified preflight, task linking, deadlines, quota-barrier/handoff
