@@ -1,4 +1,4 @@
-const actions = {
+export const serviceHelpActions = {
   PREFLIGHT_REQUIRED: ['Owner: run cli-agent-pool preflight for the exact route/model/effort/workspace/readPaths before submitting a director.', 'pool_preflight_status', { retryable: false, failoverEligible: true }],
   PREFLIGHT_FAILED: ['Read each failed capability and its native permission fix; owner re-runs preflight after repair.', 'pool_preflight_status', { retryable: false, failoverEligible: true }],
   PREFLIGHT_EXPIRED: ['Preflight probe secrets expired after service restart. Re-run cli-agent-pool preflight.', 'pool_preflight_status', { retryable: true, failoverEligible: true, transient: true }],
@@ -15,6 +15,24 @@ const actions = {
   SUPERSEDED_BY_HANDOFF: ['Predecessor director remained active after queuing a relay successor and was cancelled so the successor could start.', 'pool_get_task', { retryable: false, failoverEligible: false }],
   TASK_TOKEN_LOST: ['Parent execution ended; stop using its old task token. Do not start an unlinked replacement.', 'pool_get_task', { retryable: false, failoverEligible: false }],
   WORKSPACE_HELD_BY_PARENT: ['Place workers in caller-prepared sibling worktrees outside their parent director workspace.', 'pool_get_task', { retryable: false, failoverEligible: false }],
+  INVALID_WORKSPACE: ['Submit tasks only against an absolute, existing workspace directory; the owner allowlist still applies.', 'pool_help', { retryable: false, failoverEligible: false }],
+  WORKSPACE_DENIED: ['Workspace is outside the owner allowlist; ask the owner to add it in Settings. Pool never bypasses the allowlist.', 'pool_help', { retryable: false, failoverEligible: false }],
+  READ_PATH_DENIED: ['Every read path must be an existing absolute directory inside the owner directorReadRoots.', 'pool_help', { retryable: false, failoverEligible: false }],
+  UNSUPPORTED_TASK_KIND: ['This route does not support the requested kind; use text for tool-less answers, read for read-only file work and write for file tasks.', 'pool_list_pools', { retryable: false, failoverEligible: true }],
+  UNSUPPORTED_ADAPTER: ['This CLI has no execution template (argsTemplate); the owner configures it before the model can run.', 'pool_list_pools', { retryable: false, failoverEligible: true }],
+  INVALID_EFFORT: ['Select an effort variant the model actually supports; pool_catalog lists valid efforts.', 'pool_catalog', { retryable: false, failoverEligible: true }],
+  MODEL_VARIANT_CONFLICT: ['Pool memberships for this model carry conflicting efforts; owner edits memberships first.', 'pool_list_pools', { retryable: false, failoverEligible: false }],
+  CATALOG_EFFORT_CHANGED: ['The saved pool effort vanished from the refreshed catalog; owner fixes the pool effort before rescanning.', 'pool_catalog', { retryable: false, failoverEligible: false }],
+  ACCOUNT_UNSUPPORTED: ['This connection cannot host isolated accounts (API/WSL or adapter limit); account management stays in owner Settings.', 'pool_list_connections', { retryable: false, failoverEligible: true }],
+  TASK_IN_USE: ['The task is held by pending follow-ups or a running process; cancel pending follow-ups and retry the operation.', 'pool_get_task', { retryable: false, failoverEligible: false }],
+  INVALID_STATE: ['Requested transition does not match the task state; re-read the task before acting.', 'pool_get_task', { retryable: false, failoverEligible: false }],
+  SHUTTING_DOWN: ['Pool is shutting down; reconnect after the service restarts.', 'pool_help', { retryable: true, failoverEligible: false, transient: true }],
+  SESSION_UNAVAILABLE: ['Previous task did not report a resumable CLI session; submit a fresh task instead of a follow-up.', 'pool_get_task', { retryable: false, failoverEligible: false }],
+  SESSION_UNSUPPORTED: ['Previous task does not support native session continuation; submit a fresh task.', 'pool_get_task', { retryable: false, failoverEligible: false }],
+  SESSION_SCOPE_CHANGED: ['Follow-ups must keep the previous task project, kind, connection and model.', 'pool_get_task', { retryable: false, failoverEligible: false }],
+  DISCOVERY_FAILED: ['Native model catalog could not be read; check CLI login/version and rescan connections.', 'pool_list_connections', { retryable: true, failoverEligible: true, transient: true }],
+  EXECUTABLE_MISSING: ['Configured CLI executable path is missing; owner re-selects the real executable in Settings.', 'pool_list_connections', { retryable: false, failoverEligible: true }],
+  SHELL_SHIM_DENIED: ['Shell shims (.cmd/.bat/.ps1) are rejected; owner selects the real .exe or JavaScript entry file.', 'pool_list_connections', { retryable: false, failoverEligible: true }],
 
   AUTH_REQUIRED: ['Complete native CLI login for the route, then query its quota/status.', 'pool_get_quotas', { retryable: false, failoverEligible: true }],
   MODEL_UNAVAILABLE: ['Query pool_list_pools; native CLI may not expose the requested model/account.', 'pool_list_pools', { retryable: false, failoverEligible: true }],
@@ -51,7 +69,7 @@ const actions = {
 };
 export function serviceHelp(code) {
   if (code) {
-    const [action, tool, flags] = actions[code] || ['Inspect this task or route (including errorDetail/originalError). Keep its ID; do not replay a started task.', 'pool_get_task', {}];
+    const [action, tool, flags] = serviceHelpActions[code] || ['Inspect this task or route (including errorDetail/originalError). Keep its ID; do not replay a started task.', 'pool_get_task', {}];
     return {
       code,
       action,

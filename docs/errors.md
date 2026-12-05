@@ -25,6 +25,21 @@ Hatanın/task ID'sini koruyun; normal sorgularda bütün bu dosyayı yüklemeyin
 | OWNER_ONLY / PAID_ROUTE_DENIED / WORKSPACE_DENIED | Yetki, ücretli rota veya çalışma klasörü sınırını kontrol edin. |
 | PREFLIGHT_REQUIRED / PREFLIGHT_FAILED / PREFLIGHT_EXPIRED | Director öncesi `cli-agent-pool preflight` çalıştırıp başarısız yetenekleri düzeltin. |
 | QUOTA_BARRIER / SUPERSEDED_BY_HANDOFF | Director kota bariyeri veya halef devralması ile durduruldu; görevi ve kotayı inceleyin. |
+| INVALID_WORKSPACE / WORKSPACE_DENIED | Çalışma klasörü mutlak, var olan bir dizin olmalı ve sahibinin izin listesinde yer almalı; liste Ayarlar'dan yönetilir. |
+| READ_PATH_DENIED | Okuma yolları sahibinin directorReadRoots kapsamındaki var olan mutlak dizinler olmalı; bypass yok. |
+| UNSUPPORTED_TASK_KIND / UNSUPPORTED_ADAPTER | Rota bu görev türünü veya çalıştırma şablonunu (argsTemplate) desteklemiyor; pool_list_pools ile uygun model seçin. |
+| ACCOUNT_UNSUPPORTED | Bu bağlantı izole hesap barındıramıyor (API/WSL veya adaptör sınırı); hesap yönetimi sahibin Ayarları'ndadır. |
+| INVALID_EFFORT / MODEL_VARIANT_CONFLICT / CATALOG_EFFORT_CHANGED | Model eforu katalogla uyumsuz; pool_catalog geçerli eforu verir, çakışan havuz üyelikleri sahibince düzenlenir. |
+| EXECUTABLE_MISSING / SHELL_SHIM_DENIED / SPAWN_FAILED | CLI çalıştırılabilir dosyası eksik/geçersiz veya shell kısayolu reddedildi; sahibi gerçek .exe/JS giriş dosyasını seçer. |
+| START_TIMEOUT / ACK_TIMEOUT / IDLE_TIMEOUT | Görev/director başlatma, onay veya boşta kalma deadline'ını aştı; blockedBy ve görev kaydı incelenir. |
+| INVALID_RESULT / PROTOCOL_ERROR / OUTPUT_LIMIT / CLI_FAILED / DISCOVERY_FAILED | CLI çıktısı geçersiz, taşmış, sınıflanmamış veya katalog okunamadı; errorDetail, CLI sürümü ve girişi incelenir. |
+| SESSION_UNAVAILABLE / SESSION_UNSUPPORTED / SESSION_SCOPE_CHANGED | Takip oturumu kurulamadı: önceki görev oturum bildirmedi, devamı desteklemiyor veya kapsam (proje/kind/bağlantı/model) korunmalı. |
+| TASK_IN_USE / INVALID_STATE / SHUTTING_DOWN | Görev bekleyen takip/aktif işlemce tutuluyor, geçiş duruma uymuyor veya havuz kapanıyor; yeniden bağlanıp görevi yeniden okuyun. |
+| SECRET_MISSING / SECRET_LOST | Rota sırrı eksik veya servis yeniden başlatılırken kaybedilmiş; sahibi yönetim ayarından yapılandırır, durmuş görev incelenir. |
+| PROJECT_REQUIRED / PROJECT_AMBIGUOUS / PROFILE_UNSUPPORTED / WORKSPACE_HELD_BY_PARENT / TASK_TOKEN_LOST | Director/alt işçi kuralları: Antigravity proje eşlemesi tek olmalı, işçi worktree'leri parent workspace dışına konur, eski task token kullanılmaz. |
+| PROVIDER_RESTRICTION | Native sağlayıcı kısıtı geçerli; başka faturalama kaynağı kullanılmaz. |
+| WORKSPACE_REVIEW_REQUIRED / MANUALLY_RESOLVED | Eski inceleme kayıtları; originalError/errorDetail incelenir, otomatik tekrar çalıştırılmaz. |
+| DUPLICATE_ACCOUNT | Aynı CLI'da bu e-posta başka profilde bağlı; hesaplar sahibin Ayarları'ndan yönetilir. |
 
 CLI Agent Pool çalışma klasörü kilidi veya karantina (`needs_review`) uygulamaz;
 eşzamanlı yazma koordinasyonu çağıran orkestratöre aittir. Eski kayıtlar için
