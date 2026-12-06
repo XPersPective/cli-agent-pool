@@ -1518,7 +1518,7 @@ export async function quota(route, cwd, python, directory = dataDirectory()) {
     const [result, windows] = await Promise.all([
       antigravityQuota(agyHome, { ...tokenOpts, tokenRes }),
       !isWsl
-        ? capture([...argv, '-p', '/usage', '--output-format', 'json'], cwd, python, env, 18_000).then(usage => agyUsageWindows(JSON.parse(usage.output))).catch(() => [])
+        ? capture([...argv, '-p', '/usage', '--output-format', 'json'], cwd, python, env, 21_000).then(usage => agyUsageWindows(JSON.parse(usage.output))).catch(() => [])
         : Promise.resolve([]),
     ]);
     if (result.status === 'auth_required' && !windows.length) {

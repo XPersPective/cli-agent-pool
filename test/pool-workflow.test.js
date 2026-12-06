@@ -14,7 +14,7 @@ import { claudeWindows, antigravityGroupWindows, agyUsageWindows } from '../src/
 import { browserUI, openCliLogin } from '../src/web.js';
 import { ensureInitialized } from '../src/daemon.js';
 import { isCategoryId } from '../web/categories.js';
-import { accountQuotaState, memberships, mergeScanDraft, addMembership, quotaWindows, quotaWindowLabel, quotaWindowPercent, modelIssueInfo, quotaMatches, effortLabel, modelFamily, modelIdentity, modelFiltered, isSettingsFiltered, setRouteModelSettingsFilter, unhideModels, sortModels, initialTaskGroup, restoredWorkspace, cleanRouteLabel, toolGroupsForRoutes, filterHierarchy } from '../web/pool-state.js';
+import { accountQuotaState, formatAccountQuotaSummary, quotasSignature, memberships, mergeScanDraft, addMembership, quotaWindows, quotaWindowLabel, quotaWindowPercent, modelIssueInfo, quotaMatches, effortLabel, modelFamily, modelIdentity, modelFiltered, isSettingsFiltered, setRouteModelSettingsFilter, unhideModels, sortModels, initialTaskGroup, restoredWorkspace, cleanRouteLabel, toolGroupsForRoutes, filterHierarchy } from '../web/pool-state.js';
 
 test('adding to an explicit target pool preserves other memberships and validates effort before mutation', () => {
   const model = { group: 'high', defaultEffort: 'high', efforts: ['low', 'medium', 'high'] };
@@ -82,6 +82,62 @@ test('a depleted model quota group leaves unrelated models and the connection us
   assert.equal(compactModel(staleLimitedPool, { ...claude, routeId: route.id }).quota.status, 'rate_limited');
   const exhaustedPool = { config: { routes: [route] }, pooledModels: () => [], store: { quota: () => allDepleted } };
   assert.equal(quotaOverview(exhaustedPool).connections[0].status, 'rate_limited');
+});
+
+test('antigravityGroupWindows covers hydrogen/neon on Gemini groups and account summaries stay grouped', () => {
+  const wins = antigravityGroupWindows({
+    groups: [
+      { displayName: 'Gemini Models', description: 'Models within this group: Gemini Flash, Gemini Pro', buckets: [{ window: 'weekly', remainingFraction: 0.988 }, { window: '5h', remainingFraction: 0.62 }] },
+      { displayName: 'Claude and GPT models', buckets: [{ window: 'weekly', remainingFraction: 0 }, { window: '5h', remainingFraction: 1 }] },
+    ],
+  });
+  assert.deepEqual(quotaWindows({ windows: wins }, 'gemini-4-hydrogen').map(w => Math.round(w.remaining)), [99, 62]);
+  assert.deepEqual(quotaWindows({ windows: wins }, 'gemini-4-neon').map(w => Math.round(w.remaining)), [99, 62]);
+  assert.deepEqual(quotaWindows({ windows: wins }, 'gemini-4-argon'), []);
+  assert.deepEqual(quotaWindows({ windows: wins }, 'claude-opus-5-5').map(w => Math.round(w.remaining)), [0, 100]);
+
+  const summary = formatAccountQuotaSummary({ scope: 'model', windows: wins });
+  assert.deepEqual(summary.map(item => [item.label, item.remaining, item.level]), [['Gemini', 62, 'ok'], ['Claude/GPT', 0, 'low']]);
+
+  const acctSummary = formatAccountQuotaSummary({
+    scope: 'account',
+    windows: [
+      { name: 'five_hour', remainingPercent: 85, windowMinutes: 300 },
+      { name: 'seven_day', remainingPercent: 32, windowMinutes: 10080 },
+    ],
+  });
+  assert.deepEqual(acctSummary.map(item => [item.label, item.remaining, item.level]), [['5s', 85, 'ok'], ['7g', 32, 'mid']]);
+
+  const sigA = quotasSignature({ 'agy-1': { status: 'available', observedAt: '2026-12-06T15:00:00Z', windows: wins } });
+  const sigB = quotasSignature({ 'agy-1': { status: 'available', observedAt: '2026-12-06T15:02:00Z', windows: wins } });
+  const sigC = quotasSignature({ 'agy-1': { status: 'available', observedAt: '2026-12-06T15:00:00Z', windows: wins } }, { 'agy-1': 'timeout' });
+  assert.notEqual(sigA, sigB);
+  assert.notEqual(sigA, sigC);
+});
+
+test('panel quotas operation bounds concurrent Antigravity probes so /usage does not starve', async t => {
+  const root = mkdtempSync(path.join(tmpdir(), 'pool-agy-conc-'));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  const routes = Array.from({ length: 5 }, (_, i) => ({
+    id: `agy-acc${i + 1}`, adapter: 'agy', billing: 'subscription', enabled: true, profile: `acc${i + 1}`, models: [],
+  }));
+  let inFlight = 0, maxInFlight = 0;
+  const fakePool = {
+    config: { routes, python: 'python', categories: [], workspaceRoots: [] },
+    store: { quota: () => null },
+    getQuota: async id => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise(resolve => setTimeout(resolve, 25));
+      inFlight--;
+      return { connection: id, status: 'available', scope: 'model', windows: [{ name: 'Gemini:5h', remainingPercent: 95, models: ['neon'] }] };
+    },
+  };
+  const ui = browserUI(fakePool, { directory: root, token: 'c'.repeat(64) });
+  const res = await ui.operation({ operation: 'quotas', payload: { force: true } });
+  assert.equal(Object.keys(res.quotas).length, 5);
+  assert.equal(Object.keys(res.errors).length, 0);
+  assert.ok(maxInFlight <= 2, `expected at most 2 concurrent agy probes, saw ${maxInFlight}`);
 });
 
 test('quota filtering uses numeric model-scoped balances, including exhausted quotas', () => {

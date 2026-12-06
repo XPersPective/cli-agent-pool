@@ -759,12 +759,27 @@ export function browserUI(pool, management, { openLogin = openCliLogin, refreshI
         const includeDisabled = payload.includeDisabled !== false || Boolean(payload.routeId);
         const routes = pool.config.routes.filter(route => (payload.routeId ? route.id === payload.routeId : (includeDisabled || route.enabled)));
         const quotas = {}, errors = {};
-        await Promise.all(routes.map(async route => {
+        const probeRoute = async route => {
           try {
             invalidateEmailCache(route.id);
             quotas[route.id] = await pool.getQuota(route.id, payload.force === true);
           } catch (error) { errors[route.id] = error instanceof PoolError ? error.message : 'Kota sorgulanamadı'; }
-        }));
+        };
+        const agyRoutes = routes.filter(route => route.adapter === 'agy');
+        const otherRoutes = routes.filter(route => route.adapter !== 'agy');
+        const runBounded = async (list, limit) => {
+          let index = 0;
+          await Promise.all(Array.from({ length: Math.min(limit, list.length) }, async () => {
+            while (index < list.length) {
+              const route = list[index++];
+              await probeRoute(route);
+            }
+          }));
+        };
+        await Promise.all([
+          Promise.all(otherRoutes.map(probeRoute)),
+          runBounded(agyRoutes, 2),
+        ]);
         return { quotas, errors };
       }
       if (operation === 'shutdown') {

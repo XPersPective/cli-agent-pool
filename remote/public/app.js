@@ -462,6 +462,15 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo } from '
     try { localStorage.setItem(COLLAPSED_POOLS_KEY, JSON.stringify([...state.collapsedPools])); } catch { /* ignore */ }
   }
 
+  const BILLING_LABELS = {
+    subscription: 'Abonelik',
+    token_plan: 'Token planı',
+    free_credits: 'Ücretsiz kredi',
+    free: 'Ücretsiz',
+    paid_api: 'Ücretli API',
+    unknown: 'Doğrulanmadı',
+  };
+
   function renderInlineQuotaTags(model) {
     const wrap = el('span', { className: 'model-quotas-inline' });
     const qStatus = model?.quotaStatus || model?.quota?.status || '';
@@ -474,6 +483,16 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo } from '
       : (model?.quota?.remainingPercent != null && Number.isFinite(model.quota.remainingPercent)
           ? [{ label: '', remainingPercent: Math.round(model.quota.remainingPercent) }]
           : []);
+    if (!wins.length) {
+      if (qStatus === 'rate_limited') {
+        wrap.appendChild(el('span', { className: 'q-tag danger' }, el('strong', { text: 'Kota doldu' })));
+      } else if (model?.billing === 'free') {
+        wrap.appendChild(el('span', { className: 'q-tag' }, el('strong', { text: 'Ücretsiz' })));
+      } else if (model?.billing === 'free_credits') {
+        wrap.appendChild(el('span', { className: 'q-tag' }, el('strong', { text: 'Kredi' })));
+      }
+      return wrap;
+    }
     for (const w of wins) {
       const pct = Math.round(w.remainingPercent);
       const cls = pct <= 10 ? 'q-tag danger' : pct <= 30 ? 'q-tag warn' : 'q-tag';
@@ -1344,7 +1363,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo } from '
           ]),
           el('span', { className: badgeCls, text: statusText }),
         ]),
-        el('div', { className: 'muted', text: `${q.billing || ''} · ${q.models || 0} model${q.note ? ` · ${q.note}` : ''}` }),
+        el('div', { className: 'muted', text: `${BILLING_LABELS[q.billing] || q.billing || ''} · ${q.models || 0} model${q.note ? ` · ${q.note}` : ''}` }),
         pct != null ? el('div', { className: 'quota-bar' }, el('div', { className: `quota-fill${fillCls}`, style: `width:${Math.max(0, Math.min(100, pct))}%` })) : null,
         winsRow,
         el('div', { className: 'btn-row', style: 'margin-top:6px' }, [

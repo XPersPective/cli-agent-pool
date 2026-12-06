@@ -5,8 +5,8 @@ Bu dosya projenin **tek gerçek kaynağıdır** (Project Brain kullanılmaz). He
 ## 1. Özet
 
 - **Ürün:** Yerel, kimliği doğrulanmış AI CLI'larını (Codex, Claude, Antigravity, Qoder, Qwen, ZCode, MiniMax, Kimi, OpenCode vb.) tek görev havuzunda toplayan bağımsız yerel servis; HTTP API + MCP (stdio), masaüstü panel (`web/`), mobil/masaüstü Remote PWA (`remote/`), web sohbet/tarayıcı aktarımı, ajan/director yönlendirmesi.
-- **Sürüm:** 2.38.3.
-- **Sürüm kapsamı:** Model grubu kotasının hesap kotasıyla karışması sonucu görünen yanlış %0 göstergesi düzeltildi.
+- **Sürüm:** 2.38.4.
+- **Sürüm kapsamı:** Tek kaynaklı kota durumu senkronizasyonu (Ayarlar/Havuzlar/Katalog), Ayarlar'da satır içi hesap kotası ve hesap sekmesi özeti, sınırlı eşzamanlı Antigravity `/usage` sorgusu, CloudCode `hydrogen`/`neon` eşlemesi ve Remote ücretsiz model etiketleri.
 - **Tek cümlelik hedef:** Servis 7/24 kesintisiz ve sağlıklı çalışsın; verilen görevler gerçekten ve güvenilir şekilde tamamlansın; hesap/giriş kalıcılığı sağlam olsun; panel/remote/web/API/MCP/dokümanlar tek gerçek kaynağa hizalı ve tekrarsız olsun.
 
 ## 2. Kalıcı Mimari Kurallar (Değişmezler)
@@ -113,6 +113,14 @@ Kalan sağlayıcı kabulü [GitHub #2](https://github.com/XPersPective/cli-agent
 - Bir modelin durumu yalnızca kendisine uygulanan pencerelerden gelir; Remote `enrichModel` rota genel durumu yerine model düzeyindeki `quota.status` bilgisini korur. Panelin "Kotayı kontrol et" ayrıntısı (`quotaWindowLabel`) ve Remote kota kartları, model kapsamındaki pencereleri grup adıyla (`Gemini · 7 gün`, `Claude and GPT · 5 saat`) gösterir.
 - Windows yerel doğrulaması: `npm test` 295/295, `npm run check`, `npm run secrets` (124 dosya) ve `npm audit` (0 açık) geçti.
 - GitHub CI Windows ve Ubuntu üzerinde geçti. Windows'ta global CLI, Pool ve Remote 2.38.3 bildirdi; dört kısayol ve 42 ajanın skill kopyası güncellendi. Canlı Antigravity profilinde yalnızca Claude/GPT haftalık kotası %0 iken hesap `available` (`scope: model`), Gemini modelleri `available` (~%61,5 / %88,7), Claude modelleri `rate_limited` (%0) olarak doğrulandı. [GitHub CI](https://github.com/XPersPective/cli-agent-pool/actions/runs/47666079380)
+
+### 2.38.4 Tek kaynaklı kota senkronizasyonu, Ayarlar satır içi hesap kotası ve Antigravity toplu yenileme
+
+- `web/app.js` içinde `applyQuotaSnapshot` ve `syncQuotaViews` (`quotasSignature`) ile tek kaynaklı kota senkronizasyonu kuruldu: Ayarlar'dan "Kotayı kontrol et", toplu `refreshQuotas` veya arka plan `refresh()` yeni kota verisi aldığında yapılandırma revizyonu değişmese bile Havuzlarım, Katalog, Gizlenenler ve Ayarlar görünümleri aynı anda güncellenir.
+- Ayarlar ekranında her abonelik/hesap sekmesi altında hafif kota özeti (`formatAccountQuotaSummary`: ör. `Gemini %62 · Claude/GPT %0` veya `5s %85 · 7g %32`), seçili hesap panelinde ise ayrı pencere açmaya gerek kalmadan doğrudan satır içi **Hesap kotası** bölümü gösterilir.
+- Toplu kota yenilemede (`src/web.js` `quotas` ve `remote/server.js` `/r/quotas/refresh`) Antigravity CLI `/usage` sorguları aynı anda en fazla 2 paralel süreçle sınırlandı (diğer sağlayıcılar paralel devam eder) ve `antigravityGroupWindows` CloudCode `Gemini Models` grubunu `hydrogen`/`neon` (Argon hariç) kapsayacak şekilde hizaladı; böylece toplu yenileme sonrası `gemini-4-neon` ve `gemini-4-hydrogen` modellerinin "Kota okunamıyor" durumuna düşmesi giderildi.
+- Remote arayüzünde yüzde penceresi olmayan ücretsiz/kredi modelleri için satır içi `Ücretsiz` / `Kredi` / `Kota doldu` etiketleri ve kota kartlarında Türkçe faturalama etiketleri eklendi.
+- Windows yerel doğrulaması: `npm test` 297/297, `npm run check`, `npm run secrets` (124 dosya) ve `npm audit` (0 açık) geçti.
 
 ## 9. Sürüm Geçmişi (arşiv)
 

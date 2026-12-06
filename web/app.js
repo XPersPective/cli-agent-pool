@@ -23,7 +23,9 @@ import {
   cleanRouteLabel,
   toolGroupsForRoutes,
   filterHierarchy,
+  quotasSignature,
   settingsViewSignature,
+  formatAccountQuotaSummary,
   formatCompactQuotaWindows,
   normalizeDisplayMode,
   cleanModelDisplayName,
@@ -125,6 +127,34 @@ let selectedEmail = '';
 let showDisabledRoutes = false;
 let quotasRefreshing = false;
 let quotaErrors = {};
+let lastRenderedQuotasSig = '';
+
+function syncQuotaViews(forceRender = false) {
+  if (!snapshot || !settings) return false;
+  const nextSig = quotasSignature(snapshot.quotas || {}, quotaErrors || {});
+  if (!forceRender && nextSig === lastRenderedQuotasSig) return false;
+  lastRenderedQuotasSig = nextSig;
+  renderPool();
+  if (!$('settings').hidden) renderSettings();
+  return true;
+}
+
+function applyQuotaSnapshot(updates = {}, errorUpdates = {}, { replaceErrors = false } = {}) {
+  if (!snapshot) return false;
+  snapshot.quotas = { ...(snapshot.quotas || {}), ...updates };
+  if (replaceErrors) {
+    quotaErrors = { ...errorUpdates };
+  } else {
+    const nextErrors = { ...quotaErrors };
+    for (const id of Object.keys(updates)) delete nextErrors[id];
+    for (const [id, msg] of Object.entries(errorUpdates)) {
+      if (msg) nextErrors[id] = msg;
+      else delete nextErrors[id];
+    }
+    quotaErrors = nextErrors;
+  }
+  return syncQuotaViews();
+}
 let pendingPoolModel = null;
 let pendingPoolBatch = null;
 const selectedPoolItems = new Set();
@@ -809,8 +839,11 @@ async function refresh() {
           }
         } catch { /* Invalid or unavailable browser drafts do not block the saved configuration. */ }
       }
+      lastRenderedQuotasSig = quotasSignature(snapshot.quotas || {}, quotaErrors || {});
       renderPool();
       if (!$('settings').hidden) renderSettings();
+    } else {
+      syncQuotaViews();
     }
     $('connection-state').textContent = 'Bağlı';
     $('connection-state').dataset.connected = 'true';
@@ -960,9 +993,9 @@ function renderSettingsSubscriptionPane(route, sub, email, issue) {
 
   sessionActions.append(button('Kotayı kontrol et', async () => {
     const q = await call('quota', { routeId: route.id, force: true });
-    await refresh();
-    renderSettings();
-    showDetail(q);
+    applyQuotaSnapshot({ [route.id]: q }, { [route.id]: '' });
+    notice(`${sub.subscriptionLabel} kotası güncellendi.`);
+    void refresh();
   }));
 
   if (route.runtime === 'wsl' || (route.adapter === 'agy' && route.profile)) {
@@ -1018,6 +1051,18 @@ function renderSettingsSubscriptionPane(route, sub, email, issue) {
 
   const authNote = loginNotice(route);
   if (authNote.children.length) pane.append(authNote);
+
+  const accountQuota = snapshot?.quotas?.[route.id];
+  const accountQuotaErr = quotaErrors[route.id] || '';
+  const quotaSection = element('section', null, 'settings-quota-panel');
+  const quotaHead = element('div', null, 'settings-quota-head');
+  quotaHead.append(element('strong', 'Hesap kotası'));
+  if (accountQuota?.observedAt) {
+    const stale = Date.now() - Date.parse(accountQuota.observedAt) >= 60_000;
+    quotaHead.append(element('small', `Ölçüm: ${new Date(accountQuota.observedAt).toLocaleTimeString('tr-TR')}${stale ? ' · eski ölçüm' : ''}`, 'muted'));
+  }
+  quotaSection.append(quotaHead, quotaBody(accountQuota, '', accountQuotaErr, { compactStamp: true }));
+  pane.append(quotaSection);
 
   const grid = element('div', null, 'settings-grid');
   grid.append(
@@ -1403,10 +1448,34 @@ function renderSettingsBody() {
     const partialQuota = iss.state === 'quota_partial';
     const statusText = iss.isDisabled ? 'Kapalı' : iss.isError ? 'Sorunlu' : iss.isUnknown ? 'Kota ?' : partialQuota ? 'Kısmi kota' : 'Etkin';
     const statusTone = iss.isDisabled ? 'subtle' : iss.isError ? 'error' : iss.isUnknown || partialQuota ? 'warn' : 'ok';
-    subBtn.append(
+    const topRow = element('span', null, 'settings-sub-top');
+    topRow.append(
       element('span', sub.subscriptionLabel, 'settings-sub-label'),
       element('span', statusText, `badge ${statusTone}`),
     );
+    subBtn.append(topRow);
+    const subQuota = snapshot?.quotas?.[sub.id];
+    const summaryItems = formatAccountQuotaSummary(subQuota);
+    if (summaryItems.length) {
+      const qRow = element('span', null, 'settings-sub-quota');
+      for (const item of summaryItems) {
+        const pill = element('span', null, `quota-pill level-${item.level}`);
+        pill.append(
+          element('span', item.label, 'quota-pill-period'),
+          element('span', `%${item.remaining}`, 'quota-pill-pct'),
+        );
+        pill.title = item.title;
+        qRow.append(pill);
+      }
+      subBtn.append(qRow);
+    } else if (subQuota?.informational) {
+      const qRow = element('span', null, 'settings-sub-quota');
+      const infoText = subQuota.balanceUsd != null
+        ? `$${subQuota.balanceUsd.toFixed(2)}`
+        : sub.route.billing === 'free' ? 'Ücretsiz' : 'Hazır';
+      qRow.append(element('span', infoText, 'quota-pill level-ok'));
+      subBtn.append(qRow);
+    }
     subBtn.addEventListener('click', () => {
       selectedSettingsRoute.set(activeTool.adapter, sub.id);
       rememberView();
@@ -1823,7 +1892,7 @@ function compactQuotaPills(q, modelId = '', error = '', issue = null) {
   return wrap;
 }
 
-function quotaBody(q, modelId = '', error) {
+function quotaBody(q, modelId = '', error, options = {}) {
   const cell = element('div', null, 'quota-body');
   const windows = quotaWindows(q, modelId);
   for (const window of windows) {
@@ -1843,7 +1912,7 @@ function quotaBody(q, modelId = '', error) {
   if (!windows.length) {
     cell.append(element('p', error || (quotasRefreshing ? 'Kota sorgulanıyor…' : q?.status === 'auth_required' ? 'Giriş gerekli' : q?.lastRejectedAt ? 'Son Qwen CLI çağrısı kota nedeniyle reddedildi; bu geçmiş hata kalan kotayı ölçmez' : q?.status === 'rate_limited' ? 'Son CLI çağrısı kota nedeniyle reddedildi; yüzde/bakiye bilgisi mevcut değil' : q ? 'Sağlayıcı yüzde kotası bildirmiyor' : 'Kota henüz sorgulanmadı'), 'hint'));
   }
-  if (windows.length) {
+  if (windows.length && !options.compactStamp) {
     cell.append(element('small', `${q.scope === 'model' ? 'Model kotası' : 'Hesap kotası'}${q.observedAt ? ` · Ölçüm: ${new Date(q.observedAt).toLocaleTimeString('tr-TR')}` : ''}${Date.now() - Date.parse(q.observedAt) >= 60000 ? ' · eski ölçüm' : ''}${error ? ' · son sorgu başarısız' : ''}`, 'quota-stamp'));
   }
   return cell;
@@ -3322,8 +3391,6 @@ async function refreshQuotas(routeId, { background = false } = {}) {
     $('refresh-quotas').textContent = 'Limitler sorgulanıyor…';
     renderPool();
   }
-  const prevQuotasJson = background ? JSON.stringify(snapshot.quotas || {}) : null;
-  const prevErrorsJson = background ? JSON.stringify(quotaErrors || {}) : null;
   let changed = !background;
   try {
     const result = await call('quotas', {
@@ -3331,19 +3398,20 @@ async function refreshQuotas(routeId, { background = false } = {}) {
       force: !background,
       includeDisabled: Boolean(routeId) || (!background && showDisabledRoutes),
     });
-    if (snapshot) snapshot.quotas = { ...snapshot.quotas, ...result.quotas };
-    quotaErrors = routeId ? { ...quotaErrors, [routeId]: result.errors[routeId] } : result.errors;
-    if (background) {
-      changed = JSON.stringify(snapshot?.quotas || {}) !== prevQuotasJson || JSON.stringify(quotaErrors || {}) !== prevErrorsJson;
-    }
+    const updated = applyQuotaSnapshot(
+      result.quotas || {},
+      routeId ? { [routeId]: result.errors?.[routeId] || '' } : (result.errors || {}),
+      { replaceErrors: !routeId },
+    );
+    if (background) changed = updated;
+    else if (updated) changed = false; // applyQuotaSnapshot already rendered both Pool and Settings
   } catch (error) {
     if (!background) notice(error.message, true);
   } finally {
     quotasRefreshing = false;
     $('refresh-quotas').textContent = 'Kotaları yenile';
     if (changed) {
-      renderPool();
-      if (!$('settings').hidden) renderSettings();
+      syncQuotaViews(true);
     }
     if (pendingQuotaRouteId) {
       const nextRoute = pendingQuotaRouteId;

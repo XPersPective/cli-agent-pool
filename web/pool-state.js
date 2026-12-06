@@ -11,7 +11,19 @@ export function memberships(model) {
 // A model served by another enabled connection remains independently visible.
 // Ayarlar sayfasının görüntülenen verisinin imzası. İmza değişmediyse liste yeniden
 // kurulmaz; böylece seçim yaparken sayfa zıplamaz, liste karışmaz.
-export function settingsViewSignature(config, quotas = {}, ui = '') {
+export function quotasSignature(quotas = {}, errors = {}) {
+  const ids = [...new Set([...Object.keys(quotas || {}), ...Object.keys(errors || {})])].sort();
+  return ids.map(id => {
+    const q = quotas?.[id];
+    const err = errors?.[id] || '';
+    const wins = Array.isArray(q?.windows)
+      ? q.windows.map(w => `${w.name || ''}:${w.remainingPercent ?? ''}:${(w.models || []).join('+')}:${w.resetsAt ?? ''}`).join(';')
+      : '';
+    return `${id}:${q?.status || ''}:${q?.scope || ''}:${q?.auth || ''}:${q?.subscription || ''}:${q?.email || ''}:${q?.duplicateOf || ''}:${q?.informational ? 1 : 0}:${q?.remaining ?? ''}:${q?.used ?? ''}:${q?.observedAt || ''}:${q?.note || ''}:${err}:${wins}`;
+  }).join(',');
+}
+
+export function settingsViewSignature(config, quotas = {}, ui = '', errors = {}) {
   if (!config) return '';
   // Revizyon kota önbelleği yazımlarında da değişir; imzaya katılmaz, yoksa liste her yoklamada yeniden kurulur.
   const { routes = [], revision, ...rest } = config;
@@ -28,13 +40,7 @@ export function settingsViewSignature(config, quotas = {}, ui = '') {
     route.api?.baseUrl || '',
     (route.models || []).map(model => `${model.id}:${model.enabled ? 1 : 0}:${(model.memberships || []).map(item => item.group).join('+')}`).join(','),
   ].join('~')).join('|');
-  const quotaSig = Object.keys(quotas || {}).sort().map(id => {
-    const q = quotas[id];
-    const wins = Array.isArray(q?.windows)
-      ? q.windows.map(w => `${w.name || ''}:${w.remainingPercent ?? ''}:${(w.models || []).join('+')}`).join(';')
-      : '';
-    return `${id}:${q?.status || ''}:${q?.scope || ''}:${q?.auth || ''}:${q?.subscription || ''}:${q?.email || ''}:${q?.duplicateOf || ''}:${q?.informational ? 1 : 0}:${q?.remaining ?? ''}:${q?.used ?? ''}:${wins}`;
-  }).join(',');
+  const quotaSig = quotasSignature(quotas, errors);
   return `${JSON.stringify(rest)}|${routeSig}|${quotaSig}|${ui}`;
 }
 
@@ -259,6 +265,51 @@ export function quotaWindowShortLabel(window) {
   }
   const raw = String(window?.name || 'kota');
   return raw.includes(':') ? raw.split(':').at(-1) : raw;
+}
+
+function shortQuotaGroupLabel(window) {
+  const raw = String(window?.name || '');
+  const prefix = raw.includes(':') ? raw.slice(0, raw.lastIndexOf(':')).trim() : raw.trim();
+  const hay = `${prefix} ${(window?.models || []).join(' ')}`.toLowerCase();
+  if (/argon/.test(hay)) return 'Argon';
+  if (/claude|opus|sonnet|haiku|fable/.test(hay) && /gpt/.test(hay)) return 'Claude/GPT';
+  if (/claude|opus|sonnet|haiku|fable/.test(hay)) return 'Claude';
+  if (/gpt/.test(hay)) return 'GPT';
+  if (/gemini|hydrogen|neon/.test(hay)) return 'Gemini';
+  return prefix.length > 14 ? `${prefix.slice(0, 13)}…` : (prefix || 'Kota');
+}
+
+export function formatAccountQuotaSummary(snapshot) {
+  const wins = quotaWindows(snapshot, '');
+  if (!wins.length) return [];
+  if (snapshot?.scope !== 'model') {
+    return formatCompactQuotaWindows(snapshot, '').slice(0, 3).map(item => ({
+      ...item,
+      title: `${item.name}: %${item.remaining} kalan`,
+    }));
+  }
+  const byGroup = new Map();
+  for (const w of wins) {
+    const label = shortQuotaGroupLabel(w);
+    const remaining = Math.round(w.remaining);
+    const detail = `${quotaWindowLabel(w, snapshot, '')}: %${remaining}`;
+    const prev = byGroup.get(label);
+    if (!prev) {
+      byGroup.set(label, { label, remaining, level: remaining >= 50 ? 'ok' : remaining >= 20 ? 'mid' : 'low', details: [detail] });
+    } else {
+      prev.details.push(detail);
+      if (remaining < prev.remaining) {
+        prev.remaining = remaining;
+        prev.level = remaining >= 50 ? 'ok' : remaining >= 20 ? 'mid' : 'low';
+      }
+    }
+  }
+  return [...byGroup.values()].slice(0, 3).map(({ label, remaining, level, details }) => ({
+    label,
+    remaining,
+    level,
+    title: details.join(' · '),
+  }));
 }
 
 export function formatCompactQuotaWindows(snapshot, modelId = '') {

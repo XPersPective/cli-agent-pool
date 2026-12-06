@@ -239,7 +239,14 @@ export function antigravityGroupWindows(body) {
   return (body?.groups || []).flatMap(group => {
     const label = `${group.displayName || group.name || ''} ${group.description || ''}`.toLowerCase();
     const explicit = [...label.matchAll(/gemini\s+(flash|pro)|\b(argon|hydrogen|neon|claude|opus|sonnet|haiku|fable|gpt)\b/g)].map(match => match[1] ? `gemini-${match[1]}` : match[2]);
-    const models = [...new Set(explicit.length ? explicit : label.match(/gemini|claude|gpt/g) || [])];
+    const expanded = [...explicit];
+    if (explicit.some(item => item === 'gemini-flash' || item === 'gemini-pro') && !explicit.includes('argon')) {
+      expanded.push('hydrogen', 'neon');
+    }
+    if (explicit.some(item => ['claude', 'gpt', 'opus', 'sonnet', 'haiku', 'fable'].includes(item))) {
+      expanded.push('claude', 'gpt', 'opus', 'sonnet', 'haiku', 'fable');
+    }
+    const models = [...new Set(expanded.length ? expanded : label.match(/gemini|claude|gpt/g) || [])];
     return (group.buckets || []).flatMap(bucket => {
       const remaining = typeof bucket?.remainingFraction === 'number' ? percent(bucket.remainingFraction * 100) : null;
       if (remaining == null) return [];

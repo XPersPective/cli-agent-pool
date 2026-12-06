@@ -1381,8 +1381,24 @@ export function createRemoteServer({
         return sendJson(res, 200, await pool.restartPool());
       }
       if (req.method === 'POST' && pathname === '/r/quotas/refresh') {
-        const conns = await pool.connections();
-        await Promise.allSettled((conns || []).map(c => (typeof pool.refreshRouteAuth === 'function' ? pool.refreshRouteAuth(c.id) : pool.liveQuota(c.id))));
+        const rawConns = await pool.connections();
+        const conns = Array.isArray(rawConns) ? rawConns : [];
+        const probeConn = c => (typeof pool.refreshRouteAuth === 'function' ? pool.refreshRouteAuth(c.id) : pool.liveQuota(c.id)).catch(() => {});
+        const agyConns = conns.filter(c => c.adapter === 'agy');
+        const otherConns = conns.filter(c => c.adapter !== 'agy');
+        const runBounded = async (list, limit) => {
+          let index = 0;
+          await Promise.all(Array.from({ length: Math.min(limit, list.length) }, async () => {
+            while (index < list.length) {
+              const item = list[index++];
+              await probeConn(item);
+            }
+          }));
+        };
+        await Promise.all([
+          Promise.all(otherConns.map(probeConn)),
+          runBounded(agyConns, 2),
+        ]);
         return sendJson(res, 200, { quotas: await pool.quotas() });
       }
       const routeActionMatch = /^\/r\/routes\/([^/]+)\/(refresh-auth|login)$/.exec(pathname);
