@@ -67,3 +67,26 @@ test('model kartı yetenek açıklaması uzun metin yerine kompakt rozet kullan�
   assert.equal(capabilities.includes('İstek kapsamı ve CLI izinleri geçerli'), false);
   assert.match(capabilities, /okuma \/ yazma/);
 });
+
+test('ayarlar ve remote kota görünümü Tümü + açılır-kapanır araç başlıkları kullanır ve yinelenen oturum/kota blokları yoktur', () => {
+  const app = readFileSync(path.join(root, 'web', 'app.js'), 'utf8');
+  const remoteApp = readFileSync(path.join(root, 'remote', 'public', 'app.js'), 'utf8');
+
+  // Panel Settings: Tümü sekmesi + açılır-kapanır details araç kategorileri + tekli oturum çubuğu
+  assert.match(app, /selectedSettingsTool = '__all__'/);
+  assert.match(app, /details\.className = 'settings-tool-card'/);
+  assert.match(app, /settings-sub-quota-line/);
+  assert.match(app, /usage-line-compact/);
+  // renderSettingsSubscriptionPane içinde ikinci loginNotice veya yinelenen settings-quota-panel olmamalı
+  const subPaneStart = app.indexOf('function renderSettingsSubscriptionPane(');
+  const subPaneEnd = app.indexOf('\nfunction ', subPaneStart + 10);
+  const subPaneBody = app.slice(subPaneStart, subPaneEnd);
+  assert.equal(subPaneBody.includes('loginNotice('), false, 'Ayarlar hesap panelinde yinelenen loginNotice olmamalı');
+  assert.equal(subPaneBody.includes('settings-quota-panel'), false, 'Ayarlar hesap panelinde yinelenen kota bloğu olmamalı');
+  assert.equal(subPaneBody.includes("document.createElement('progress')"), false, 'Ayarlar hesap panelinde ilerleme çubuğu olmamalı');
+
+  // Remote: açılır-kapanır araç grupları, çubuksuz satır içi yenilenme zamanları ve Kotalar sekmesinde araç çipleri
+  assert.match(remoteApp, /groupEl\.className = 'quota-tool-group'/);
+  assert.match(remoteApp, /quota-line-reset/);
+  assert.equal(remoteApp.includes("className: 'quota-bar'"), false, 'Remote kota kartında gereksiz ilerleme çubuğu olmamalı');
+});

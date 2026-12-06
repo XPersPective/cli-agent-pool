@@ -27,7 +27,6 @@ import {
   quotasSignature,
   settingsViewSignature,
   formatAccountQuotaGroups,
-  formatAccountQuotaSummary,
   formatCompactQuotaWindows,
   normalizeDisplayMode,
   cleanModelDisplayName,
@@ -118,8 +117,10 @@ let selectedHiddenReason = '__all__';
 let poolNav = { tool: '__all__', routeId: '__all__', family: '__all__' };
 let catalogNav = { tool: '__all__', routeId: '__all__', family: '__all__' };
 let hiddenNav = { tool: '__all__', routeId: '__all__', family: '__all__' };
-let selectedSettingsTool = '';
+let selectedSettingsTool = '__all__';
 const selectedSettingsRoute = new Map();
+let selectedSettingsAllRoute = '';
+const collapsedSettingsTools = new Set();
 const routeModelsFamily = new Map();
 let displayMode = 'detailed';
 const expandedMiniCards = new Set();
@@ -187,7 +188,13 @@ selectedEmail = typeof viewPreferences.selectedEmail === 'string' ? viewPreferen
 selectedPoolSubgroup = typeof viewPreferences.selectedPoolSubgroup === 'string' ? viewPreferences.selectedPoolSubgroup : '';
 selectedHiddenSubgroup = typeof viewPreferences.selectedHiddenSubgroup === 'string' ? viewPreferences.selectedHiddenSubgroup : '';
 selectedHiddenReason = typeof viewPreferences.selectedHiddenReason === 'string' && viewPreferences.selectedHiddenReason ? viewPreferences.selectedHiddenReason : '__all__';
-selectedSettingsTool = typeof viewPreferences.selectedSettingsTool === 'string' ? viewPreferences.selectedSettingsTool : '';
+selectedSettingsTool = typeof viewPreferences.selectedSettingsTool === 'string' && viewPreferences.selectedSettingsTool ? viewPreferences.selectedSettingsTool : '__all__';
+selectedSettingsAllRoute = typeof viewPreferences.selectedSettingsAllRoute === 'string' ? viewPreferences.selectedSettingsAllRoute : '';
+if (Array.isArray(viewPreferences.collapsedSettingsTools)) {
+  for (const item of viewPreferences.collapsedSettingsTools) {
+    if (typeof item === 'string' && item) collapsedSettingsTools.add(item);
+  }
+}
 poolNav = validNavState(viewPreferences.poolNav);
 catalogNav = validNavState(viewPreferences.catalogNav);
 hiddenNav = validNavState(viewPreferences.hiddenNav);
@@ -214,6 +221,8 @@ function rememberView() {
       selectedHiddenSubgroup,
       selectedHiddenReason,
       selectedSettingsTool,
+      selectedSettingsAllRoute,
+      collapsedSettingsTools: [...collapsedSettingsTools],
       selectedSettingsRoute: Object.fromEntries(selectedSettingsRoute),
       poolNav,
       catalogNav,
@@ -897,25 +906,25 @@ function settingField(label, value, update, choices, markDirty = true) {
 function renderSettingsSubscriptionPane(route, sub, email, issue) {
   const pane = element('div', null, 'settings-sub-pane');
 
-  // Login / Logout / Session Bar per subscription
+  // Single compact header bar for the selected account (no duplicate tool name, login bar, or quota block)
   const sessionBar = element('div', null, 'subscription-session-bar');
   const sessionInfo = element('div', null, 'subscription-session-info');
   sessionInfo.append(
-    adapterIcon(route.adapter),
-    element('strong', adapterLabels[route.adapter] || route.adapter),
-    element('span', email || sub.subscriptionLabel, email ? 'model-email-badge' : 'badge subtle'),
+    element('strong', email || sub.subscriptionLabel, 'subscription-account-title'),
     element('span', billingLabels[route.billing] || route.billing, 'badge subtle'),
-    element(
-      'span',
-      issue.isDisabled ? 'Kapalı' : issue.state === 'healthy' ? 'Etkin' : issue.badge,
-      `badge ${issue.isDisabled ? 'subtle' : issue.isError ? 'error' : issue.isUnknown || issue.state === 'quota_partial' ? 'warn' : 'ok'}`,
-    ),
   );
   if (!route.api && route.runtime !== 'wsl' && accountAdapters.has(route.adapter)) {
     sessionInfo.append(element(
       'span',
       route.profile ? 'İzole profil' : 'Masaüstüyle paylaşımlı',
       `badge ${route.profile ? 'subtle' : 'warn'}`,
+    ));
+  }
+  if (!issue.isDisabled && issue.state !== 'healthy') {
+    sessionInfo.append(element(
+      'span',
+      issue.badge,
+      `badge ${issue.isError ? 'error' : 'warn'}`,
     ));
   }
 
@@ -966,8 +975,8 @@ function renderSettingsSubscriptionPane(route, sub, email, issue) {
     const hasSession = Boolean(q && (q.status === 'available' || q.status === 'rate_limited' || q.windows?.length > 0)) || Boolean(email && q?.status !== 'auth_required');
     if (route.runtime !== 'wsl' && accountAdapters.has(route.adapter)) {
       const loginLabel = !route.profile
-        ? 'İzole oturuma geç / Giriş yap'
-        : hasSession ? 'Hesabı değiştir / Yeniden giriş' : 'Giriş yap';
+        ? 'İzole oturuma geç'
+        : hasSession ? 'Hesabı değiştir' : 'Giriş yap';
       sessionActions.append(button(loginLabel, () => switchAccount(route.id)));
       if (route.profile && hasSession) {
         sessionActions.append(button('Oturumu kapat', async () => {
@@ -986,14 +995,14 @@ function renderSettingsSubscriptionPane(route, sub, email, issue) {
         }));
       }
     } else {
-      sessionActions.append(button(hasSession ? 'Hesabı değiştir / Yeniden giriş' : 'Giriş yap', async () => {
+      sessionActions.append(button(hasSession ? 'Yeniden giriş' : 'Giriş yap', async () => {
         const result = await call('login', { routeId: route.id });
         notice(result.message);
       }));
     }
   }
 
-  sessionActions.append(button('Kotayı kontrol et', async () => {
+  sessionActions.append(button('Kotayı yenile', async () => {
     const q = await call('quota', { routeId: route.id, force: true });
     applyQuotaSnapshot({ [route.id]: q }, { [route.id]: '' });
     notice(`${sub.subscriptionLabel} kotası güncellendi.`);
@@ -1008,13 +1017,14 @@ function renderSettingsSubscriptionPane(route, sub, email, issue) {
     }));
   }
 
-  const removeRouteBtn = button('Aboneliği kaldır', async () => {
+  const removeRouteBtn = button('Kaldır', async () => {
     const draft = poolDirty ? structuredClone(settings.config) : null;
     const before = baseConfig || settings?.config;
     const res = await call('delete_route', { routeId: route.id });
     if (draft) draft.routes = draft.routes.filter(r => r.id !== route.id);
     if (before) before.routes = before.routes.filter(r => r.id !== route.id);
     selectedSettingsRoute.delete(route.adapter);
+    if (selectedSettingsAllRoute === route.id) selectedSettingsAllRoute = '';
     settings = { ...res, config: draft ? mergeScanDraft(res.config, before, draft) : res.config };
     baseConfig = structuredClone(res.config);
     poolDirty = Boolean(draft && JSON.stringify(settings.config) !== JSON.stringify(res.config));
@@ -1030,41 +1040,27 @@ function renderSettingsSubscriptionPane(route, sub, email, issue) {
   sessionBar.append(sessionInfo, sessionActions);
   pane.append(sessionBar);
 
-  const duplicateOf = snapshot?.quotas?.[route.id]?.duplicateOf || '';
+  const accountQuota = snapshot?.quotas?.[route.id];
+  const accountQuotaErr = quotaErrors[route.id] || '';
+  const duplicateOf = accountQuota?.duplicateOf || '';
   const hasSiblingIsolated = !route.profile && !route.api && route.runtime !== 'wsl' && accountAdapters.has(route.adapter) &&
     (settings?.config?.routes || []).some(other => other.id !== route.id && other.adapter === route.adapter && Boolean(other.profile));
   if (duplicateOf) {
-    const dupNote = element(
+    pane.append(element(
       'div',
-      `Kopya hesap çakışması: Bu paylaşımlı masaüstü bağlantısı şu anda ${duplicateOf} ile aynı hesaba bağlı. Masaüstü uygulamasında hesap değiştirildiğinde bu bağlantı da değişir; kopya modeller Havuzlar ve Remote ekranından otomatik gizlendi. Kalıcı ayrı hesap için "İzole oturuma geç / Giriş yap" düğmesini kullanın.`,
-      'notice-inline error',
-    );
-    dupNote.style.cssText = 'margin:8px 0 10px;padding:8px 10px;border-radius:8px;background:var(--danger-soft,rgba(239,68,68,.12));border:1px solid var(--danger,#ef4444);font-size:12px;line-height:1.45;';
-    pane.append(dupNote);
+      `Kopya hesap çakışması: Bu paylaşımlı masaüstü bağlantısı şu anda ${duplicateOf} ile aynı hesaba bağlı. Kalıcı ayrı hesap için "İzole oturuma geç" kullanın.`,
+      'settings-inline-alert error',
+    ));
   } else if (hasSiblingIsolated) {
-    const driftNote = element(
+    pane.append(element(
       'div',
-      'Not: Bu bağlantı masaüstü CLI oturumuyla paylaşımlıdır. Masaüstü uygulamasında hesap değiştirirseniz bu bağlantının hesabı da değişebilir; kalıcı izolasyon için "İzole oturuma geç / Giriş yap" kullanın.',
-      'notice-inline warn',
-    );
-    driftNote.style.cssText = 'margin:8px 0 10px;padding:7px 10px;border-radius:8px;background:var(--warn-soft,rgba(245,158,11,.10));border:1px solid var(--warn,#f59e0b);font-size:12px;line-height:1.4;';
-    pane.append(driftNote);
+      'Not: Bu bağlantı masaüstü CLI oturumuyla paylaşımlıdır. Kalıcı izolasyon için "İzole oturuma geç" kullanabilirsiniz.',
+      'settings-inline-alert warn',
+    ));
   }
-
-  const authNote = loginNotice(route);
-  if (authNote.children.length) pane.append(authNote);
-
-  const accountQuota = snapshot?.quotas?.[route.id];
-  const accountQuotaErr = quotaErrors[route.id] || '';
-  const quotaSection = element('section', null, 'settings-quota-panel');
-  const quotaHead = element('div', null, 'settings-quota-head');
-  quotaHead.append(element('strong', 'Hesap kotası'));
-  if (accountQuota?.observedAt) {
-    const stale = Date.now() - Date.parse(accountQuota.observedAt) >= 60_000;
-    quotaHead.append(element('small', `Ölçüm: ${new Date(accountQuota.observedAt).toLocaleTimeString('tr-TR')}${stale ? ' · eski ölçüm' : ''}`, 'muted'));
+  if (accountQuotaErr || (accountQuota?.note && (issue.isError || issue.isUnknown))) {
+    pane.append(element('div', accountQuotaErr || accountQuota.note, `settings-inline-alert ${accountQuotaErr || issue.isError ? 'error' : 'warn'}`));
   }
-  quotaSection.append(quotaHead, renderAccountQuotaPanel(accountQuota, accountQuotaErr));
-  pane.append(quotaSection);
 
   const grid = element('div', null, 'settings-grid');
   grid.append(
@@ -1334,6 +1330,8 @@ let settingsRenderSignature = '';
 function settingsSignature() {
   const uiSig = [
     selectedSettingsTool,
+    selectedSettingsAllRoute,
+    [...collapsedSettingsTools].sort().join(','),
     [...selectedSettingsRoute.entries()].map(([key, value]) => `${key}=${value}`).join(','),
     $('routes-search')?.value || '',
     $('routes-filter')?.value || '',
@@ -1383,12 +1381,28 @@ function renderSettingsBody() {
   }
 
   const toolGroups = toolGroupsForRoutes(matchingRoutes, emailsMap(), adapterLabels);
-  if (!toolGroups.some(g => g.adapter === selectedSettingsTool)) {
-    selectedSettingsTool = toolGroups[0].adapter;
+  if (selectedSettingsTool !== '__all__' && !toolGroups.some(g => g.adapter === selectedSettingsTool)) {
+    selectedSettingsTool = '__all__';
   }
 
-  // Level 1: Alphabetical Tool Tab Bar
+  // Level 1: "Tümü" + Alphabetical Tool Filter Bar
   const toolsNav = element('div', null, 'settings-tools-nav');
+  const totalEnabled = matchingRoutes.filter(r => r.enabled).length;
+  const anyError = matchingRoutes.some(r => modelIssueInfo(r, { id: '' }, snapshot?.quotas?.[r.id], quotaErrors[r.id]).isError);
+  const allTab = element('button', null, `settings-tool-tab${selectedSettingsTool === '__all__' ? ' selected' : ''}${anyError ? ' has-issue' : ''}`);
+  allTab.type = 'button';
+  allTab.setAttribute('aria-pressed', String(selectedSettingsTool === '__all__'));
+  allTab.append(
+    element('strong', 'Tümü'),
+    element('span', `${totalEnabled}/${matchingRoutes.length}`, 'badge subtle'),
+  );
+  allTab.addEventListener('click', () => {
+    selectedSettingsTool = '__all__';
+    rememberView();
+    renderSettings();
+  });
+  toolsNav.append(allTab);
+
   for (const group of toolGroups) {
     const hasError = group.routes.some(sub => {
       const iss = modelIssueInfo(sub.route, { id: '' }, snapshot?.quotas?.[sub.id], quotaErrors[sub.id]);
@@ -1401,7 +1415,7 @@ function renderSettingsBody() {
     tab.append(
       adapterIcon(group.adapter),
       element('strong', group.label),
-      element('span', `${enabledCount}/${group.routes.length} abonelik`, 'badge subtle'),
+      element('span', `${enabledCount}/${group.routes.length}`, 'badge subtle'),
     );
     tab.addEventListener('click', () => {
       selectedSettingsTool = group.adapter;
@@ -1411,104 +1425,143 @@ function renderSettingsBody() {
     toolsNav.append(tab);
   }
 
-  const activeTool = toolGroups.find(g => g.adapter === selectedSettingsTool) || toolGroups[0];
-  let activeSubId = selectedSettingsRoute.get(activeTool.adapter);
-  if (!activeTool.routes.some(sub => sub.id === activeSubId)) {
-    activeSubId = activeTool.routes[0]?.id || '';
-    if (activeSubId) selectedSettingsRoute.set(activeTool.adapter, activeSubId);
+  const isAllView = selectedSettingsTool === '__all__';
+  const visibleTools = isAllView ? toolGroups : toolGroups.filter(g => g.adapter === selectedSettingsTool);
+  if (isAllView && selectedSettingsAllRoute && !matchingRoutes.some(r => r.id === selectedSettingsAllRoute)) {
+    selectedSettingsAllRoute = '';
   }
-  const activeSub = activeTool.routes.find(sub => sub.id === activeSubId) || activeTool.routes[0];
 
-  // Tool container card
-  const toolCard = element('section', null, 'settings-tool-card');
-  const toolHeader = element('div', null, 'settings-tool-header');
-  const toolTitle = element('div', null, 'settings-tool-title');
-  toolTitle.append(
-    adapterIcon(activeTool.adapter),
-    element('h4', activeTool.label),
-    element('span', `${activeTool.routes.length} abonelik / bağlantı`, 'badge subtle'),
-  );
-  const toolActions = element('div', null, 'actions');
-  const baseAccountRoute = settings.config.routes.find(r => r.adapter === activeTool.adapter && !r.api && !r.profile)
-    || activeTool.routes.find(sub => !sub.isApi)?.route;
-  if (baseAccountRoute && accountAdapters.has(activeTool.adapter)) {
-    const addAccBtn = button(`+ Yeni ${activeTool.adapter === 'agy' ? 'Antigravity hesabı' : 'abonelik'} ekle`, () => addAccount(baseAccountRoute.id));
-    addAccBtn.classList.add('primary');
-    toolActions.append(addAccBtn);
-  }
-  toolHeader.append(toolTitle, toolActions);
-  toolCard.append(toolHeader);
+  const toolSections = visibleTools.map(tool => {
+    const details = document.createElement('details');
+    details.className = 'settings-tool-card';
+    details.open = !collapsedSettingsTools.has(tool.adapter);
 
-  // Level 2: Subscription Sub-tabs under the selected Tool
-  const subsNav = element('div', null, 'settings-subs-nav');
-  for (const sub of activeTool.routes) {
-    const iss = modelIssueInfo(sub.route, { id: '' }, snapshot?.quotas?.[sub.id], quotaErrors[sub.id]);
-    const isSel = sub.id === activeSub?.id;
-    const subBtn = element('button', null, `settings-sub-tab${isSel ? ' selected' : ''}${iss.isError ? ' has-issue' : ''}${!sub.enabled ? ' is-disabled' : ''}`);
-    subBtn.type = 'button';
-    subBtn.setAttribute('aria-pressed', String(isSel));
-    const partialQuota = iss.state === 'quota_partial';
-    const statusText = iss.isDisabled ? 'Kapalı' : iss.isError ? 'Sorunlu' : iss.isUnknown ? 'Kota ?' : partialQuota ? 'Kısmi kota' : 'Etkin';
-    const statusTone = iss.isDisabled ? 'subtle' : iss.isError ? 'error' : iss.isUnknown || partialQuota ? 'warn' : 'ok';
-    const topRow = element('span', null, 'settings-sub-top');
-    const subLabelEl = element('span', sub.subscriptionLabel, 'settings-sub-label');
-    subLabelEl.title = sub.subscriptionLabel;
-    topRow.append(
-      subLabelEl,
-      element('span', statusText, `badge ${statusTone}`),
+    const summary = element('summary', null, 'settings-tool-header');
+    const toolTitle = element('div', null, 'settings-tool-title');
+    const enabledCount = tool.routes.filter(sub => sub.enabled).length;
+    toolTitle.append(
+      element('span', '', 'settings-tool-chevron'),
+      adapterIcon(tool.adapter),
+      element('h4', tool.label),
+      element('span', `${enabledCount}/${tool.routes.length} etkin`, 'badge subtle'),
     );
-    subBtn.append(topRow);
-    const subQuota = snapshot?.quotas?.[sub.id];
-    const groups = formatAccountQuotaGroups(subQuota);
-    const qList = element('span', null, 'settings-sub-quota-rows');
-    if (groups.length) {
-      for (const grp of groups) {
-        const rowEl = element('span', null, 'settings-sub-quota-row');
-        rowEl.append(element('span', grp.label, 'settings-sub-quota-group'));
-        const pillsWrap = element('span', null, 'settings-sub-quota-pills');
-        for (const p of grp.periods) {
-          const pill = element('span', null, `quota-pill level-${p.level}`);
-          pill.append(
-            element('span', p.label, 'quota-pill-period'),
-            element('span', `%${p.remaining}`, 'quota-pill-pct'),
-          );
-          const resetInfo = formatResetLabel(p.resetsAt);
-          pill.title = `${grp.label} · ${p.fullLabel}: %${p.remaining} kalan${resetInfo ? ` · ${resetInfo}` : ''}`;
-          pillsWrap.append(pill);
-        }
-        rowEl.append(pillsWrap);
-        qList.append(rowEl);
-      }
-    } else if (subQuota?.informational) {
-      const rowEl = element('span', null, 'settings-sub-quota-row');
-      rowEl.append(element('span', 'Plan', 'settings-sub-quota-group'));
-      const infoText = subQuota.balanceUsd != null
-        ? `$${subQuota.balanceUsd.toFixed(2)}`
-        : sub.route.billing === 'free' ? 'Ücretsiz' : 'Hazır';
-      rowEl.append(element('span', infoText, 'quota-pill level-ok'));
-      qList.append(rowEl);
-    } else {
-      const hintText = iss.isDisabled ? 'Devre dışı' : iss.isError ? iss.badge : 'Kota bilgisi yok';
-      qList.append(element('span', hintText, 'settings-sub-quota-empty'));
+    const toolActions = element('div', null, 'actions');
+    const baseAccountRoute = settings.config.routes.find(r => r.adapter === tool.adapter && !r.api && !r.profile)
+      || tool.routes.find(sub => !sub.isApi)?.route;
+    if (baseAccountRoute && accountAdapters.has(tool.adapter)) {
+      const addAccBtn = button('+ Hesap ekle', () => addAccount(baseAccountRoute.id));
+      addAccBtn.classList.add('primary');
+      addAccBtn.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); });
+      toolActions.append(addAccBtn);
     }
-    subBtn.append(qList);
-    subBtn.addEventListener('click', () => {
-      selectedSettingsRoute.set(activeTool.adapter, sub.id);
+    summary.append(toolTitle, toolActions);
+    details.append(summary);
+
+    details.addEventListener('toggle', () => {
+      if (details.open) collapsedSettingsTools.delete(tool.adapter);
+      else collapsedSettingsTools.add(tool.adapter);
       rememberView();
-      renderSettings();
     });
-    subsNav.append(subBtn);
-  }
-  toolCard.append(subsNav);
 
-  // Level 3: Selected Subscription Details & Models Checklist
-  if (activeSub) {
-    const email = activeSub.email || routeEmail(activeSub.id);
-    const issue = modelIssueInfo(activeSub.route, { id: '' }, snapshot?.quotas?.[activeSub.id], quotaErrors[activeSub.id]);
-    toolCard.append(renderSettingsSubscriptionPane(activeSub.route, activeSub, email, issue));
-  }
+    let activeSubId = isAllView
+      ? (tool.routes.some(sub => sub.id === selectedSettingsAllRoute) ? selectedSettingsAllRoute : '')
+      : selectedSettingsRoute.get(tool.adapter);
+    if (!isAllView && activeSubId && !tool.routes.some(sub => sub.id === activeSubId)) {
+      activeSubId = '';
+    }
+    if (!isAllView && activeSubId === undefined) {
+      activeSubId = tool.routes[0]?.id || '';
+      if (activeSubId) selectedSettingsRoute.set(tool.adapter, activeSubId);
+    }
+    const activeSub = activeSubId ? tool.routes.find(sub => sub.id === activeSubId) || null : null;
 
-  $('settings-routes').replaceChildren(toolsNav, toolCard);
+    // Level 2: Uniform Account Cards Grid (no progress bars; fixed group/period order + reset times)
+    const subsNav = element('div', null, 'settings-subs-nav');
+    for (const sub of tool.routes) {
+      const iss = modelIssueInfo(sub.route, { id: '' }, snapshot?.quotas?.[sub.id], quotaErrors[sub.id]);
+      const isSel = sub.id === activeSub?.id;
+      const subBtn = element('button', null, `settings-sub-tab${isSel ? ' selected' : ''}${iss.isError ? ' has-issue' : ''}${!sub.enabled ? ' is-disabled' : ''}`);
+      subBtn.type = 'button';
+      subBtn.setAttribute('aria-pressed', String(isSel));
+      const partialQuota = iss.state === 'quota_partial';
+      const statusText = iss.isDisabled ? 'Kapalı' : iss.isError ? 'Sorunlu' : iss.isUnknown ? 'Kota ?' : partialQuota ? 'Kısmi' : 'Etkin';
+      const statusTone = iss.isDisabled ? 'subtle' : iss.isError ? 'error' : iss.isUnknown || partialQuota ? 'warn' : 'ok';
+      const topRow = element('span', null, 'settings-sub-top');
+      const subLabelEl = element('span', sub.subscriptionLabel, 'settings-sub-label');
+      subLabelEl.title = sub.subscriptionLabel;
+      topRow.append(
+        subLabelEl,
+        element('span', statusText, `badge ${statusTone}`),
+      );
+      subBtn.append(topRow);
+
+      const subQuota = snapshot?.quotas?.[sub.id];
+      const groups = formatAccountQuotaGroups(subQuota);
+      const qList = element('span', null, 'settings-sub-quota-rows');
+      if (groups.length) {
+        const showGroupTitle = subQuota?.scope === 'model';
+        for (const grp of groups) {
+          const grpEl = element('span', null, 'settings-sub-quota-block');
+          if (showGroupTitle) {
+            grpEl.append(element('span', grp.label, 'settings-sub-quota-group'));
+          }
+          for (const p of grp.periods) {
+            const lineEl = element('span', null, 'settings-sub-quota-line');
+            const resetShort = formatResetShort(p.resetsAt);
+            lineEl.append(
+              element('span', p.label, 'settings-q-period'),
+              element('span', `%${p.remaining}`, `settings-q-pct level-${p.level}`),
+              element('span', resetShort || '—', 'settings-q-reset'),
+            );
+            const resetFull = formatResetLabel(p.resetsAt);
+            lineEl.title = `${showGroupTitle ? `${grp.label} · ` : ''}${p.fullLabel}: %${p.remaining} kalan${resetFull ? ` · ${resetFull}` : ''}`;
+            grpEl.append(lineEl);
+          }
+          qList.append(grpEl);
+        }
+      } else if (subQuota?.informational) {
+        const lineEl = element('span', null, 'settings-sub-quota-line');
+        const infoText = subQuota.balanceUsd != null
+          ? `$${subQuota.balanceUsd.toFixed(2)}`
+          : sub.route.billing === 'free' ? 'Ücretsiz' : 'Hazır';
+        lineEl.append(
+          element('span', 'Plan', 'settings-q-period'),
+          element('span', infoText, 'settings-q-pct level-ok'),
+          element('span', '', 'settings-q-reset'),
+        );
+        qList.append(lineEl);
+      } else {
+        const hintText = iss.isDisabled ? 'Devre dışı' : iss.isError ? iss.badge : 'Kota bilgisi yok';
+        qList.append(element('span', hintText, 'settings-sub-quota-empty'));
+      }
+      subBtn.append(qList);
+
+      subBtn.addEventListener('click', () => {
+        if (isAllView) {
+          selectedSettingsAllRoute = selectedSettingsAllRoute === sub.id ? '' : sub.id;
+        } else {
+          selectedSettingsRoute.set(tool.adapter, isSel ? '' : sub.id);
+        }
+        rememberView();
+        renderSettings();
+      });
+      subsNav.append(subBtn);
+    }
+
+    const bodyWrap = element('div', null, 'settings-tool-body');
+    bodyWrap.append(subsNav);
+
+    // Level 3: Selected Account Settings & Models (clean, zero duplication)
+    if (activeSub) {
+      const email = activeSub.email || routeEmail(activeSub.id);
+      const issue = modelIssueInfo(activeSub.route, { id: '' }, snapshot?.quotas?.[activeSub.id], quotaErrors[activeSub.id]);
+      bodyWrap.append(renderSettingsSubscriptionPane(activeSub.route, activeSub, email, issue));
+    }
+    details.append(bodyWrap);
+    return details;
+  });
+
+  $('settings-routes').replaceChildren(toolsNav, ...toolSections);
   if (busy) $('settings-routes').querySelectorAll('input,select,textarea,button').forEach(node => { node.disabled = true; });
 }
 
@@ -1873,57 +1926,29 @@ function confirmTargetsDetail(targets = []) {
 
 const quotaLevel = remaining => remaining >= 50 ? 'ok' : remaining >= 20 ? 'mid' : 'low';
 
-function formatResetLabel(resetsAt) {
+function formatResetShort(resetsAt) {
   if (resetsAt == null || resetsAt === '') return '';
   const ms = typeof resetsAt === 'number' && resetsAt < 1e12 ? resetsAt * 1000 : Date.parse(resetsAt);
   if (!Number.isFinite(ms)) return '';
-  return `Yenilenme: ${new Date(ms).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`;
+  return new Date(ms).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
+function formatResetLabel(resetsAt) {
+  const short = formatResetShort(resetsAt);
+  return short ? `Yenilenme: ${short}` : '';
 }
 
 function buildUsageLine(label, remaining, used, resetsAt) {
-  const line = element('div', null, 'usage-line');
+  const line = element('div', null, 'usage-line usage-line-compact');
   line.dataset.level = quotaLevel(remaining);
-  const heading = element('div', null, 'quota-heading');
-  heading.append(element('span', label), element('strong', `%${remaining.toFixed(0)} kalan`));
-  const bar = document.createElement('progress');
-  bar.max = 100;
-  bar.value = remaining;
-  bar.setAttribute('aria-label', `${label} kalan kota`);
-  const resetText = formatResetLabel(resetsAt);
-  line.append(heading, bar, element('small', `%${used.toFixed(0)} kullanıldı${resetText ? ` · ${resetText}` : ''}`));
+  const resetShort = formatResetShort(resetsAt);
+  line.append(
+    element('span', label, 'usage-period'),
+    element('strong', `%${remaining.toFixed(0)}`, 'usage-pct'),
+    element('small', resetShort ? `↻ ${resetShort}` : '', 'usage-reset'),
+  );
+  line.title = `${label}: %${remaining.toFixed(0)} kalan (%${used.toFixed(0)} kullanıldı)${resetShort ? ` · Yenilenme: ${resetShort}` : ''}`;
   return line;
-}
-
-function renderAccountQuotaPanel(q, error = '') {
-  const groups = formatAccountQuotaGroups(q);
-  if (!groups.length) {
-    return quotaBody(q, '', error, { compactStamp: true });
-  }
-  if (q?.scope !== 'model') {
-    const body = element('div', null, 'quota-body');
-    for (const p of groups[0].periods) {
-      body.append(buildUsageLine(p.fullLabel, p.rawRemaining, 100 - p.rawRemaining, p.resetsAt));
-    }
-    if (q?.note) body.append(element('small', q.note, 'quota-note'));
-    return body;
-  }
-  const wrap = element('div', null, 'settings-quota-groups');
-  for (const grp of groups) {
-    const card = element('div', null, 'settings-quota-group-card');
-    const head = element('div', null, 'settings-quota-group-head');
-    head.append(
-      element('strong', grp.label),
-      element('span', grp.periods.map(p => `${p.label} %${p.remaining}`).join(' · '), `badge ${grp.level === 'ok' ? 'ok' : grp.level === 'mid' ? 'warn' : 'error'}`),
-    );
-    const body = element('div', null, 'quota-body');
-    for (const p of grp.periods) {
-      body.append(buildUsageLine(p.fullLabel, p.rawRemaining, 100 - p.rawRemaining, p.resetsAt));
-    }
-    card.append(head, body);
-    wrap.append(card);
-  }
-  if (q?.note) wrap.append(element('small', q.note, 'quota-note'));
-  return wrap;
 }
 
 function compactQuotaPills(q, modelId = '', error = '', issue = null) {

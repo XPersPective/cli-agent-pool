@@ -5,8 +5,8 @@ Bu dosya projenin **tek gerçek kaynağıdır** (Project Brain kullanılmaz). He
 ## 1. Özet
 
 - **Ürün:** Yerel, kimliği doğrulanmış AI CLI'larını (Codex, Claude, Antigravity, Qoder, Qwen, ZCode, MiniMax, Kimi, OpenCode vb.) tek görev havuzunda toplayan bağımsız yerel servis; HTTP API + MCP (stdio), masaüstü panel (`web/`), mobil/masaüstü Remote PWA (`remote/`), web sohbet/tarayıcı aktarımı, ajan/director yönlendirmesi.
-- **Sürüm:** 2.38.5.
-- **Sürüm kapsamı:** Sabit sıralı profesyonel kota kartları (`Gemini` → `Claude/GPT` → `Argon` ve `5s` → `7g` → `30g` + yenilenme zamanları), `SKILL.md` hizalaması, `v2.38.5` etiketli sürüm yayını ve tüm servis/skill kopyalarının yenilenmesi.
+- **Sürüm:** 2.38.6.
+- **Sürüm kapsamı:** Panel Ayarlar ve Remote'ta "Tümü" + açılır-kapanır araç başlıkları, ilerleme çubuksuz yüzde + yenilenme zamanı satırları ve yinelenen oturum/kota bloklarının temizlenmesi.
 - **Tek cümlelik hedef:** Servis 7/24 kesintisiz ve sağlıklı çalışsın; verilen görevler gerçekten ve güvenilir şekilde tamamlansın; hesap/giriş kalıcılığı sağlam olsun; panel/remote/web/API/MCP/dokümanlar tek gerçek kaynağa hizalı ve tekrarsız olsun.
 
 ## 2. Kalıcı Mimari Kurallar (Değişmezler)
@@ -131,6 +131,14 @@ Kalan sağlayıcı kabulü [GitHub #2](https://github.com/XPersPective/cli-agent
 - `skills/cli-agent-pool/SKILL.md` `/api/quotas` satırı `scope: "model"` davranışı (`docs/agent-api.md` ile birebir) için güncellendi.
 - Windows yerel doğrulaması: `npm test` 297/297, `npm run check`, `npm run secrets` (124 dosya) ve `npm audit` (0 açık) geçti.
 - GitHub CI Windows ve Ubuntu üzerinde geçti; `v2.38.5` etiketi `origin`'e gönderildi. Windows'ta global CLI, Pool (`127.0.0.1:43127`) ve Remote (`127.0.0.1:43128`) 2.38.5 bildirdi; dört kısayol, Skills Manager merkezi kütüphanesi, 42 ajan dağıtımı ve `~/.gemini/config/skills/cli-agent-pool` kopyasının tamamı aynı `SKILL.md` SHA-256 özetiyle (`B8985135F157`) eşleşti. [GitHub CI](https://github.com/XPersPective/cli-agent-pool/actions/runs/47669449548)
+
+### 2.38.6 Sadeleştirilmiş hiyerarşi, açılır-kapanır araç başlıkları ve sıfır tekrar (Panel + Remote)
+
+- **Ayarlar hiyerarşisi:** Araç sekme çubuğuna **Tümü** sekmesi eklendi (`selectedSettingsTool = '__all__'`). Tümü görünümünde tüm sağlayıcılar (Antigravity, Claude Code, Codex, OpenCode, ZCode…) kendi açılır-kapanır `<details class="settings-tool-card">` başlıkları altında alt alta listelenir; tek bir araca tıklandığında yalnız o araç gösterilir.
+- **Çubuksuz kota + yenilenme satırları:** Hesap kartları ve Modeller sayfası (`usage-line-compact`) gereksiz `<progress>` çubuklarından arındırıldı; her pencere sabit sırada (`5s` → `7g` → `30g`, model kapsamlılarda `Gemini` → `Claude/GPT` → `Argon`) yüzde ve görünür yenilenme tarihi/saatiyle tek satırda gösterilir.
+- **Yinelenen kontrollerin kaldırılması:** Seçili hesap panelinden (`renderSettingsSubscriptionPane`) yinelenen `loginNotice(route)` çubuğu, yinelenen araç başlığı ve ikinci `settings-quota-panel` bloğu kaldırıldı; tekli üst çubukta yalnızca hesap adı, plan/profil bilgisi ve tekil işlemler yer alır.
+- **Remote hizalaması:** Kotalar sekmesinde de araç filtre çipleri (`Tümü` + araçlar) etkinleştirildi; hesaplar açılır-kapanır araç başlıkları (`quota-tool-group`) altında gruplandı, ilerleme çubuğu ve kart altı tekrar eden düğme satırı kaldırıldı, yenilenme zamanları mobilde doğrudan görünür hale getirildi.
+- Windows yerel doğrulaması: `npm test` 298/298, `npm run check`, `npm run secrets` (124 dosya) ve `npm audit` (0 açık) geçti.
 
 ## 9. Sürüm Geçmişi (arşiv)
 

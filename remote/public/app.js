@@ -471,6 +471,13 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
     unknown: 'Doğrulanmadı',
   };
 
+  function formatResetShort(resetsAt) {
+    if (resetsAt == null || resetsAt === '') return '';
+    const ms = typeof resetsAt === 'number' && resetsAt < 1e12 ? resetsAt * 1000 : Date.parse(resetsAt);
+    if (!Number.isFinite(ms)) return '';
+    return new Date(ms).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  }
+
   function renderInlineQuotaTags(model) {
     const wrap = el('span', { className: 'model-quotas-inline' });
     const qStatus = model?.quotaStatus || model?.quota?.status || '';
@@ -481,7 +488,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
     const wins = Array.isArray(model?.quotaWindows) && model.quotaWindows.length
       ? model.quotaWindows.slice(0, 2)
       : (model?.quota?.remainingPercent != null && Number.isFinite(model.quota.remainingPercent)
-          ? [{ label: '', remainingPercent: Math.round(model.quota.remainingPercent) }]
+          ? [{ label: '', remainingPercent: Math.round(model.quota.remainingPercent), resetsAt: model?.quota?.resetsAt ?? null }]
           : []);
     if (!wins.length) {
       if (qStatus === 'rate_limited') {
@@ -496,7 +503,9 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
     for (const w of wins) {
       const pct = Math.round(w.remainingPercent);
       const cls = pct <= 10 ? 'q-tag danger' : pct <= 30 ? 'q-tag warn' : 'q-tag';
-      wrap.appendChild(el('span', { className: cls }, [
+      const resetShort = formatResetShort(w.resetsAt);
+      const title = `${w.label ? `${w.label} ` : ''}%${pct} kalan${resetShort ? ` · Yenilenme: ${resetShort}` : ''}`;
+      wrap.appendChild(el('span', { className: cls, title }, [
         w.label ? `${w.label} ` : '',
         el('strong', { text: `%${pct}` }),
       ]));
@@ -1329,77 +1338,118 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
   }
 
   // --- Shared Quotas Card Builder (Used in BOTH #quotas-dialog overlay AND #view-pools) ---
-  function renderQuotaCardsInto(container) {
+  function renderQuotaCardsInto(container, { toolFilter = 'all', search = '' } = {}) {
     container.replaceChildren();
     if (!state.quotas.length) {
       container.appendChild(el('p', { className: 'muted', text: 'Kota kaydı yok veya CLI Agent Pool servisi kapalı.' }));
       return;
     }
-    for (const q of state.quotas) {
-      const modelScoped = q.scope === 'model';
-      const pct = !modelScoped && Number.isFinite(q.remainingPercent) ? Math.round(q.remainingPercent) : null;
-      const issue = modelScoped ? modelIssueInfo(null, null, q) : null;
-      const isAuthReq = q.status === 'auth_required';
-      const quotaExhausted = modelScoped ? issue.state === 'quota_exhausted' : q.status === 'rate_limited';
-      const fillCls = pct == null ? '' : pct <= 10 ? ' danger' : pct <= 30 ? ' warn' : '';
-      const statusText = isAuthReq ? '🔒 Giriş gerekli'
-        : quotaExhausted ? 'Kota doldu'
-          : issue?.state === 'quota_partial' ? issue.badge
-          : pct != null ? `%${pct}` : (q.status === 'available' ? 'Hazır' : 'Bilinmiyor');
-      const badgeCls = isAuthReq || quotaExhausted ? 'badge badge-danger' : issue?.state === 'quota_partial' ? 'badge badge-warn' : 'badge';
-      const groups = formatAccountQuotaGroups(q);
-      const winsRow = groups.length
-        ? el('div', { className: 'quota-win-groups' }, groups.map(grp =>
-            el('div', { className: 'quota-win-row' }, [
-              modelScoped ? el('span', { className: 'quota-group-label', text: grp.label }) : null,
-              ...grp.periods.map(p => {
-                const cls = p.remaining <= 10 ? 'q-tag danger' : p.remaining <= 30 ? 'q-tag warn' : 'q-tag';
-                const resetLabel = p.resetsAt
-                  ? ` · Yenilenme: ${new Date(typeof p.resetsAt === 'number' && p.resetsAt < 1e12 ? p.resetsAt * 1000 : p.resetsAt).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`
-                  : '';
-                return el('span', { className: cls, title: `${grp.label} · ${p.fullLabel}: %${p.remaining} kalan${resetLabel}` }, [`${p.label} `, el('strong', { text: `%${p.remaining}` })]);
+    const query = String(search || '').trim().toLowerCase();
+    const filtered = state.quotas.filter(q => {
+      const toolName = q.toolLabel || q.adapter || 'Diğer';
+      if (toolFilter && toolFilter !== 'all' && toolName !== toolFilter) return false;
+      if (!query) return true;
+      return [toolName, q.email, q.routeId, q.account, q.billing, BILLING_LABELS[q.billing]].some(s => String(s || '').toLowerCase().includes(query));
+    });
+    if (!filtered.length) {
+      container.appendChild(el('p', { className: 'muted', text: 'Filtreye uyan hesap/kota kaydı yok.' }));
+      return;
+    }
+    const byTool = new Map();
+    for (const q of filtered) {
+      const toolName = q.toolLabel || q.adapter || 'Diğer';
+      if (!byTool.has(toolName)) byTool.set(toolName, []);
+      byTool.get(toolName).push(q);
+    }
+    const sortedTools = [...byTool.entries()].sort(([a], [b]) => a.localeCompare(b, 'tr'));
+
+    for (const [toolName, accounts] of sortedTools) {
+      accounts.sort((a, b) => String(a.email || a.routeId || '').localeCompare(String(b.email || b.routeId || ''), 'tr', { sensitivity: 'base' }));
+      const groupEl = document.createElement('details');
+      groupEl.className = 'quota-tool-group';
+      groupEl.open = true;
+
+      const summary = el('summary', { className: 'quota-tool-summary' }, [
+        el('span', { className: 'quota-tool-title' }, [
+          el('span', { className: 'quota-tool-chevron', text: '' }),
+          el('strong', { text: toolName }),
+        ]),
+        el('span', { className: 'badge', text: `${accounts.length} hesap` }),
+      ]);
+      groupEl.appendChild(summary);
+
+      const cardsWrap = el('div', { className: 'quota-tool-accounts' });
+      for (const q of accounts) {
+        const modelScoped = q.scope === 'model';
+        const issue = modelScoped ? modelIssueInfo(null, null, q) : null;
+        const isAuthReq = q.status === 'auth_required';
+        const quotaExhausted = modelScoped ? issue.state === 'quota_exhausted' : q.status === 'rate_limited';
+        const statusText = isAuthReq ? 'Giriş gerekli'
+          : quotaExhausted ? 'Kota doldu'
+            : issue?.state === 'quota_partial' ? 'Kısmi'
+            : q.status === 'available' ? 'Etkin' : 'Kota ?';
+        const badgeCls = isAuthReq || quotaExhausted ? 'badge badge-danger'
+          : issue?.state === 'quota_partial' || q.status === 'unknown' ? 'badge badge-warn'
+          : 'badge badge-ok';
+        const groups = formatAccountQuotaGroups(q);
+        const quotaBlock = groups.length
+          ? el('div', { className: 'quota-win-groups' }, groups.map(grp =>
+              el('div', { className: 'quota-win-block' }, [
+                modelScoped ? el('div', { className: 'quota-group-label', text: grp.label }) : null,
+                ...grp.periods.map(p => {
+                  const lvlCls = p.remaining <= 10 ? 'danger' : p.remaining <= 30 ? 'warn' : 'ok';
+                  const resetShort = formatResetShort(p.resetsAt);
+                  return el('div', { className: 'quota-line-row' }, [
+                    el('span', { className: 'quota-line-period', text: p.label }),
+                    el('strong', { className: `quota-line-pct ${lvlCls}`, text: `%${p.remaining}` }),
+                    el('span', { className: 'quota-line-reset', text: resetShort || '—' }),
+                  ]);
+                }),
+              ]),
+            ))
+          : el('div', { className: 'quota-line-row muted' }, [
+              el('span', { className: 'quota-line-period', text: BILLING_LABELS[q.billing] || q.billing || 'Plan' }),
+              el('span', { text: q.billing === 'free' ? 'Ücretsiz' : (q.note || (isAuthReq ? 'Oturum gerekli' : 'Kota yüzdesi yok')) }),
+            ]);
+
+        cardsWrap.appendChild(el('div', { className: 'quota-card' }, [
+          el('div', { className: 'card-row quota-card-head' }, [
+            el('strong', { className: 'quota-account-name', text: q.email || q.routeId || 'Bağlantı', title: q.email || q.routeId }),
+            el('div', { className: 'quota-card-head-right' }, [
+              el('span', { className: badgeCls, text: statusText }),
+              isAuthReq ? el('button', {
+                type: 'button',
+                className: 'mini-action-btn',
+                text: '🔑 Giriş',
+                onClick: async () => {
+                  try {
+                    const res = await api(`/r/routes/${encodeURIComponent(q.routeId)}/login`, { method: 'POST', body: {} });
+                    toast(res.message || 'Giriş penceresi bilgisayarda açıldı.');
+                  } catch (err) { toast(err.message, true); }
+                },
+              }) : null,
+              el('button', {
+                type: 'button',
+                className: 'mini-action-btn',
+                title: `${q.email || q.routeId} kotasını yenile`,
+                'aria-label': `${q.email || q.routeId} kotasını yenile`,
+                text: '↻',
+                onClick: async () => {
+                  toast(`${q.email || q.routeId} kotası yenileniyor…`);
+                  try {
+                    await api(`/r/routes/${encodeURIComponent(q.routeId)}/refresh-auth`, { method: 'POST', body: {} });
+                    await refreshState(false);
+                    toast(`${q.email || q.routeId} güncellendi.`);
+                  } catch (err) { toast(err.message, true); }
+                },
               }),
             ]),
-          ))
-        : null;
-      container.appendChild(el('div', { className: 'quota-card' }, [
-        el('div', { className: 'card-row' }, [
-          el('div', { className: 'msg-model-stack' }, [
-            el('strong', { text: q.toolLabel || q.adapter || q.routeId || 'Bağlantı' }),
-            q.email ? el('span', { className: 'sub-pill', text: q.email }) : el('span', { className: 'sub-pill', text: q.routeId }),
           ]),
-          el('span', { className: badgeCls, text: statusText }),
-        ]),
-        el('div', { className: 'muted', text: `${BILLING_LABELS[q.billing] || q.billing || ''} · ${q.models || 0} model${q.note ? ` · ${q.note}` : ''}` }),
-        pct != null ? el('div', { className: 'quota-bar' }, el('div', { className: `quota-fill${fillCls}`, style: `width:${Math.max(0, Math.min(100, pct))}%` })) : null,
-        winsRow,
-        el('div', { className: 'btn-row', style: 'margin-top:6px' }, [
-          isAuthReq ? el('button', {
-            type: 'button',
-            className: 'btn btn-primary btn-sm',
-            text: '🔑 Giriş Yap',
-            onClick: async () => {
-              try {
-                const res = await api(`/r/routes/${encodeURIComponent(q.routeId)}/login`, { method: 'POST', body: {} });
-                toast(res.message || 'Giriş penceresi bilgisayarda açıldı; girişten sonra Kontrol Et düğmesine basın.');
-              } catch (err) { toast(err.message, true); }
-            },
-          }) : null,
-          el('button', {
-            type: 'button',
-            className: 'btn btn-secondary btn-sm',
-            text: '🔄 Kontrol Et',
-            onClick: async () => {
-              toast(`${q.routeId} oturum ve kotası kontrol ediliyor…`);
-              try {
-                await api(`/r/routes/${encodeURIComponent(q.routeId)}/refresh-auth`, { method: 'POST', body: {} });
-                await refreshState(false);
-                toast(`${q.routeId} güncellendi.`);
-              } catch (err) { toast(err.message, true); }
-            },
-          }),
-        ]),
-      ]));
+          quotaBlock,
+        ]));
+      }
+      groupEl.appendChild(cardsWrap);
+      container.appendChild(groupEl);
     }
   }
 
@@ -1423,11 +1473,14 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
       btn.classList.toggle('active', btn.dataset.poolSubtab === state.poolSubtab);
     });
 
-    // Tool filter chips
+    // Tool filter chips (works across Havuzlarım, Katalog, AND Kotalar)
     const toolBar = $('pools-tool-chips');
     toolBar.replaceChildren();
-    const tools = [...new Set(state.models.map(m => m.toolLabel || m.adapter).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'tr'));
-    if (state.poolSubtab !== 'quotas' && tools.length) {
+    const tools = [...new Set([
+      ...state.models.map(m => m.toolLabel || m.adapter),
+      ...state.quotas.map(q => q.toolLabel || q.adapter),
+    ].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'tr'));
+    if (tools.length) {
       toolBar.hidden = false;
       for (const t of ['all', ...tools]) {
         toolBar.appendChild(el('button', {
@@ -1451,7 +1504,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
 
     if (state.poolSubtab === 'quotas') {
       qStrip.hidden = false;
-      renderQuotaCardsInto(qStrip);
+      renderQuotaCardsInto(qStrip, { toolFilter: state.poolsToolFilter, search: state.poolsSearch });
       return;
     }
     qStrip.hidden = true;
