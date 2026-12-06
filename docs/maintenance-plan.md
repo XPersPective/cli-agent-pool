@@ -88,8 +88,10 @@ Bu dosya projenin **tek gerçek kaynağıdır** (Project Brain kullanılmaz). He
 - Windows DeepSeek tarayıcı profili komutu ve ücretsiz rota şartı README ve dağıtılan skill'e eklendi.
 - Kök konumundaki Git tarafından izlenmeyen boş `-` dosyası kaldırıldı.
 - [x] Windows (Node 24.7) yerel kontrolleri. `npm test` 293/293, `npm run check`, `npm run secrets` (124 dosya) ve `npm audit` (0 açık). DeepSeek tarayıcı profili başlatma ve geçersiz profil reddi yerel tarayıcı taklidiyle doğrulandı.
-- [ ] GitHub CI (Windows ve Ubuntu).
-- [ ] Global CLI, masaüstü kısayolları, Pool, Remote ve Skills Manager dağıtımının geri okunması.
+- [x] GitHub CI Windows ve Ubuntu üzerinde geçti. [Verify çalışması](https://github.com/XPersPective/cli-agent-pool/actions/runs/47650803002).
+- [x] Windows kurulumu. Global CLI, çalışan Pool ve Remote 2.38.1. Dört masaüstü/Başlat menüsü kısayolu mevcut. Skills Manager 42 ajana dağıttı. Merkezi kütüphane, ajan klasörleri ve Antigravity ek kopyasında 44 yolun dosya özetleri paketle eşleşti.
+- [x] Edge kontrolleri. Ana panelde Ayarlar ve web aktarım bölümü açıldı. Önceden eşleştirilmiş Remote oturumu güncellemeden sonra açıldı, 390 piksel genişlikte Havuzlar görünümü çalıştı. Her iki oturumda da tarayıcı konsolu hata bildirmedi. Geçici test eşleştirmesi kaldırıldı.
+- [x] Canlı Pool sağlığı. HTTP 10 bağlantı ve 31 model bildirdi, MCP stdio 25 araç listeledi. Native Codex aboneliğindeki kısa metin isteği beklenen yanıtla tamamlandı. İki OpenCode ücretsiz model isteği, sağlayıcı kota sınırını `QUOTA_EXHAUSTED` olarak bildirdi.
 
 ## 9. Sürüm Geçmişi (arşiv)
 
