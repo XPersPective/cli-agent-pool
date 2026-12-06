@@ -139,6 +139,7 @@ Kalan sağlayıcı kabulü [GitHub #2](https://github.com/XPersPective/cli-agent
 - **Yinelenen kontrollerin kaldırılması:** Seçili hesap panelinden (`renderSettingsSubscriptionPane`) yinelenen `loginNotice(route)` çubuğu, yinelenen araç başlığı ve ikinci `settings-quota-panel` bloğu kaldırıldı; tekli üst çubukta yalnızca hesap adı, plan/profil bilgisi ve tekil işlemler yer alır.
 - **Remote hizalaması:** Kotalar sekmesinde de araç filtre çipleri (`Tümü` + araçlar) etkinleştirildi; hesaplar açılır-kapanır araç başlıkları (`quota-tool-group`) altında gruplandı, ilerleme çubuğu ve kart altı tekrar eden düğme satırı kaldırıldı, yenilenme zamanları mobilde doğrudan görünür hale getirildi.
 - Windows yerel doğrulaması: `npm test` 298/298, `npm run check`, `npm run secrets` (124 dosya) ve `npm audit` (0 açık) geçti.
+- GitHub CI Windows ve Ubuntu üzerinde geçti; `v2.38.6` etiketi `origin`'e gönderildi. Windows'ta global CLI, Pool (`127.0.0.1:43127`) ve Remote (`127.0.0.1:43128`) 2.38.6 bildirdi; dört kısayol ve 42 ajanın skill dağıtımı doğrulandı. [GitHub CI](https://github.com/XPersPective/cli-agent-pool/actions/runs/47670798936)
 
 ## 9. Sürüm Geçmişi (arşiv)
 
