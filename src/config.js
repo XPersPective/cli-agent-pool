@@ -275,6 +275,7 @@ export function overlaps(a, b) {
 
 export function redact(text) {
   return String(text).replace(/\b(?:sk-(?:cp-|api-|ant-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g, '[REDACTED]')
+    .replace(/https:\/\/accounts\.google\.com\/v3\/signin\/continue\?[^\s"'<>]+/gi, 'https://accounts.google.com/v3/signin/continue?[REDACTED]')
     .replace(/((?:Bearer|Basic)\s+)[A-Za-z0-9._~+\/=-]{16,}/gi, '$1[REDACTED]')
     .replace(/((?:x-api-key|anthropic-api-key|api[_-]?key)["']?\s*[:=]\s*)(?:'(?:\\.|[^'\\\r\n])*'|"(?:\\.|[^"\\\r\n])*"|[A-Za-z0-9._~+\/-]{12,})/gi, '$1[REDACTED]')
     .replace(/((?:set-cookie|cookie)["']?\s*:\s*)(?:'(?:\\.|[^'\\\r\n])*'|"(?:\\.|[^"\\\r\n])*"|[^\r\n]+)/gi, '$1[REDACTED]');

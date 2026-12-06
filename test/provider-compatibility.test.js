@@ -103,6 +103,25 @@ test('an error event cannot be cleared by a later successful result envelope', a
   assert.equal(classifyFailure('Fable 5.1 requires usage credits.'), 'CREDITS_REQUIRED');
 });
 
+test('Antigravity account eligibility failures request login and omit the Google continuation state', async t => {
+  const redirect = 'https://accounts.google.com/v3/signin/continue?plt=fixture-state&continue=https://example.invalid';
+  const message = `Eligibility check failed: Your current account is not eligible for Antigravity. Verify your account to continue. ${redirect}`;
+  const { root, executable } = fixture(t, '');
+  const route = { adapter: 'agy', executable };
+  const task = { kind: 'text', prompt: 'fixture', workspace: root, timeoutSeconds: 12 };
+  for (const source of [
+    `console.error(${JSON.stringify(message)}); process.exitCode = 1;`,
+    `console.log(JSON.stringify({ event: 'error', error: { message: ${JSON.stringify(message)} } })); setInterval(() => {}, 1000);`,
+  ]) {
+    writeFileSync(executable, source);
+    const outcome = await execute(route, { id: 'fixture' }, task, python, () => {}).done;
+    assert.equal(outcome.error, 'AUTH_REQUIRED');
+    assert.match(outcome.detail, /Google.*tarayıcıda doğrulama/);
+    assert.doesNotMatch(JSON.stringify(outcome), /fixture-state|accounts\.google\.com/);
+  }
+  assert.equal(redact(redirect), 'https://accounts.google.com/v3/signin/continue?[REDACTED]');
+});
+
 test('MMX requires Token Plan while MiniMax Code handles account credits', async t => {
   const { root, executable } = fixture(t, `if(process.argv.includes('auth'))console.log(JSON.stringify({method:'oauth'}));else{console.log(JSON.stringify({error:{message:'No active token plan'}}));process.exitCode=1;}`);
   const route = { adapter: 'mmx', executable, billing: 'token_plan', trustedSettings: true };

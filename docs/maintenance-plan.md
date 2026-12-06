@@ -5,8 +5,8 @@ Bu dosya projenin **tek gerçek kaynağıdır** (Project Brain kullanılmaz). He
 ## 1. Özet
 
 - **Ürün:** Yerel, kimliği doğrulanmış AI CLI'larını (Codex, Claude, Antigravity, Qoder, Qwen, ZCode, MiniMax, Kimi, OpenCode vb.) tek görev havuzunda toplayan bağımsız yerel servis; HTTP API + MCP (stdio), masaüstü panel (`web/`), mobil/masaüstü Remote PWA (`remote/`), web sohbet/tarayıcı aktarımı, ajan/director yönlendirmesi.
-- **Sürüm:** 2.38.1.
-- **Sürüm kapsamı:** Platformlar arası test düzeltmeleri, süreç kapanışı, paylaşılan Remote yardımcıları, hata/API belgeleri ve hesap ayarlarının süreçler arası kaydedilmesi.
+- **Sürüm:** 2.38.2.
+- **Sürüm kapsamı:** Antigravity hesap doğrulaması hatasının API ve panelde gösterilmesi, oturuma özel Google giriş bağlantısının tanı kayıtlarından çıkarılması.
 - **Tek cümlelik hedef:** Servis 7/24 kesintisiz ve sağlıklı çalışsın; verilen görevler gerçekten ve güvenilir şekilde tamamlansın; hesap/giriş kalıcılığı sağlam olsun; panel/remote/web/API/MCP/dokümanlar tek gerçek kaynağa hizalı ve tekrarsız olsun.
 
 ## 2. Kalıcı Mimari Kurallar (Değişmezler)
@@ -72,12 +72,19 @@ Bu dosya projenin **tek gerçek kaynağıdır** (Project Brain kullanılmaz). He
 
 ## 7. Açık Dış / Canlı Doğrulama Maddeleri
 
-- [ ] Gerçek çoklu hesap (`codex`, `claude`, `agy`, `zcode`, `qwen`, `mmx`, `mcode`, `opencode`) canlı girişleri sonrasında tekil model çağrısı / kota okuma doğrulaması (bu havuz dış hesap kimliği saklamadan yalnızca resmî CLI oturumu varsa okur).
-- [ ] Ek Antigravity hesaplarının Windows dışında tam kimlik izolasyonu için WSL dosya-tabanlı token yolunun kullanıcı oturumlarıyla yeniden doğrulanması.
-- [x] Windows'ta yalıtılmış servis örneği zorla kapatıldıktan sonra yeniden açıldı. Yürüyen görev `INTERRUPTED` oldu, native alt süreç kapandı ve önceki sonuç korundu.
-- [ ] Windows'ta panelin Güncelle düğmesinden sürüm geçişi ve birkaç saatlik dayanıklılık çalışması.
-- [ ] Her etkin sağlayıcı için küçük gerçek görevin ("bir dosyayı oku ve özetle") panel/remote/API'de aynı sonuçla tamamlanması.
-- [ ] Kök konumunda boş `-` dosyası yeniden oluşursa üreten komutu kaydedin (HYG-01).
+- [x] Panelin **Güncelle** düğmesi Windows'taki yalıtılmış 2.35.2 örneğini kurulu 2.38.1'e geçirdi. Edge yeni sürümü açtı. Önceki görev sonucu, ayar değerleri ve tarayıcı oturumu korundu.
+- [x] Windows'ta yalıtılmış servis örneği zorla kapatıldıktan sonra yeniden açıldı. Çalışan görev `INTERRUPTED` oldu, native alt süreç kapandı ve önceki sonuç korundu. Ubuntu/WSL'de ayrıca ana sürecin zorla kapatılması işçiyi ve onun alt sürecini sonlandırdı.
+- [x] Beş native Antigravity profili ve ücretsiz bir OpenCode rotası kısa gerçek okuma görevini beklenen yanıtla tamamladı. Aynı başarılı görevin sonucu HTTP API, ana panel ve Remote görev ayrıntısında görüldü.
+- [x] Sürümün sağlayıcı, hesap izolasyonu ve bekleme kontrolleri için 37 odaklı Node testi geçti. Kurulu Qwen CLI yardımında headless istem, JSON çıktı ve `plan` desteği görüldü.
+- [x] Kök konumundaki boş `-` dosyası kaldırıldı ve bakım komutları çalışırken yeniden oluşmadı (HYG-01). İlk oluşumun kaynağı bilinmiyor.
+- [ ] Üretim Pool ve Remote için iki saatlik sağlık izlemesi.
+- [ ] Claude Code gruplu rotası mevcut ancak resmî CLI oturumu gerekiyor. Bir Antigravity hesabı Google'ın tarayıcıda hesap doğrulamasını istiyor. Bu hesapların görev denemesi etkileşimli doğrulamadan sonra tamamlanabilir.
+- [ ] ZCode haftalık kota dolu. 6 Aralık 2026 canlı kota sorgusu yenilenme zamanını 11 Aralık 2026 20.14 (Türkiye saati) olarak bildirdi.
+- [ ] Codex aboneliği kısa metin görevini tamamladı. Windows native salt-okunur sandbox içinde Node ile doğrudan dosya okuma çalıştı. PowerShell ve onu kullanan uçtan uca dosya görevi zaman aşımına uğradı.
+- [ ] Qwen ve MiniMax Code kurulu ve giriş durumları okunabildi. Etkin birer Pool rotası gerekiyor. Resmî MiniMax CLI bir giriş ve etkin Token Plan istiyor. Gemini CLI desteği kaldırıldığı için başlı başına bir Gemini CLI testi uygulanmıyor.
+- [ ] Antigravity'nin WSL profil izolasyonu test fixture'ında doğrulandı. Ubuntu/WSL'de `agy` ve giriş yapılmış Pool profili bulunmadığından gerçek WSL hesabıyla kabul bekliyor.
+
+Kalan sağlayıcı kabulü [GitHub #2](https://github.com/XPersPective/cli-agent-pool/issues/2) kapsamında izlenir.
 
 ## 8. 2.38.1 Birleştirme ve Kabul
 - Arena değişiklikleri `main` üzerinde tek sürüm commit'inde birleştirildi. Mevcut sürüm geçmişi ve etiketler korundu.
@@ -92,6 +99,12 @@ Bu dosya projenin **tek gerçek kaynağıdır** (Project Brain kullanılmaz). He
 - [x] Windows kurulumu. Global CLI, çalışan Pool ve Remote 2.38.1. Dört masaüstü/Başlat menüsü kısayolu mevcut. Skills Manager 42 ajana dağıttı. Merkezi kütüphane, ajan klasörleri ve Antigravity ek kopyasında 44 yolun dosya özetleri paketle eşleşti.
 - [x] Edge kontrolleri. Ana panelde Ayarlar ve web aktarım bölümü açıldı. Önceden eşleştirilmiş Remote oturumu güncellemeden sonra açıldı, 390 piksel genişlikte Havuzlar görünümü çalıştı. Her iki oturumda da tarayıcı konsolu hata bildirmedi. Geçici test eşleştirmesi kaldırıldı.
 - [x] Canlı Pool sağlığı. HTTP 10 bağlantı ve 31 model bildirdi, MCP stdio 25 araç listeledi. Native Codex aboneliğindeki kısa metin isteği beklenen yanıtla tamamlandı. İki OpenCode ücretsiz model isteği, sağlayıcı kota sınırını `QUOTA_EXHAUSTED` olarak bildirdi.
+
+### 2.38.2 Antigravity hesap doğrulaması
+
+- Google'ın hesap uygunluğu reddi `AUTH_REQUIRED` olarak döner. Native yapılandırılmış hata kesin olarak eşleştiğinde bekleyen CLI süreci kapatılır. Serbest hata çıktısı da aynı doğrulama metniyle gösterilir.
+- Tanı kaydı oturuma özel Google devam bağlantısının sorgu parametrelerini maskeler. Sağlayıcı regresyon testi normal hata çıkışını, hata sonrasında açık kalan süreci ve bağlantının maskelenmesini kapsar.
+- Windows yerel doğrulaması. 294/294 Node testi, JavaScript/Python sözdizimi ve gizli bilgi taraması geçti. `npm audit` 0 açık bildirdi.
 
 ## 9. Sürüm Geçmişi (arşiv)
 

@@ -852,6 +852,11 @@ export function classifyFailure(message) {
   return 'CLI_FAILED';
 }
 
+function antigravityEligibilityFailure(message) {
+  if (!/eligibility check failed:\s*your current account is not eligible for antigravity\b/i.test(message)) return null;
+  return { error: 'AUTH_REQUIRED', detail: 'Google bu Antigravity hesabı için tarayıcıda doğrulama istiyor. Ayarlar’dan resmî CLI girişini açıp Google doğrulamasını tamamlayın.' };
+}
+
 export function parseQoderModels(output) {
   const lines = output.trim().split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   if (lines.shift() !== 'MODEL' || !lines.length || lines.some(line => !/^[a-zA-Z0-9][a-zA-Z0-9_.:+/-]{0,99}$/.test(line))) {
@@ -1083,6 +1088,8 @@ export function execute(route, model, task, python, progress, directory = dataDi
         } else if (event.event === 'error') {
           productError = true;
           failureText = JSON.stringify(event.error || event.message || event);
+          nativeFailure ??= antigravityEligibilityFailure(failureText);
+          if (nativeFailure) proc?.cancel(nativeFailure.error);
         } else if (event.event === 'result') {
           const result = event.result;
           if (Array.isArray(result?.denied_actions) && result.denied_actions.length) {
@@ -1207,7 +1214,11 @@ export function execute(route, model, task, python, progress, directory = dataDi
       }
       const failed = error => ({ error, ...(detail ? { detail } : {}) });
       if (permissionDenied) return { error: 'PERMISSION_REQUIRED', detail: permissionDetail || 'Native tool permission denied.', ...(answer.trim() ? { result: redact(answer) } : {}) };
-      if (exitCode !== 0 || productError) return failed(classifyFailure(`${failureText} ${result.stderr} ${rawLines.join('\n')}`));
+      if (exitCode !== 0 || productError) {
+        const diagnostic = `${failureText} ${result.stderr} ${rawLines.join('\n')}`;
+        const eligibilityFailure = route.adapter === 'agy' ? antigravityEligibilityFailure(diagnostic) : null;
+        return eligibilityFailure || failed(classifyFailure(diagnostic));
+      }
       if (!sawResult && strictJsonlAdapters.has(route.adapter) && rawLines.length) {
         const classified = classifyFailure(`${rawLines.join('\n')} ${result.stderr}`);
         return failed(classified === 'CLI_FAILED' ? 'PROTOCOL_ERROR' : classified);
