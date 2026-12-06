@@ -121,6 +121,7 @@ Kalan sağlayıcı kabulü [GitHub #2](https://github.com/XPersPective/cli-agent
 - Toplu kota yenilemede (`src/web.js` `quotas` ve `remote/server.js` `/r/quotas/refresh`) Antigravity CLI `/usage` sorguları aynı anda en fazla 2 paralel süreçle sınırlandı (diğer sağlayıcılar paralel devam eder) ve `antigravityGroupWindows` CloudCode `Gemini Models` grubunu `hydrogen`/`neon` (Argon hariç) kapsayacak şekilde hizaladı; böylece toplu yenileme sonrası `gemini-4-neon` ve `gemini-4-hydrogen` modellerinin "Kota okunamıyor" durumuna düşmesi giderildi.
 - Remote arayüzünde yüzde penceresi olmayan ücretsiz/kredi modelleri için satır içi `Ücretsiz` / `Kredi` / `Kota doldu` etiketleri ve kota kartlarında Türkçe faturalama etiketleri eklendi.
 - Windows yerel doğrulaması: `npm test` 297/297, `npm run check`, `npm run secrets` (124 dosya) ve `npm audit` (0 açık) geçti.
+- GitHub CI Windows ve Ubuntu üzerinde geçti; `v2.38.5` etiketi `origin`'e gönderildi. Windows'ta global CLI, Pool (`127.0.0.1:43127`) ve Remote (`127.0.0.1:43128`) 2.38.5 bildirdi; dört kısayol, Skills Manager merkezi kütüphanesi, 42 ajan dağıtımı ve `~/.gemini/config/skills/cli-agent-pool` kopyasının tamamı aynı `SKILL.md` SHA-256 özetiyle (`B8985135F157`) eşleşti. [GitHub CI](https://github.com/XPersPective/cli-agent-pool/actions/runs/47669449548)
 - GitHub CI Windows ve Ubuntu üzerinde geçti. Windows'ta global CLI, Pool (`127.0.0.1:43127`) ve Remote (`127.0.0.1:43128`) 2.38.4 bildirdi; 42 ajanın skill kopyası ve dört kısayol güncellendi. Canlı sorguda beş etkin Antigravity profilinde (`agy-acc2`, `agy-acc3`, `agy-acc5`, `agy-acc6`, `agy-acc8`) `agy-usage` ile `gemini-4-neon` ve `gemini-4-hydrogen` kotaları (`%49,8`–`%98,9`) okundu; `free` havuzundaki 5 OpenCode modeli `available` doğrulandı. [GitHub CI](https://github.com/XPersPective/cli-agent-pool/actions/runs/47668280022)
 
 ### 2.38.5 Sabit sıralı kota kartları, skill hizalaması ve `v2.38.5` etiketli dağıtım
@@ -130,6 +131,7 @@ Kalan sağlayıcı kabulü [GitHub #2](https://github.com/XPersPective/cli-agent
 - Havuzlarım, Katalog (Normal + Mini görünüm) ve Remote kota kartları aynı paylaşılan sıralı modeli kullanır.
 - `skills/cli-agent-pool/SKILL.md` `/api/quotas` satırı `scope: "model"` davranışı (`docs/agent-api.md` ile birebir) için güncellendi.
 - Windows yerel doğrulaması: `npm test` 297/297, `npm run check`, `npm run secrets` (124 dosya) ve `npm audit` (0 açık) geçti.
+- GitHub CI Windows ve Ubuntu üzerinde geçti; `v2.38.5` etiketi `origin`'e gönderildi. Windows'ta global CLI, Pool (`127.0.0.1:43127`) ve Remote (`127.0.0.1:43128`) 2.38.5 bildirdi; dört kısayol, Skills Manager merkezi kütüphanesi, 42 ajan dağıtımı ve `~/.gemini/config/skills/cli-agent-pool` kopyasının tamamı aynı `SKILL.md` SHA-256 özetiyle (`B8985135F157`) eşleşti. [GitHub CI](https://github.com/XPersPective/cli-agent-pool/actions/runs/47669449548)
 
 ## 9. Sürüm Geçmişi (arşiv)
 
