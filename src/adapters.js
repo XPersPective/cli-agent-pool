@@ -1,4 +1,4 @@
-import { modelFiltered, cleanModelDisplayName, sortEfforts } from '../web/pool-state.js';
+import { accountQuotaState, modelFiltered, cleanModelDisplayName, sortEfforts } from '../web/pool-state.js';
 import { agyProjectArguments } from './agy-project.js';
 import { zcodePlanConfig, zcodePlanFile } from './zcode-plan.js';
 import { taskPrompt, executionReportJsonSchema, parseExecutionReport } from './task-protocol.js';
@@ -1525,7 +1525,7 @@ export async function quota(route, cwd, python, directory = dataDirectory()) {
       return { ...base, account: route.profile || 'default', ...result };
     }
     if (windows.length) {
-      const status = windows.every(window => window.remainingPercent <= 0) ? 'rate_limited' : 'available';
+      const status = accountQuotaState(windows) === 'quota_exhausted' ? 'rate_limited' : 'available';
       const cloudOk = result && result.status !== 'auth_required' && !result.networkError;
       const mergedExtra = cloudOk ? result : { ...(result?.email ? { email: result.email } : {}), auth: 'verified' };
       return { ...base, account: route.profile || 'default', ...mergedExtra, status, scope: 'model', windows, source: 'agy-usage' };

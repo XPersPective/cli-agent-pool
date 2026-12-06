@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { allowedWorkspace, PoolError, nonMeteredBillings, dataDirectory, redact } from './config.js';
 import { loadSecret } from './secrets-store.js';
 import { checkAuth, execute, quota, loginCommands, routeAccountEmail } from './adapters.js';
-import { modelFiltered, quotaApplies } from '../web/pool-state.js';
+import { accountQuotaState, modelFiltered, quotaApplies } from '../web/pool-state.js';
 import { categoryPage } from './catalog.js';
 import { codexControl } from './codex-control.js';
 import { supportsExecution, validateMode, parseExecutionReport } from './task-protocol.js';
@@ -690,7 +690,9 @@ export class Pool {
           });
           if (!matched) updatedWindows.push({ name: `${model.id}:exhausted`, remainingPercent: 0, models: [model.id] });
           const scope = previous?.scope || (route.adapter === 'agy' ? 'model' : 'account');
-          const status = scope === 'model' && updatedWindows.some(w => Number(w.remainingPercent) > 0) ? 'available' : 'rate_limited';
+          const status = scope === 'model'
+            ? (accountQuotaState(updatedWindows) === 'quota_exhausted' ? 'rate_limited' : 'available')
+            : 'rate_limited';
           this.store.saveQuota(route.id, {
             connection: route.id, adapter: route.adapter, billing: route.billing,
             ...(previous?.email ? { email: previous.email } : {}),

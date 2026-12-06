@@ -5,8 +5,8 @@ Bu dosya projenin **tek gerçek kaynağıdır** (Project Brain kullanılmaz). He
 ## 1. Özet
 
 - **Ürün:** Yerel, kimliği doğrulanmış AI CLI'larını (Codex, Claude, Antigravity, Qoder, Qwen, ZCode, MiniMax, Kimi, OpenCode vb.) tek görev havuzunda toplayan bağımsız yerel servis; HTTP API + MCP (stdio), masaüstü panel (`web/`), mobil/masaüstü Remote PWA (`remote/`), web sohbet/tarayıcı aktarımı, ajan/director yönlendirmesi.
-- **Sürüm:** 2.38.2.
-- **Sürüm kapsamı:** Antigravity hesap doğrulaması hatasının API ve panelde gösterilmesi, oturuma özel Google giriş bağlantısının tanı kayıtlarından çıkarılması.
+- **Sürüm:** 2.38.3.
+- **Sürüm kapsamı:** Model grubu kotasının hesap kotasıyla karışması sonucu görünen yanlış %0 göstergesi düzeltildi.
 - **Tek cümlelik hedef:** Servis 7/24 kesintisiz ve sağlıklı çalışsın; verilen görevler gerçekten ve güvenilir şekilde tamamlansın; hesap/giriş kalıcılığı sağlam olsun; panel/remote/web/API/MCP/dokümanlar tek gerçek kaynağa hizalı ve tekrarsız olsun.
 
 ## 2. Kalıcı Mimari Kurallar (Değişmezler)
@@ -74,13 +74,13 @@ Bu dosya projenin **tek gerçek kaynağıdır** (Project Brain kullanılmaz). He
 
 - [x] Panelin **Güncelle** düğmesi Windows'taki yalıtılmış 2.35.2 örneğini kurulu 2.38.1'e geçirdi. Edge yeni sürümü açtı. Önceki görev sonucu, ayar değerleri ve tarayıcı oturumu korundu.
 - [x] Windows'ta yalıtılmış servis örneği zorla kapatıldıktan sonra yeniden açıldı. Çalışan görev `INTERRUPTED` oldu, native alt süreç kapandı ve önceki sonuç korundu. Ubuntu/WSL'de ayrıca ana sürecin zorla kapatılması işçiyi ve onun alt sürecini sonlandırdı.
-- [x] Beş native Antigravity profili ve ücretsiz bir OpenCode rotası kısa gerçek okuma görevini beklenen yanıtla tamamladı. Aynı başarılı görevin sonucu HTTP API, ana panel ve Remote görev ayrıntısında görüldü.
+- [x] Beş native Antigravity profili, ücretsiz bir OpenCode rotası ve Codex aboneliği kısa gerçek okuma görevini beklenen yanıtla tamamladı. Aynı başarılı görevin sonucu HTTP API, ana panel ve Remote görev ayrıntısında görüldü.
 - [x] Sürümün sağlayıcı, hesap izolasyonu ve bekleme kontrolleri için 37 odaklı Node testi geçti. Kurulu Qwen CLI yardımında headless istem, JSON çıktı ve `plan` desteği görüldü.
 - [x] Kök konumundaki boş `-` dosyası kaldırıldı ve bakım komutları çalışırken yeniden oluşmadı (HYG-01). İlk oluşumun kaynağı bilinmiyor.
 - [ ] Üretim Pool ve Remote için iki saatlik sağlık izlemesi.
 - [ ] Claude Code gruplu rotası mevcut ancak resmî CLI oturumu gerekiyor. Bir Antigravity hesabı Google'ın tarayıcıda hesap doğrulamasını istiyor. Bu hesapların görev denemesi etkileşimli doğrulamadan sonra tamamlanabilir.
 - [ ] ZCode haftalık kota dolu. 6 Aralık 2026 canlı kota sorgusu yenilenme zamanını 11 Aralık 2026 20.14 (Türkiye saati) olarak bildirdi.
-- [ ] Codex aboneliği kısa metin görevini tamamladı. Windows native salt-okunur sandbox içinde Node ile doğrudan dosya okuma çalıştı. PowerShell ve onu kullanan uçtan uca dosya görevi zaman aşımına uğradı.
+- [x] Codex aboneliğinde kısa metin ve dosya görevleri doğrulandı. Windows native salt-okunur sandbox içinde doğrudan Node, Windows PowerShell ve PowerShell 7 okuma denemeleri geçti. İlk PowerShell ardışık komut denemeleri zaman aşımına uğradı. Uçtan uca tekrar, yerel Node ile beklenen satırı okudu.
 - [ ] Qwen ve MiniMax Code kurulu ve giriş durumları okunabildi. Etkin birer Pool rotası gerekiyor. Resmî MiniMax CLI bir giriş ve etkin Token Plan istiyor. Gemini CLI desteği kaldırıldığı için başlı başına bir Gemini CLI testi uygulanmıyor.
 - [ ] Antigravity'nin WSL profil izolasyonu test fixture'ında doğrulandı. Ubuntu/WSL'de `agy` ve giriş yapılmış Pool profili bulunmadığından gerçek WSL hesabıyla kabul bekliyor.
 
@@ -105,6 +105,13 @@ Kalan sağlayıcı kabulü [GitHub #2](https://github.com/XPersPective/cli-agent
 - Google'ın hesap uygunluğu reddi `AUTH_REQUIRED` olarak döner. Native yapılandırılmış hata kesin olarak eşleştiğinde bekleyen CLI süreci kapatılır. Serbest hata çıktısı da aynı doğrulama metniyle gösterilir.
 - Tanı kaydı oturuma özel Google devam bağlantısının sorgu parametrelerini maskeler. Sağlayıcı regresyon testi normal hata çıkışını, hata sonrasında açık kalan süreci ve bağlantının maskelenmesini kapsar.
 - Windows yerel doğrulaması. 294/294 Node testi, JavaScript/Python sözdizimi ve gizli bilgi taraması geçti. `npm audit` 0 açık bildirdi.
+- GitHub CI Windows ve Ubuntu üzerinde geçti. Windows'ta global CLI, Pool ve Remote 2.38.2 bildirdi. Dört kısayol ve 42 ajanın skill kopyası doğrulandı. MCP stdio 25 araç listeledi. [GitHub CI](https://github.com/XPersPective/cli-agent-pool/actions/runs/47659434785)
+
+### 2.38.3 Model grubu kotası
+
+- Canlı Antigravity sorgusu Gemini ve Claude/GPT pencerelerini ayrı bildirdi. Ayarlar'daki hesap rozeti, pencerelerden birinin %0 değerini tüm hesaba genelliyordu. Ortak `accountQuotaState` değerlendirmesi panel, Remote, katalog özeti (`quotaOverview`), `antigravityQuota`, `agy-usage` ve çalışma zamanı `QUOTA_EXHAUSTED` kaydında paylaşıldı: diğer gruplar açıkken hesap "Kısmi kota" (`available` / `quota_partial`), yalnızca paylaşılan %0 pencere veya ölçülen tüm grupların tükenmesi durumunda tam kota sınırı (`rate_limited` / `quota_exhausted`) gösterilir.
+- Bir modelin durumu yalnızca kendisine uygulanan pencerelerden gelir; Remote `enrichModel` rota genel durumu yerine model düzeyindeki `quota.status` bilgisini korur. Panelin "Kotayı kontrol et" ayrıntısı (`quotaWindowLabel`) ve Remote kota kartları, model kapsamındaki pencereleri grup adıyla (`Gemini · 7 gün`, `Claude and GPT · 5 saat`) gösterir.
+- Windows yerel doğrulaması: `npm test` 295/295, `npm run check`, `npm run secrets` (124 dosya) ve `npm audit` (0 açık) geçti.
 
 ## 9. Sürüm Geçmişi (arşiv)
 

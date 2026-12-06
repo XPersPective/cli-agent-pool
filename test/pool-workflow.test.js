@@ -7,13 +7,14 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { configSchema } from '../src/config.js';
 import { Pool } from '../src/pool.js';
+import { compactModel, quotaOverview } from '../src/catalog.js';
 import { Store } from '../src/store.js';
 import { claudeCatalog, routeCatalog, mergeCatalogModels, importDiscoveredRoutes, execute } from '../src/adapters.js';
 import { claudeWindows, antigravityGroupWindows, agyUsageWindows } from '../src/quotas.js';
 import { browserUI, openCliLogin } from '../src/web.js';
 import { ensureInitialized } from '../src/daemon.js';
 import { isCategoryId } from '../web/categories.js';
-import { memberships, mergeScanDraft, addMembership, quotaWindows, quotaWindowPercent, modelIssueInfo, quotaMatches, effortLabel, modelFamily, modelIdentity, modelFiltered, isSettingsFiltered, setRouteModelSettingsFilter, unhideModels, sortModels, initialTaskGroup, restoredWorkspace, cleanRouteLabel, toolGroupsForRoutes, filterHierarchy } from '../web/pool-state.js';
+import { accountQuotaState, memberships, mergeScanDraft, addMembership, quotaWindows, quotaWindowLabel, quotaWindowPercent, modelIssueInfo, quotaMatches, effortLabel, modelFamily, modelIdentity, modelFiltered, isSettingsFiltered, setRouteModelSettingsFilter, unhideModels, sortModels, initialTaskGroup, restoredWorkspace, cleanRouteLabel, toolGroupsForRoutes, filterHierarchy } from '../web/pool-state.js';
 
 test('adding to an explicit target pool preserves other memberships and validates effort before mutation', () => {
   const model = { group: 'high', defaultEffort: 'high', efforts: ['low', 'medium', 'high'] };
@@ -43,6 +44,44 @@ test('readable quota values preserve model scope and Turkish effort labels prese
   assert.deepEqual(snapshot, before);
   assert.equal(effortLabel('low'), 'Düşük'); assert.equal(effortLabel('high'), 'Yüksek');
   assert.equal(effortLabel(''), 'CLI varsayılanı'); assert.equal(effortLabel('provider-specific'), 'provider-specific');
+});
+
+test('a depleted model quota group leaves unrelated models and the connection usable', () => {
+  const route = { id: 'agy-test', billing: 'subscription', adapter: 'agy', enabled: true };
+  const gemini = { id: 'gemini-4-neon' };
+  const claude = { id: 'claude-sonnet' };
+  const snapshot = { status: 'available', scope: 'model', windows: [
+    { name: 'Gemini:weekly', remainingPercent: 98, windowMinutes: 10080, models: ['neon', 'hydrogen'] },
+    { name: 'Claude and GPT:weekly', remainingPercent: 0, windowMinutes: 10080, models: ['claude', 'gpt'] },
+    { name: 'Claude and GPT:5h', remainingPercent: 100, windowMinutes: 300, models: ['claude', 'gpt'] },
+  ] };
+  const account = modelIssueInfo(route, null, snapshot);
+  assert.equal(account.state, 'quota_partial');
+  assert.equal(account.isError, false);
+  assert.equal(accountQuotaState(snapshot.windows), 'quota_partial');
+  assert.equal(accountQuotaState([
+    { name: 'shared', remainingPercent: 80 },
+    { name: 'Claude:weekly', remainingPercent: 0, models: ['claude'] },
+  ]), 'quota_partial');
+  assert.equal(quotaWindowLabel(snapshot.windows[0], snapshot, ''), 'Gemini · 7 gün');
+  assert.equal(quotaWindowLabel(snapshot.windows[2], snapshot, ''), 'Claude and GPT · 5 saat');
+  assert.equal(quotaWindowLabel(snapshot.windows[0], snapshot, gemini.id), '7 gün');
+  assert.equal(modelIssueInfo(route, gemini, { ...snapshot, status: 'rate_limited' }).state, 'healthy');
+  assert.equal(modelIssueInfo(route, claude, snapshot).state, 'quota_exhausted');
+  const allDepleted = { ...snapshot, windows: [...snapshot.windows, { name: 'Gemini:5h', remainingPercent: 0, windowMinutes: 300, models: ['neon', 'hydrogen'] }] };
+  assert.equal(modelIssueInfo(route, null, allDepleted).state, 'quota_exhausted');
+  assert.equal(accountQuotaState(allDepleted.windows), 'quota_exhausted');
+  const sharedLimit = { ...snapshot, windows: [...snapshot.windows, { name: 'shared', remainingPercent: 0 }] };
+  assert.equal(modelIssueInfo(route, null, sharedLimit).state, 'quota_exhausted');
+  assert.equal(modelIssueInfo(route, gemini, sharedLimit).state, 'quota_exhausted');
+  const staleLimitedPool = { config: { routes: [route] }, pooledModels: () => [], store: { quota: () => ({ ...snapshot, status: 'rate_limited' }) } };
+  const overview = quotaOverview(staleLimitedPool);
+  assert.equal(overview.connections[0].scope, 'model');
+  assert.equal(overview.connections[0].status, 'available');
+  assert.equal(compactModel(staleLimitedPool, { ...gemini, routeId: route.id }).quota.status, 'available');
+  assert.equal(compactModel(staleLimitedPool, { ...claude, routeId: route.id }).quota.status, 'rate_limited');
+  const exhaustedPool = { config: { routes: [route] }, pooledModels: () => [], store: { quota: () => allDepleted } };
+  assert.equal(quotaOverview(exhaustedPool).connections[0].status, 'rate_limited');
 });
 
 test('quota filtering uses numeric model-scoped balances, including exhausted quotas', () => {

@@ -31,9 +31,9 @@ export function settingsViewSignature(config, quotas = {}, ui = '') {
   const quotaSig = Object.keys(quotas || {}).sort().map(id => {
     const q = quotas[id];
     const wins = Array.isArray(q?.windows)
-      ? q.windows.map(w => `${w.name || ''}:${w.remainingPercent ?? ''}`).join(';')
+      ? q.windows.map(w => `${w.name || ''}:${w.remainingPercent ?? ''}:${(w.models || []).join('+')}`).join(';')
       : '';
-    return `${id}:${q?.status || ''}:${q?.auth || ''}:${q?.subscription || ''}:${q?.email || ''}:${q?.duplicateOf || ''}:${q?.informational ? 1 : 0}:${q?.remaining ?? ''}:${q?.used ?? ''}:${wins}`;
+    return `${id}:${q?.status || ''}:${q?.scope || ''}:${q?.auth || ''}:${q?.subscription || ''}:${q?.email || ''}:${q?.duplicateOf || ''}:${q?.informational ? 1 : 0}:${q?.remaining ?? ''}:${q?.used ?? ''}:${wins}`;
   }).join(',');
   return `${JSON.stringify(rest)}|${routeSig}|${quotaSig}|${ui}`;
 }
@@ -141,6 +141,28 @@ export function quotaWindowPercent(snapshot, modelId = '', kind = 'min') {
 }
 
 const activeBillingSet = new Set(['subscription', 'token_plan', 'free_credits', 'free', 'paid_api']);
+
+export function accountQuotaState(windows = []) {
+  const valid = (Array.isArray(windows) ? windows : [])
+    .map(window => ({
+      window,
+      remaining: Number.isFinite(window?.remaining)
+        ? Math.max(0, Math.min(100, window.remaining))
+        : Number.isFinite(window?.remainingPercent)
+          ? Math.max(0, Math.min(100, window.remainingPercent))
+          : null,
+    }))
+    .filter(item => item.remaining !== null);
+  if (!valid.length) return null;
+  const depleted = valid.filter(item => item.remaining <= 0).map(item => item.window);
+  if (depleted.some(window => !window.models?.length)) return 'quota_exhausted';
+  if (!depleted.length) return null;
+  if (valid.some(item => !item.window.models?.length)) return 'quota_partial';
+  const depletedScopes = new Set(depleted.flatMap(window => window.models));
+  const allScopesDepleted = valid.flatMap(item => item.window.models || []).every(scope => depletedScopes.has(scope));
+  return allScopesDepleted ? 'quota_exhausted' : 'quota_partial';
+}
+
 export function modelIssueInfo(route, model, snapshot, quotaError = '') {
   if (route && (!route.enabled || model?.enabled === false)) {
     return { state: 'disabled', level: 'disabled', badge: 'Devre dışı', isError: false, isUnknown: false, isDisabled: true };
@@ -161,8 +183,16 @@ export function modelIssueInfo(route, model, snapshot, quotaError = '') {
     return { state: 'connection_error', level: 'error', badge: 'Bağlantı / Kota hatası', isError: true, isUnknown: false, isDisabled: false };
   }
   const wins = quotaWindows(snapshot, model?.id);
-  if (snapshot?.status === 'rate_limited' || (wins.length > 0 && Math.min(...wins.map(w => w.remaining)) <= 0)) {
+  const modelScoped = snapshot?.scope === 'model';
+  const scopedAccountState = modelScoped && !model?.id ? accountQuotaState(wins) : null;
+  const exhausted = modelScoped && !model?.id
+    ? scopedAccountState === 'quota_exhausted'
+    : (!modelScoped && snapshot?.status === 'rate_limited') || wins.some(window => window.remaining === 0);
+  if (exhausted) {
     return { state: 'quota_exhausted', level: 'error', badge: 'Kota tükendi (%0)', isError: true, isUnknown: false, isDisabled: false };
+  }
+  if (scopedAccountState === 'quota_partial') {
+    return { state: 'quota_partial', level: 'warn', badge: 'Bazı model kotaları tükendi', isError: false, isUnknown: false, isDisabled: false };
   }
   if (wins.length === 0) {
     // A provider that answers with account-level information (OpenCode Zen/Go,
@@ -189,6 +219,20 @@ export function quotaMatches(snapshot, modelId, mode = 'all', route = null, mode
   if (mode === '5h_high') return (quotaWindowPercent(snapshot, modelId, '5h') ?? -1) >= 50;
   if (mode === 'weekly_high') return (quotaWindowPercent(snapshot, modelId, 'weekly') ?? -1) >= 50;
   return true;
+}
+
+export function quotaWindowLabel(window, snapshot = null, modelId = '') {
+  const periodLabel = ({
+    five_hour: '5 saat', seven_day: '7 gün', '5h': '5 saat', '7d': '7 gün',
+    weekly: 'Haftalık', monthly: 'Aylık', opus: 'Opus haftalık', primary: 'Kısa dönem', secondary: 'Haftalık',
+  })[window?.name] || (Number.isFinite(window?.windowMinutes)
+    ? window.windowMinutes >= 1440 ? `${window.windowMinutes / 1440} gün` : `${window.windowMinutes / 60} saat`
+    : String(window?.name || 'kota'));
+  if (snapshot?.scope === 'model' && !modelId && typeof window?.name === 'string' && window.name.includes(':')) {
+    const groupPrefix = window.name.slice(0, window.name.lastIndexOf(':')).trim();
+    if (groupPrefix && groupPrefix !== periodLabel) return `${groupPrefix} · ${periodLabel}`;
+  }
+  return periodLabel;
 }
 
 export function quotaWindowShortLabel(window) {

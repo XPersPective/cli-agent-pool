@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { PoolError } from './config.js';
-import { quotaApplies, cleanModelDisplayName, sortEfforts } from '../web/pool-state.js';
+import { accountQuotaState, quotaApplies, cleanModelDisplayName, sortEfforts } from '../web/pool-state.js';
 
 const page = { limit: z.number().int().min(1).max(40).default(12), offset: z.number().int().min(0).max(100000).default(0) };
 const kind = z.enum(['text', 'read', 'write']).optional();
@@ -25,11 +25,16 @@ export function quotaOverview(pool, input = {}) {
     const duplicateOf = duplicateRoutes.get(route.id) || null;
     const windows = (q?.windows || []).filter(w => Number.isFinite(w.remainingPercent));
     const tightest = [...windows].sort((a, b) => a.remainingPercent - b.remainingPercent)[0];
+    let status = duplicateOf ? 'duplicate_account' : (q?.status || 'unknown');
+    if (!duplicateOf && q?.scope === 'model' && ['available', 'rate_limited'].includes(status) && windows.length) {
+      status = accountQuotaState(windows) === 'quota_exhausted' ? 'rate_limited' : 'available';
+    }
     return { routeId: route.id, adapter: route.adapter, billing: route.billing,
       ...(route.profile ? { account: route.profile } : {}), ...(q?.email ? { email: q.email } : {}),
       ...(duplicateOf ? { duplicateOf, note: `Paylaşımlı oturum ${duplicateOf} ile aynı hesaba geçti; kopya modeller gizlendi. Ayarlar'dan izole profile geçin.` } : {}),
       models: duplicateOf ? 0 : models.filter(m => m.routeId === route.id).length,
-      status: duplicateOf ? 'duplicate_account' : (q?.status || 'unknown'),
+      status,
+      ...(q?.scope ? { scope: q.scope } : {}),
       ...(tightest ? { remainingPercent: tightest.remainingPercent, resetsAt: tightest.resetsAt ?? null } : {}),
       ...(q ? { observedAt: q.observedAt, stale: Date.now() - Date.parse(q.observedAt) >= 60000 } : {}),
       ...(request.routeId ? { windows: windows.map(w => ({ name: w.name, remainingPercent: w.remainingPercent, resetsAt: w.resetsAt ?? null, ...(w.models?.length ? { models: w.models } : {}) })) } : {}) };
@@ -42,7 +47,11 @@ function quotaSummary(pool, model) {
   if (!q) return { status: 'unknown' };
   const applicable = (q.windows || []).filter(w => quotaApplies(w, model.id) && Number.isFinite(w.remainingPercent));
   const tightest = applicable.sort((a, b) => a.remainingPercent - b.remainingPercent)[0];
-  return { status: q.status, ...(tightest ? { remainingPercent: tightest.remainingPercent, resetsAt: tightest.resetsAt ?? null } : {}),
+  let status = q.status;
+  if (q.scope === 'model' && ['available', 'rate_limited'].includes(status)) {
+    status = !tightest ? 'unknown' : tightest.remainingPercent <= 0 ? 'rate_limited' : 'available';
+  }
+  return { status, ...(tightest ? { remainingPercent: tightest.remainingPercent, resetsAt: tightest.resetsAt ?? null } : {}),
     observedAt: q.observedAt, stale: Date.now() - Date.parse(q.observedAt) >= 60000 };
 }
 export function compactModel(pool, model) {

@@ -269,7 +269,9 @@ function enrichModel(model, routeWindowsByRoute, routeMetaByRoute = new Map()) {
     email: model.email || meta.email || '',
     account: model.account || meta.account || '',
     billing: model.billing || meta.billing || '',
-    quotaStatus: meta.quotaStatus || model.quota?.status || '',
+    quotaStatus: ['auth_required', 'duplicate_account'].includes(meta.quotaStatus)
+      ? meta.quotaStatus
+      : (model.quota?.status || meta.quotaStatus || ''),
     effort: cleanEffort,
     efforts: cleanEfforts,
     quotaWindows,

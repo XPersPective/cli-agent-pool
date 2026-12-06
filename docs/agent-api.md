@@ -37,6 +37,7 @@ sahip havuz kategorilerine eklenmiş modelleri görür; tam katalog yalnızca
 sahip arayüzüne açıktır. Kategoriler bir modeli farklı varsayılan eforlarla
 içerebilir. Her model kaydında exact modelId/routeId, araç kapsamı, efor ve
 cached kota vardır. Kota bilinmiyorsa unknown; canlı kontrol ayrı sorgudur.
+Önbellek kota özetinde `scope: "model"` kalan yüzdenin hesap genelindeki bir ortak bakiyeyi temsil etmediğini gösterir. Model ayrıntısından veya bağlantının ilgili kota penceresinden kullanılabilir kotayı okuyun.
 
 ### Web çıktısı
 

@@ -21,7 +21,7 @@ test('terminal states have one source used by the service and the remote server'
 
 test('remote browser UI consumes the shared pool-state module instead of local copies', () => {
   const app = read('remote/public/app.js');
-  assert.ok(app.startsWith("import { effortShortLabel, sortEfforts, TERMINAL_STATES } from '/pool-state.js';"), 'app.js imports the shared module');
+  assert.ok(app.startsWith("import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo } from '/pool-state.js';"), 'app.js imports the shared module');
   for (const forbidden of ['function sortEfforts', 'formatEffortLabel', 'const EFFORT_ORDER', 'const EFFORT_LABELS', 'const TERMINAL_STATES']) {
     assert.ok(!app.includes(forbidden), `remote app must not redefine ${forbidden}`);
   }

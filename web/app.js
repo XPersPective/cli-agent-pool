@@ -8,6 +8,7 @@ import {
   batchModelSaveConfig,
   preferenceSaveConfig,
   quotaWindows,
+  quotaWindowLabel,
   quotaWindowPercent,
   modelIssueInfo,
   quotaMatches,
@@ -871,8 +872,8 @@ function renderSettingsSubscriptionPane(route, sub, email, issue) {
     element('span', billingLabels[route.billing] || route.billing, 'badge subtle'),
     element(
       'span',
-      issue.isDisabled ? 'Kapalı' : issue.isError ? issue.badge : issue.isUnknown ? issue.badge : 'Etkin',
-      `badge ${issue.isDisabled ? 'subtle' : issue.isError ? 'error' : issue.isUnknown ? 'warn' : 'ok'}`,
+      issue.isDisabled ? 'Kapalı' : issue.state === 'healthy' ? 'Etkin' : issue.badge,
+      `badge ${issue.isDisabled ? 'subtle' : issue.isError ? 'error' : issue.isUnknown || issue.state === 'quota_partial' ? 'warn' : 'ok'}`,
     ),
   );
   if (!route.api && route.runtime !== 'wsl' && accountAdapters.has(route.adapter)) {
@@ -1399,8 +1400,9 @@ function renderSettingsBody() {
     const subBtn = element('button', null, `settings-sub-tab${isSel ? ' selected' : ''}${iss.isError ? ' has-issue' : ''}${!sub.enabled ? ' is-disabled' : ''}`);
     subBtn.type = 'button';
     subBtn.setAttribute('aria-pressed', String(isSel));
-    const statusText = iss.isDisabled ? 'Kapalı' : iss.isError ? 'Sorunlu' : iss.isUnknown ? 'Kota ?' : 'Etkin';
-    const statusTone = iss.isDisabled ? 'subtle' : iss.isError ? 'error' : iss.isUnknown ? 'warn' : 'ok';
+    const partialQuota = iss.state === 'quota_partial';
+    const statusText = iss.isDisabled ? 'Kapalı' : iss.isError ? 'Sorunlu' : iss.isUnknown ? 'Kota ?' : partialQuota ? 'Kısmi kota' : 'Etkin';
+    const statusTone = iss.isDisabled ? 'subtle' : iss.isError ? 'error' : iss.isUnknown || partialQuota ? 'warn' : 'ok';
     subBtn.append(
       element('span', sub.subscriptionLabel, 'settings-sub-label'),
       element('span', statusText, `badge ${statusTone}`),
@@ -1825,10 +1827,7 @@ function quotaBody(q, modelId = '', error) {
   const cell = element('div', null, 'quota-body');
   const windows = quotaWindows(q, modelId);
   for (const window of windows) {
-    const name = ({
-      five_hour: '5 saat', seven_day: '7 gün', '5h': '5 saat', '7d': '7 gün',
-      weekly: 'Haftalık', monthly: 'Aylık', opus: 'Opus haftalık', primary: 'Kısa dönem', secondary: 'Haftalık',
-    })[window.name] || (window.windowMinutes ? window.windowMinutes >= 1440 ? `${window.windowMinutes / 1440} gün` : `${window.windowMinutes / 60} saat` : window.name);
+    const name = quotaWindowLabel(window, q, modelId);
     const line = element('div', null, 'usage-line');
     line.dataset.level = quotaLevel(window.remaining);
     const heading = element('div', null, 'quota-heading');

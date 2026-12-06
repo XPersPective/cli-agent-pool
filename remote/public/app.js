@@ -1,4 +1,4 @@
-import { effortShortLabel, sortEfforts, TERMINAL_STATES } from '/pool-state.js';
+import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo } from '/pool-state.js';
 
 (() => {
   'use strict';
@@ -1317,18 +1317,23 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES } from '/pool-state.js';
       return;
     }
     for (const q of state.quotas) {
-      const pct = Number.isFinite(q.remainingPercent) ? Math.round(q.remainingPercent) : null;
+      const modelScoped = q.scope === 'model';
+      const pct = !modelScoped && Number.isFinite(q.remainingPercent) ? Math.round(q.remainingPercent) : null;
+      const issue = modelScoped ? modelIssueInfo(null, null, q) : null;
       const isAuthReq = q.status === 'auth_required';
+      const quotaExhausted = modelScoped ? issue.state === 'quota_exhausted' : q.status === 'rate_limited';
       const fillCls = pct == null ? '' : pct <= 10 ? ' danger' : pct <= 30 ? ' warn' : '';
       const statusText = isAuthReq ? '🔒 Giriş gerekli'
-        : q.status === 'rate_limited' ? 'Kota doldu'
+        : quotaExhausted ? 'Kota doldu'
+          : issue?.state === 'quota_partial' ? issue.badge
           : pct != null ? `%${pct}` : (q.status === 'available' ? 'Hazır' : 'Bilinmiyor');
-      const badgeCls = isAuthReq || q.status === 'rate_limited' ? 'badge badge-danger' : 'badge';
+      const badgeCls = isAuthReq || quotaExhausted ? 'badge badge-danger' : issue?.state === 'quota_partial' ? 'badge badge-warn' : 'badge';
       const winsRow = Array.isArray(q.windows) && q.windows.length
         ? el('div', { className: 'quota-win-row' }, q.windows.slice(0, 6).map(w => {
             const wp = Math.round(w.remainingPercent);
             const cls = wp <= 10 ? 'q-tag danger' : wp <= 30 ? 'q-tag warn' : 'q-tag';
-            return el('span', { className: cls }, [`${w.name.split(':').pop() || w.name} `, el('strong', { text: `%${wp}` })]);
+            const label = modelScoped ? w.name : w.name.split(':').pop() || w.name;
+            return el('span', { className: cls }, [`${label} `, el('strong', { text: `%${wp}` })]);
           }))
         : null;
       container.appendChild(el('div', { className: 'quota-card' }, [

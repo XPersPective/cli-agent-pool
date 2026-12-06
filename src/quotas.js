@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { resolveWindowsPython, runProcess } from './process.js';
+import { accountQuotaState } from '../web/pool-state.js';
 
 const TIMEOUT_MS = 10_000;
 
@@ -291,7 +292,8 @@ export async function antigravityQuota(home = homedir(), options = {}) {
     const windows = [...groups, ...perModel.filter(window => !covered(window.name))];
     if (windows.length) {
       const note = `Plan: ${tier}${email ? ` (${email})` : ''}`;
-      return { ...withStatus(windows, { auth: tier, source: 'antigravity-cloudcode', note }), scope: 'model', ...(email ? { email } : {}) };
+      const status = accountQuotaState(windows) === 'quota_exhausted' ? 'rate_limited' : 'available';
+      return { status, scope: 'model', windows, auth: tier, source: 'antigravity-cloudcode', note, ...(email ? { email } : {}) };
     }
   }
   return unknown('antigravity-cloudcode', 'Antigravity kota servisi yanıt vermedi.', { auth: 'credentials_present', ...(sawNetworkError ? { networkError: true } : {}), ...(email ? { email } : {}) });
