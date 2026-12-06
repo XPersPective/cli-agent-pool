@@ -1117,45 +1117,80 @@
   .settings-tool-title h4 { margin: 0; font-size: 16px; font-weight: 650; }
 
   .settings-subs-nav {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    padding: 8px 10px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
+    gap: 8px;
+    padding: 10px;
     border: 1px solid var(--border);
     border-left: 3px solid color-mix(in oklab, var(--accent) 60%, transparent);
     border-radius: var(--r-md);
     background: var(--sunken);
   }
   .settings-sub-tab {
-    display: inline-flex;
+    display: flex;
     flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
-    min-height: 36px;
-    padding: 6px 11px;
+    align-items: stretch;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+    min-height: 76px;
+    padding: 10px 12px;
     border-radius: var(--r-md);
     background: var(--surface);
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 500;
     box-shadow: none;
     text-align: left;
   }
   .settings-sub-top {
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    gap: 7px;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
   }
-  .settings-sub-quota {
+  .settings-sub-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+    min-width: 0;
+  }
+  .settings-sub-quota-rows {
+    display: grid;
+    gap: 5px;
+    padding-top: 6px;
+    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+  }
+  .settings-sub-quota-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+  }
+  .settings-sub-quota-group {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .settings-sub-quota-pills {
     display: inline-flex;
     align-items: center;
+    justify-content: flex-end;
     gap: 4px;
-    flex-wrap: wrap;
-    opacity: .88;
+    flex-wrap: nowrap;
   }
-  .settings-sub-quota .quota-pill {
+  .settings-sub-quota-rows .quota-pill {
     padding: 1px 6px;
     font-size: 10.5px;
     line-height: 1.35;
+    white-space: nowrap;
+  }
+  .settings-sub-quota-empty {
+    font-size: 11px;
+    color: var(--muted);
   }
   .settings-sub-tab.is-disabled { opacity: .72; border-style: dashed; }
   .settings-sub-tab.has-issue:not(.selected) { border-color: color-mix(in oklab, var(--danger) 55%, var(--border)); }
@@ -1182,10 +1217,32 @@
     flex-wrap: wrap;
     font-size: 12.5px;
   }
-  .settings-quota-panel .quota-body {
+  .settings-quota-groups {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 10px;
+  }
+  .settings-quota-group-card {
+    display: grid;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--surface);
+    align-content: start;
+  }
+  .settings-quota-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12.5px;
+  }
+  .settings-quota-panel > .quota-body {
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
     gap: 10px 16px;
   }
+  .settings-quota-groups .quota-note,
   .settings-quota-panel .quota-note,
   .settings-quota-panel .quota-body > .hint {
     grid-column: 1 / -1;

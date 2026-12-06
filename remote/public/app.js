@@ -1,4 +1,4 @@
-import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo } from '/pool-state.js';
+import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatAccountQuotaGroups } from '/pool-state.js';
 
 (() => {
   'use strict';
@@ -1347,13 +1347,20 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo } from '
           : issue?.state === 'quota_partial' ? issue.badge
           : pct != null ? `%${pct}` : (q.status === 'available' ? 'Hazır' : 'Bilinmiyor');
       const badgeCls = isAuthReq || quotaExhausted ? 'badge badge-danger' : issue?.state === 'quota_partial' ? 'badge badge-warn' : 'badge';
-      const winsRow = Array.isArray(q.windows) && q.windows.length
-        ? el('div', { className: 'quota-win-row' }, q.windows.slice(0, 6).map(w => {
-            const wp = Math.round(w.remainingPercent);
-            const cls = wp <= 10 ? 'q-tag danger' : wp <= 30 ? 'q-tag warn' : 'q-tag';
-            const label = modelScoped ? w.name : w.name.split(':').pop() || w.name;
-            return el('span', { className: cls }, [`${label} `, el('strong', { text: `%${wp}` })]);
-          }))
+      const groups = formatAccountQuotaGroups(q);
+      const winsRow = groups.length
+        ? el('div', { className: 'quota-win-groups' }, groups.map(grp =>
+            el('div', { className: 'quota-win-row' }, [
+              modelScoped ? el('span', { className: 'quota-group-label', text: grp.label }) : null,
+              ...grp.periods.map(p => {
+                const cls = p.remaining <= 10 ? 'q-tag danger' : p.remaining <= 30 ? 'q-tag warn' : 'q-tag';
+                const resetLabel = p.resetsAt
+                  ? ` · Yenilenme: ${new Date(typeof p.resetsAt === 'number' && p.resetsAt < 1e12 ? p.resetsAt * 1000 : p.resetsAt).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`
+                  : '';
+                return el('span', { className: cls, title: `${grp.label} · ${p.fullLabel}: %${p.remaining} kalan${resetLabel}` }, [`${p.label} `, el('strong', { text: `%${p.remaining}` })]);
+              }),
+            ]),
+          ))
         : null;
       container.appendChild(el('div', { className: 'quota-card' }, [
         el('div', { className: 'card-row' }, [

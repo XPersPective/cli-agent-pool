@@ -15,7 +15,7 @@ If connection is refused, run `cli-agent-pool ensure` once to auto-start the dae
 - `GET /api` — short endpoint map (`GET /api/health` for liveness/counts)
 - `GET /api/pools` — **primary discovery**: category IDs/names/counts; `GET /api/pools/<id>` returns that category's model page
 - `GET /api/catalog` — pool-only filtered view across models assigned to owner categories (unassigned catalog models are owner-UI-only); add `?billing=free`, `?adapter=qoder`, `?q=flash`, `?kind=write`, or `?view=models` for model pages (limit 12, max 40; pass `nextOffset` as `offset`)
-- `GET /api/quotas` — cached quota & remaining% for all enabled connections in one call (no CLI spawn); `GET /api/quotas/<routeId>` for cached windows (add `?live=1` with `Authorization: Bearer <access-token>` to query the vendor CLI live)
+- `GET /api/quotas` — cached quota & remaining% for all enabled connections in one call (no CLI spawn); when `scope: "model"`, `remainingPercent` is not a shared account balance — read model-specific quota from `/api/model`, `/api/catalog`, or `GET /api/quotas/<routeId>` cached windows (add `?live=1` with `Authorization: Bearer <access-token>` to query the vendor CLI live)
 - `GET /api/model?route=<routeId>&model=<modelId>` — one pooled model with cached quota, efforts, and tool kinds (`MODEL_NOT_IN_POOL` if unassigned)
 - `GET /api/select?kind=write&mode=execute[&group=<id>]` — recommend an allowed pooled model without starting a task (explicit `group` strictly enforces that category)
 - `GET /api/help` or `GET /api/help?code=AUTH_REQUIRED` — short map or error recovery

@@ -10,6 +10,7 @@ import {
   quotaWindows,
   quotaWindowLabel,
   quotaWindowPercent,
+  sortQuotaWindows,
   modelIssueInfo,
   quotaMatches,
   effortLabel,
@@ -25,6 +26,7 @@ import {
   filterHierarchy,
   quotasSignature,
   settingsViewSignature,
+  formatAccountQuotaGroups,
   formatAccountQuotaSummary,
   formatCompactQuotaWindows,
   normalizeDisplayMode,
@@ -1061,7 +1063,7 @@ function renderSettingsSubscriptionPane(route, sub, email, issue) {
     const stale = Date.now() - Date.parse(accountQuota.observedAt) >= 60_000;
     quotaHead.append(element('small', `Ölçüm: ${new Date(accountQuota.observedAt).toLocaleTimeString('tr-TR')}${stale ? ' · eski ölçüm' : ''}`, 'muted'));
   }
-  quotaSection.append(quotaHead, quotaBody(accountQuota, '', accountQuotaErr, { compactStamp: true }));
+  quotaSection.append(quotaHead, renderAccountQuotaPanel(accountQuota, accountQuotaErr));
   pane.append(quotaSection);
 
   const grid = element('div', null, 'settings-grid');
@@ -1449,33 +1451,47 @@ function renderSettingsBody() {
     const statusText = iss.isDisabled ? 'Kapalı' : iss.isError ? 'Sorunlu' : iss.isUnknown ? 'Kota ?' : partialQuota ? 'Kısmi kota' : 'Etkin';
     const statusTone = iss.isDisabled ? 'subtle' : iss.isError ? 'error' : iss.isUnknown || partialQuota ? 'warn' : 'ok';
     const topRow = element('span', null, 'settings-sub-top');
+    const subLabelEl = element('span', sub.subscriptionLabel, 'settings-sub-label');
+    subLabelEl.title = sub.subscriptionLabel;
     topRow.append(
-      element('span', sub.subscriptionLabel, 'settings-sub-label'),
+      subLabelEl,
       element('span', statusText, `badge ${statusTone}`),
     );
     subBtn.append(topRow);
     const subQuota = snapshot?.quotas?.[sub.id];
-    const summaryItems = formatAccountQuotaSummary(subQuota);
-    if (summaryItems.length) {
-      const qRow = element('span', null, 'settings-sub-quota');
-      for (const item of summaryItems) {
-        const pill = element('span', null, `quota-pill level-${item.level}`);
-        pill.append(
-          element('span', item.label, 'quota-pill-period'),
-          element('span', `%${item.remaining}`, 'quota-pill-pct'),
-        );
-        pill.title = item.title;
-        qRow.append(pill);
+    const groups = formatAccountQuotaGroups(subQuota);
+    const qList = element('span', null, 'settings-sub-quota-rows');
+    if (groups.length) {
+      for (const grp of groups) {
+        const rowEl = element('span', null, 'settings-sub-quota-row');
+        rowEl.append(element('span', grp.label, 'settings-sub-quota-group'));
+        const pillsWrap = element('span', null, 'settings-sub-quota-pills');
+        for (const p of grp.periods) {
+          const pill = element('span', null, `quota-pill level-${p.level}`);
+          pill.append(
+            element('span', p.label, 'quota-pill-period'),
+            element('span', `%${p.remaining}`, 'quota-pill-pct'),
+          );
+          const resetInfo = formatResetLabel(p.resetsAt);
+          pill.title = `${grp.label} · ${p.fullLabel}: %${p.remaining} kalan${resetInfo ? ` · ${resetInfo}` : ''}`;
+          pillsWrap.append(pill);
+        }
+        rowEl.append(pillsWrap);
+        qList.append(rowEl);
       }
-      subBtn.append(qRow);
     } else if (subQuota?.informational) {
-      const qRow = element('span', null, 'settings-sub-quota');
+      const rowEl = element('span', null, 'settings-sub-quota-row');
+      rowEl.append(element('span', 'Plan', 'settings-sub-quota-group'));
       const infoText = subQuota.balanceUsd != null
         ? `$${subQuota.balanceUsd.toFixed(2)}`
         : sub.route.billing === 'free' ? 'Ücretsiz' : 'Hazır';
-      qRow.append(element('span', infoText, 'quota-pill level-ok'));
-      subBtn.append(qRow);
+      rowEl.append(element('span', infoText, 'quota-pill level-ok'));
+      qList.append(rowEl);
+    } else {
+      const hintText = iss.isDisabled ? 'Devre dışı' : iss.isError ? iss.badge : 'Kota bilgisi yok';
+      qList.append(element('span', hintText, 'settings-sub-quota-empty'));
     }
+    subBtn.append(qList);
     subBtn.addEventListener('click', () => {
       selectedSettingsRoute.set(activeTool.adapter, sub.id);
       rememberView();
@@ -1857,6 +1873,59 @@ function confirmTargetsDetail(targets = []) {
 
 const quotaLevel = remaining => remaining >= 50 ? 'ok' : remaining >= 20 ? 'mid' : 'low';
 
+function formatResetLabel(resetsAt) {
+  if (resetsAt == null || resetsAt === '') return '';
+  const ms = typeof resetsAt === 'number' && resetsAt < 1e12 ? resetsAt * 1000 : Date.parse(resetsAt);
+  if (!Number.isFinite(ms)) return '';
+  return `Yenilenme: ${new Date(ms).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`;
+}
+
+function buildUsageLine(label, remaining, used, resetsAt) {
+  const line = element('div', null, 'usage-line');
+  line.dataset.level = quotaLevel(remaining);
+  const heading = element('div', null, 'quota-heading');
+  heading.append(element('span', label), element('strong', `%${remaining.toFixed(0)} kalan`));
+  const bar = document.createElement('progress');
+  bar.max = 100;
+  bar.value = remaining;
+  bar.setAttribute('aria-label', `${label} kalan kota`);
+  const resetText = formatResetLabel(resetsAt);
+  line.append(heading, bar, element('small', `%${used.toFixed(0)} kullanıldı${resetText ? ` · ${resetText}` : ''}`));
+  return line;
+}
+
+function renderAccountQuotaPanel(q, error = '') {
+  const groups = formatAccountQuotaGroups(q);
+  if (!groups.length) {
+    return quotaBody(q, '', error, { compactStamp: true });
+  }
+  if (q?.scope !== 'model') {
+    const body = element('div', null, 'quota-body');
+    for (const p of groups[0].periods) {
+      body.append(buildUsageLine(p.fullLabel, p.rawRemaining, 100 - p.rawRemaining, p.resetsAt));
+    }
+    if (q?.note) body.append(element('small', q.note, 'quota-note'));
+    return body;
+  }
+  const wrap = element('div', null, 'settings-quota-groups');
+  for (const grp of groups) {
+    const card = element('div', null, 'settings-quota-group-card');
+    const head = element('div', null, 'settings-quota-group-head');
+    head.append(
+      element('strong', grp.label),
+      element('span', grp.periods.map(p => `${p.label} %${p.remaining}`).join(' · '), `badge ${grp.level === 'ok' ? 'ok' : grp.level === 'mid' ? 'warn' : 'error'}`),
+    );
+    const body = element('div', null, 'quota-body');
+    for (const p of grp.periods) {
+      body.append(buildUsageLine(p.fullLabel, p.rawRemaining, 100 - p.rawRemaining, p.resetsAt));
+    }
+    card.append(head, body);
+    wrap.append(card);
+  }
+  if (q?.note) wrap.append(element('small', q.note, 'quota-note'));
+  return wrap;
+}
+
 function compactQuotaPills(q, modelId = '', error = '', issue = null) {
   const wrap = element('div', null, 'quota-compact-pills');
   const items = formatCompactQuotaWindows(q, modelId);
@@ -1867,7 +1936,8 @@ function compactQuotaPills(q, modelId = '', error = '', issue = null) {
         element('span', item.label, 'quota-pill-period'),
         element('span', `%${item.remaining}`, 'quota-pill-pct'),
       );
-      pill.title = `${item.name}: %${item.remaining} kalan`;
+      const resetText = formatResetLabel(item.resetsAt);
+      pill.title = `${item.fullLabel || item.name}: %${item.remaining} kalan${resetText ? ` · ${resetText}` : ''}`;
       wrap.append(pill);
     }
     return wrap;
@@ -1894,19 +1964,10 @@ function compactQuotaPills(q, modelId = '', error = '', issue = null) {
 
 function quotaBody(q, modelId = '', error, options = {}) {
   const cell = element('div', null, 'quota-body');
-  const windows = quotaWindows(q, modelId);
+  const windows = sortQuotaWindows(quotaWindows(q, modelId), q);
   for (const window of windows) {
     const name = quotaWindowLabel(window, q, modelId);
-    const line = element('div', null, 'usage-line');
-    line.dataset.level = quotaLevel(window.remaining);
-    const heading = element('div', null, 'quota-heading');
-    heading.append(element('span', name), element('strong', `%${window.remaining.toFixed(0)} kalan`));
-    const bar = document.createElement('progress');
-    bar.max = 100;
-    bar.value = window.remaining;
-    bar.setAttribute('aria-label', `${name} kalan kota`);
-    line.append(heading, bar, element('small', `%${window.used.toFixed(0)} kullanıldı${window.resetsAt ? ` · Yenilenme: ${new Date(typeof window.resetsAt === 'number' && window.resetsAt < 1e12 ? window.resetsAt * 1000 : window.resetsAt).toLocaleString('tr-TR')}` : ''}`));
-    cell.append(line);
+    cell.append(buildUsageLine(name, window.remaining, window.used, window.resetsAt));
   }
   if (q?.note) cell.append(element('small', q.note, 'quota-note'));
   if (!windows.length) {

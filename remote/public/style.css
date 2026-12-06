@@ -1125,6 +1125,8 @@
   .q-tag strong { font-weight: 700; color: var(--ok); }
   .q-tag.warn strong { color: var(--warn); }
   .q-tag.danger strong { color: var(--danger); }
+  .quota-win-groups { display: grid; gap: 5px; margin-top: 6px; }
+  .quota-group-label { font-size: 11px; font-weight: 600; color: var(--text-muted); min-width: 74px; }
 
   .effort-inline-row {
     display: flex;

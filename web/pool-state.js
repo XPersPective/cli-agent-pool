@@ -227,13 +227,26 @@ export function quotaMatches(snapshot, modelId, mode = 'all', route = null, mode
   return true;
 }
 
-export function quotaWindowLabel(window, snapshot = null, modelId = '') {
-  const periodLabel = ({
+function quotaPeriodLabel(window) {
+  const known = {
     five_hour: '5 saat', seven_day: '7 gün', '5h': '5 saat', '7d': '7 gün',
-    weekly: 'Haftalık', monthly: 'Aylık', opus: 'Opus haftalık', primary: 'Kısa dönem', secondary: 'Haftalık',
-  })[window?.name] || (Number.isFinite(window?.windowMinutes)
-    ? window.windowMinutes >= 1440 ? `${window.windowMinutes / 1440} gün` : `${window.windowMinutes / 60} saat`
-    : String(window?.name || 'kota'));
+    weekly: '7 gün', monthly: '30 gün', thirty_day: '30 gün', '30d': '30 gün',
+    opus: 'Opus 7 gün', 'opus:7d': 'Opus 7 gün', 'sonnet:7d': 'Sonnet 7 gün',
+    primary: 'Kısa dönem', secondary: '7 gün',
+  };
+  if (known[window?.name]) return known[window.name];
+  if (Number.isFinite(window?.windowMinutes)) {
+    if (window.windowMinutes >= 1440) return `${Math.round(window.windowMinutes / 1440)} gün`;
+    return `${Math.round(window.windowMinutes / 60)} saat`;
+  }
+  const raw = String(window?.name || 'kota');
+  const tail = raw.includes(':') ? raw.slice(raw.lastIndexOf(':') + 1).trim().toLowerCase() : raw.toLowerCase();
+  if (known[tail]) return known[tail];
+  return raw;
+}
+
+export function quotaWindowLabel(window, snapshot = null, modelId = '') {
+  const periodLabel = quotaPeriodLabel(window);
   if (snapshot?.scope === 'model' && !modelId && typeof window?.name === 'string' && window.name.includes(':')) {
     const groupPrefix = window.name.slice(0, window.name.lastIndexOf(':')).trim();
     if (groupPrefix && groupPrefix !== periodLabel) return `${groupPrefix} · ${periodLabel}`;
@@ -259,13 +272,32 @@ export function quotaWindowShortLabel(window) {
   };
   if (known[window?.name]) return known[window.name];
   if (Number.isFinite(window?.windowMinutes)) {
-    if (window.windowMinutes >= 43_200) return `${Math.round(window.windowMinutes / 1440)}g`;
     if (window.windowMinutes >= 1440) return `${Math.round(window.windowMinutes / 1440)}g`;
     return `${Math.round(window.windowMinutes / 60)}s`;
   }
   const raw = String(window?.name || 'kota');
-  return raw.includes(':') ? raw.split(':').at(-1) : raw;
+  const tail = raw.includes(':') ? raw.slice(raw.lastIndexOf(':') + 1).trim().toLowerCase() : raw.toLowerCase();
+  if (known[tail]) return known[tail];
+  return raw.includes(':') ? raw.split(':').at(-1) : 'Kota';
 }
+
+function quotaPeriodRank(window) {
+  const raw = String(window?.name || '').toLowerCase();
+  const tail = raw.includes(':') ? raw.slice(raw.lastIndexOf(':') + 1).trim() : raw;
+  if (['five_hour', '5h', 'primary'].includes(tail) || (Number.isFinite(window?.windowMinutes) && window.windowMinutes <= 360)) return 0;
+  if (['daily', '24h', '1d'].includes(tail) || (Number.isFinite(window?.windowMinutes) && window.windowMinutes <= 1440)) return 1;
+  if (['seven_day', '7d', 'weekly', 'secondary', 'opus', 'opus:7d', 'sonnet:7d'].includes(tail) || ['opus:7d', 'sonnet:7d'].includes(raw) || (Number.isFinite(window?.windowMinutes) && window.windowMinutes <= 14_400)) return 2;
+  if (['thirty_day', '30d', 'monthly'].includes(tail) || (Number.isFinite(window?.windowMinutes) && window.windowMinutes >= 28_800)) return 3;
+  return 4;
+}
+
+const QUOTA_GROUP_ORDER = {
+  Gemini: 0,
+  'Claude/GPT': 1,
+  Claude: 2,
+  GPT: 3,
+  Argon: 4,
+};
 
 function shortQuotaGroupLabel(window) {
   const raw = String(window?.name || '');
@@ -279,52 +311,141 @@ function shortQuotaGroupLabel(window) {
   return prefix.length > 14 ? `${prefix.slice(0, 13)}…` : (prefix || 'Kota');
 }
 
-export function formatAccountQuotaSummary(snapshot) {
-  const wins = quotaWindows(snapshot, '');
+function quotaGroupRank(label) {
+  return QUOTA_GROUP_ORDER[label] ?? 10;
+}
+
+export function sortQuotaWindows(windows = [], snapshot = null) {
+  const modelScoped = snapshot?.scope === 'model';
+  return [...(Array.isArray(windows) ? windows : [])].sort((a, b) => {
+    if (modelScoped) {
+      const ga = shortQuotaGroupLabel(a);
+      const gb = shortQuotaGroupLabel(b);
+      const goa = quotaGroupRank(ga);
+      const gob = quotaGroupRank(gb);
+      if (goa !== gob) return goa - gob;
+      if (ga !== gb) return ga.localeCompare(gb, 'tr');
+    }
+    const pa = quotaPeriodRank(a);
+    const pb = quotaPeriodRank(b);
+    if (pa !== pb) return pa - pb;
+    const ma = Number.isFinite(a?.windowMinutes) ? a.windowMinutes : Infinity;
+    const mb = Number.isFinite(b?.windowMinutes) ? b.windowMinutes : Infinity;
+    if (ma !== mb) return ma - mb;
+    return String(a?.name || '').localeCompare(String(b?.name || ''), 'tr');
+  });
+}
+
+function normalizeResetMs(resetsAt) {
+  if (resetsAt == null || resetsAt === '') return null;
+  const ms = typeof resetsAt === 'number' ? (resetsAt < 1e12 ? resetsAt * 1000 : resetsAt) : Date.parse(resetsAt);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function collapsePeriodWindows(wins) {
+  const byPeriod = new Map();
+  for (const w of wins) {
+    const shortLabel = quotaWindowShortLabel(w);
+    const fullLabel = quotaPeriodLabel(w);
+    const remaining = Math.round(w.remaining);
+    const used = Math.round(w.used);
+    const level = remaining >= 50 ? 'ok' : remaining >= 20 ? 'mid' : 'low';
+    const prev = byPeriod.get(shortLabel);
+    if (!prev || w.remaining < prev.rawRemaining) {
+      byPeriod.set(shortLabel, {
+        label: shortLabel,
+        fullLabel,
+        remaining,
+        rawRemaining: w.remaining,
+        used,
+        level,
+        resetsAt: w.resetsAt ?? null,
+        resetMs: normalizeResetMs(w.resetsAt),
+        windowMinutes: w.windowMinutes ?? null,
+        name: w.name,
+      });
+    }
+  }
+  return [...byPeriod.values()].sort((a, b) => {
+    const pa = quotaPeriodRank(a);
+    const pb = quotaPeriodRank(b);
+    if (pa !== pb) return pa - pb;
+    return String(a.label).localeCompare(String(b.label), 'tr');
+  });
+}
+
+export function formatAccountQuotaGroups(snapshot) {
+  const wins = sortQuotaWindows(quotaWindows(snapshot, ''), snapshot);
   if (!wins.length) return [];
   if (snapshot?.scope !== 'model') {
-    return formatCompactQuotaWindows(snapshot, '').slice(0, 3).map(item => ({
-      ...item,
-      title: `${item.name}: %${item.remaining} kalan`,
-    }));
+    const periods = collapsePeriodWindows(wins);
+    const minRemaining = Math.min(...periods.map(p => p.remaining));
+    return [{
+      label: 'Kota',
+      order: 0,
+      remaining: minRemaining,
+      level: minRemaining >= 50 ? 'ok' : minRemaining >= 20 ? 'mid' : 'low',
+      periods,
+    }];
   }
   const byGroup = new Map();
   for (const w of wins) {
     const label = shortQuotaGroupLabel(w);
-    const remaining = Math.round(w.remaining);
-    const detail = `${quotaWindowLabel(w, snapshot, '')}: %${remaining}`;
-    const prev = byGroup.get(label);
-    if (!prev) {
-      byGroup.set(label, { label, remaining, level: remaining >= 50 ? 'ok' : remaining >= 20 ? 'mid' : 'low', details: [detail] });
-    } else {
-      prev.details.push(detail);
-      if (remaining < prev.remaining) {
-        prev.remaining = remaining;
-        prev.level = remaining >= 50 ? 'ok' : remaining >= 20 ? 'mid' : 'low';
-      }
-    }
+    if (!byGroup.has(label)) byGroup.set(label, []);
+    byGroup.get(label).push(w);
   }
-  return [...byGroup.values()].slice(0, 3).map(({ label, remaining, level, details }) => ({
-    label,
-    remaining,
-    level,
-    title: details.join(' · '),
+  return [...byGroup.entries()]
+    .sort(([a], [b]) => {
+      const ra = quotaGroupRank(a);
+      const rb = quotaGroupRank(b);
+      if (ra !== rb) return ra - rb;
+      return a.localeCompare(b, 'tr');
+    })
+    .map(([label, groupWins]) => {
+      const periods = collapsePeriodWindows(groupWins);
+      const minRemaining = Math.min(...periods.map(p => p.remaining));
+      return {
+        label,
+        order: quotaGroupRank(label),
+        remaining: minRemaining,
+        level: minRemaining >= 50 ? 'ok' : minRemaining >= 20 ? 'mid' : 'low',
+        periods,
+      };
+    });
+}
+
+export function formatAccountQuotaSummary(snapshot) {
+  const groups = formatAccountQuotaGroups(snapshot);
+  if (!groups.length) return [];
+  if (snapshot?.scope !== 'model') {
+    return groups[0].periods.slice(0, 3).map(item => ({
+      label: item.label,
+      remaining: item.remaining,
+      level: item.level,
+      name: item.name,
+      resetsAt: item.resetsAt,
+      title: `${item.fullLabel}: %${item.remaining} kalan`,
+    }));
+  }
+  return groups.slice(0, 3).map(group => ({
+    label: group.label,
+    remaining: group.remaining,
+    level: group.level,
+    periods: group.periods,
+    title: group.periods.map(p => `${group.label} · ${p.fullLabel}: %${p.remaining}`).join(' | '),
   }));
 }
 
 export function formatCompactQuotaWindows(snapshot, modelId = '') {
-  const wins = quotaWindows(snapshot, modelId);
-  const seen = new Map();
-  for (const w of wins) {
-    const label = quotaWindowShortLabel(w);
-    const remaining = Math.round(w.remaining);
-    const level = remaining >= 50 ? 'ok' : remaining >= 20 ? 'mid' : 'low';
-    const prev = seen.get(label);
-    if (!prev || remaining < prev.remaining) {
-      seen.set(label, { label, remaining, level, name: w.name });
-    }
-  }
-  return [...seen.values()];
+  const wins = sortQuotaWindows(quotaWindows(snapshot, modelId), snapshot);
+  return collapsePeriodWindows(wins).map(({ label, fullLabel, remaining, level, name, resetsAt }) => ({
+    label,
+    fullLabel,
+    remaining,
+    level,
+    name,
+    resetsAt,
+  }));
 }
 
 export function normalizeDisplayMode(mode) {

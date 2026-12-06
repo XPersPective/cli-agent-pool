@@ -5,8 +5,8 @@ Bu dosya projenin **tek gerçek kaynağıdır** (Project Brain kullanılmaz). He
 ## 1. Özet
 
 - **Ürün:** Yerel, kimliği doğrulanmış AI CLI'larını (Codex, Claude, Antigravity, Qoder, Qwen, ZCode, MiniMax, Kimi, OpenCode vb.) tek görev havuzunda toplayan bağımsız yerel servis; HTTP API + MCP (stdio), masaüstü panel (`web/`), mobil/masaüstü Remote PWA (`remote/`), web sohbet/tarayıcı aktarımı, ajan/director yönlendirmesi.
-- **Sürüm:** 2.38.4.
-- **Sürüm kapsamı:** Tek kaynaklı kota durumu senkronizasyonu (Ayarlar/Havuzlar/Katalog), Ayarlar'da satır içi hesap kotası ve hesap sekmesi özeti, sınırlı eşzamanlı Antigravity `/usage` sorgusu, CloudCode `hydrogen`/`neon` eşlemesi ve Remote ücretsiz model etiketleri.
+- **Sürüm:** 2.38.5.
+- **Sürüm kapsamı:** Sabit sıralı profesyonel kota kartları (`Gemini` → `Claude/GPT` → `Argon` ve `5s` → `7g` → `30g` + yenilenme zamanları), `SKILL.md` hizalaması, `v2.38.5` etiketli sürüm yayını ve tüm servis/skill kopyalarının yenilenmesi.
 - **Tek cümlelik hedef:** Servis 7/24 kesintisiz ve sağlıklı çalışsın; verilen görevler gerçekten ve güvenilir şekilde tamamlansın; hesap/giriş kalıcılığı sağlam olsun; panel/remote/web/API/MCP/dokümanlar tek gerçek kaynağa hizalı ve tekrarsız olsun.
 
 ## 2. Kalıcı Mimari Kurallar (Değişmezler)
@@ -122,6 +122,14 @@ Kalan sağlayıcı kabulü [GitHub #2](https://github.com/XPersPective/cli-agent
 - Remote arayüzünde yüzde penceresi olmayan ücretsiz/kredi modelleri için satır içi `Ücretsiz` / `Kredi` / `Kota doldu` etiketleri ve kota kartlarında Türkçe faturalama etiketleri eklendi.
 - Windows yerel doğrulaması: `npm test` 297/297, `npm run check`, `npm run secrets` (124 dosya) ve `npm audit` (0 açık) geçti.
 - GitHub CI Windows ve Ubuntu üzerinde geçti. Windows'ta global CLI, Pool (`127.0.0.1:43127`) ve Remote (`127.0.0.1:43128`) 2.38.4 bildirdi; 42 ajanın skill kopyası ve dört kısayol güncellendi. Canlı sorguda beş etkin Antigravity profilinde (`agy-acc2`, `agy-acc3`, `agy-acc5`, `agy-acc6`, `agy-acc8`) `agy-usage` ile `gemini-4-neon` ve `gemini-4-hydrogen` kotaları (`%49,8`–`%98,9`) okundu; `free` havuzundaki 5 OpenCode modeli `available` doğrulandı. [GitHub CI](https://github.com/XPersPective/cli-agent-pool/actions/runs/47668280022)
+
+### 2.38.5 Sabit sıralı kota kartları, skill hizalaması ve `v2.38.5` etiketli dağıtım
+
+- `web/pool-state.js` içinde `sortQuotaWindows` ve `formatAccountQuotaGroups` tek sıralama/gruplama kaynağı oldu: model kapsamlı hesaplarda her zaman `Gemini` → `Claude/GPT` → `Argon`, her grup ve her model kartında her zaman `5s` (5 saat) → `24s` → `7g` (7 gün) → `30g` sırası korunur ve her pencerenin kendi yenilenme zamanı (`resetsAt`) taşınır.
+- Ayarlar ekranındaki hesap şeridi eşit genişlikli sabit grid kartlarına (`.settings-subs-nav` / `.settings-sub-tab`) dönüştürüldü; her kartta her grup kendi satırında `5s %XX` ve `7g %XX` pencereleriyle hizalı görünür. Seçili hesap panelinde ise her grup kendi alt kartında (`settings-quota-group-card`) çubukları ve yenilenme zamanlarıyla gösterilir.
+- Havuzlarım, Katalog (Normal + Mini görünüm) ve Remote kota kartları aynı paylaşılan sıralı modeli kullanır.
+- `skills/cli-agent-pool/SKILL.md` `/api/quotas` satırı `scope: "model"` davranışı (`docs/agent-api.md` ile birebir) için güncellendi.
+- Windows yerel doğrulaması: `npm test` 297/297, `npm run check`, `npm run secrets` (124 dosya) ve `npm audit` (0 açık) geçti.
 
 ## 9. Sürüm Geçmişi (arşiv)
 

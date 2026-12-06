@@ -14,7 +14,7 @@ import { claudeWindows, antigravityGroupWindows, agyUsageWindows } from '../src/
 import { browserUI, openCliLogin } from '../src/web.js';
 import { ensureInitialized } from '../src/daemon.js';
 import { isCategoryId } from '../web/categories.js';
-import { accountQuotaState, formatAccountQuotaSummary, quotasSignature, memberships, mergeScanDraft, addMembership, quotaWindows, quotaWindowLabel, quotaWindowPercent, modelIssueInfo, quotaMatches, effortLabel, modelFamily, modelIdentity, modelFiltered, isSettingsFiltered, setRouteModelSettingsFilter, unhideModels, sortModels, initialTaskGroup, restoredWorkspace, cleanRouteLabel, toolGroupsForRoutes, filterHierarchy } from '../web/pool-state.js';
+import { accountQuotaState, formatAccountQuotaGroups, formatAccountQuotaSummary, formatCompactQuotaWindows, sortQuotaWindows, quotasSignature, memberships, mergeScanDraft, addMembership, quotaWindows, quotaWindowLabel, quotaWindowPercent, modelIssueInfo, quotaMatches, effortLabel, modelFamily, modelIdentity, modelFiltered, isSettingsFiltered, setRouteModelSettingsFilter, unhideModels, sortModels, initialTaskGroup, restoredWorkspace, cleanRouteLabel, toolGroupsForRoutes, filterHierarchy } from '../web/pool-state.js';
 
 test('adding to an explicit target pool preserves other memberships and validates effort before mutation', () => {
   const model = { group: 'high', defaultEffort: 'high', efforts: ['low', 'medium', 'high'] };
@@ -98,6 +98,32 @@ test('antigravityGroupWindows covers hydrogen/neon on Gemini groups and account 
 
   const summary = formatAccountQuotaSummary({ scope: 'model', windows: wins });
   assert.deepEqual(summary.map(item => [item.label, item.remaining, item.level]), [['Gemini', 62, 'ok'], ['Claude/GPT', 0, 'low']]);
+
+  // Reversed input order (Claude/GPT + weekly first, Gemini + 5h last) must still render in fixed order:
+  // Gemini -> Claude/GPT -> Argon, and within each group: 5s -> 7g.
+  const reversedSnapshot = {
+    scope: 'model',
+    windows: [
+      { name: 'Gemini 4 Argon:weekly', remainingPercent: 80, windowMinutes: 10080, resetsAt: '2026-12-13T00:00:00Z', models: ['gemini-4-argon'] },
+      { name: 'Claude and GPT models:weekly', remainingPercent: 0, windowMinutes: 10080, resetsAt: '2026-12-10T00:00:00Z', models: ['claude', 'gpt'] },
+      { name: 'Claude and GPT models:5h', remainingPercent: 100, windowMinutes: 300, resetsAt: '2026-12-06T22:00:00Z', models: ['claude', 'gpt'] },
+      { name: 'Gemini Models:weekly', remainingPercent: 88.7, windowMinutes: 10080, resetsAt: '2026-12-12T00:00:00Z', models: ['gemini-flash', 'gemini-pro', 'hydrogen', 'neon'] },
+      { name: 'Gemini Models:5h', remainingPercent: 61.5, windowMinutes: 300, resetsAt: '2026-12-06T20:00:00Z', models: ['gemini-flash', 'gemini-pro', 'hydrogen', 'neon'] },
+    ],
+  };
+  const groups = formatAccountQuotaGroups(reversedSnapshot);
+  assert.deepEqual(groups.map(g => g.label), ['Gemini', 'Claude/GPT', 'Argon']);
+  assert.deepEqual(groups[0].periods.map(p => [p.label, p.remaining]), [['5s', 62], ['7g', 89]]);
+  assert.deepEqual(groups[1].periods.map(p => [p.label, p.remaining]), [['5s', 100], ['7g', 0]]);
+  assert.equal(groups[0].periods[0].resetsAt, '2026-12-06T20:00:00Z');
+  assert.deepEqual(formatCompactQuotaWindows(reversedSnapshot, 'gemini-4-neon').map(p => [p.label, p.remaining, p.resetsAt]), [
+    ['5s', 62, '2026-12-06T20:00:00Z'],
+    ['7g', 89, '2026-12-12T00:00:00Z'],
+  ]);
+  assert.deepEqual(sortQuotaWindows(quotaWindows(reversedSnapshot, 'claude-opus-5-5'), reversedSnapshot).map(w => w.name), [
+    'Claude and GPT models:5h',
+    'Claude and GPT models:weekly',
+  ]);
 
   const acctSummary = formatAccountQuotaSummary({
     scope: 'account',
