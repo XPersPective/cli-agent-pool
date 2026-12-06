@@ -1,13 +1,13 @@
-# Director mechanisms (Pool 2.2.0)
+# Director mechanisms
 
 Status: implemented; independent review accepted, 2026-11-05.
-Authoritative cross-repo contract: Project Brain
-`skills/project-brain/references/director-contract.md` (`pb-director/1`).
-Pool remains standalone; no Project Brain runtime dependency.
+The `pb-director/1` contract is implemented entirely inside this repository; the
+caller's own relay document is authoritative for its side of the protocol.
+Pool remains standalone; no external planner or host runtime dependency.
 
 ## Architecture
 
-Project Brain owns relay records, candidate selection, handoff and recovery.
+The caller owns relay records, candidate selection, handoff and recovery.
 Pool owns director execution, verified readiness, deadlines, quota-barrier and
 handoff supervision, secret delivery and terminal exit hooks. Pool has no relay
 table, workspace lock or successor selector. A service watchdog evaluates
@@ -63,7 +63,7 @@ without deadlock. Bare exit 75 retries at most three times (30s apart); exit 75
 with `CAP_WAKE_AT <ISO>` or `CAP_RETRY_AFTER <seconds>` schedules extended wakeups
 (5s..3600s, up to 200 cycles). At startup pending terminal hooks are recovered
 after reconciliation. A crash during an already launched hook is at-most-once
-(never replayed blindly); PB recovery is itself idempotent. Last 2KB redacted
+(never replayed blindly); hook recovery is itself idempotent. Last 2KB redacted
 output is recorded; `CAP_NOTIFY` lines become visible redacted task notifications.
 Hooks never select a successor themselves.
 
@@ -85,9 +85,10 @@ check, secrets and audit. Local install preserves existing runtime data and
 requires no running jobs before service replacement.
 
 
-Acceptance evidence: npm test 157/157; check, secrets and npm audit passed.
-Project Brain integration exercises real HTTP/MCP and Python RPC with a synthetic
-native executor, isolated private data/port 0 and scratch git remote. Verified
-preflight, permission failure, real onExit recovery, failover, takeover/self-ack,
-secret delivery, git commit/local bare push and completion. This is transport and
-lifecycle acceptance; it does not certify a live vendor route's native permissions.
+Acceptance evidence: npm test 157/157 at acceptance time (see the maintenance-plan
+archive for current counts); check, secrets and npm audit passed. Integration
+exercises real HTTP/MCP and RPC with a synthetic native executor, isolated private
+data/port 0 and scratch git remote. Verified preflight, permission failure, real
+onExit recovery, failover, takeover/self-ack, secret delivery, git commit/local
+bare push and completion. This is transport and lifecycle acceptance; it does not
+certify a live vendor route's native permissions.

@@ -1,4 +1,8 @@
 import { isCategoryId } from './categories.js';
+
+// Single terminal-state source for the panel, the remote PWA and the service.
+export const TERMINAL_STATES = new Set(['succeeded', 'failed', 'timed_out', 'cancelled', 'needs_review']);
+
 export function memberships(model) {
   return model.memberships ?? (['high', 'medium', 'low', 'free'].includes(model.group) ? [{ group: model.group, ...(model.defaultEffort ? { effort: model.defaultEffort } : {}) }] : []);
 }

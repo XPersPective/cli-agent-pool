@@ -244,6 +244,15 @@ test('Remote server enforces one-time pairing, cookie auth, chat send, SSE strea
     assert.match(setCookie, /HttpOnly/i);
     assert.match(setCookie, /SameSite=Lax/i);
     const cookieHeader = setCookie.split(';')[0];
+    const headers = { Cookie: cookieHeader };
+    const page = await fetch(`${base}/`, { headers });
+    assert.match(await page.text(), /<script src="\/app\.js" type="module">/);
+    for (const [asset, expected] of [['app.js', /from '\/pool-state\.js'/], ['pool-state.js', /from '\.\/categories\.js'/], ['categories.js', /export const isCategoryId/]]) {
+      const script = await fetch(`${base}/${asset}`, { headers });
+      assert.equal(script.status, 200);
+      assert.match(script.headers.get('content-type'), /^text\/javascript/);
+      assert.match(await script.text(), expected);
+    }
     const webInfo = await fetch(`${base}/r/web/providers`, { headers: { Cookie: cookieHeader } });
     assert.equal((await webInfo.json()).requiresHuman, true);
     const importMedia = (target, Origin = base) => fetch(`${base}/r/web/import`, { method: 'POST',
@@ -922,10 +931,12 @@ test('v2.25.0: project chat runs write without forced execute JSON protocol, no 
         body: JSON.stringify({ path: ws }),
       });
       assert.equal((await favAdd.json()).favoriteFolders.length, 1);
+      // Windows compares these paths case-insensitively; POSIX is exact-match by design.
+      const removedVia = process.platform === 'win32' ? ws.toUpperCase() : ws;
       const sharedRm = await fetch(`http://127.0.0.1:${dynInfo.port}/r/folders/shared`, {
         method: 'POST',
         headers: { Cookie: dynCookie, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'remove', path: ws.toUpperCase() }),
+        body: JSON.stringify({ action: 'remove', path: removedVia }),
       });
       const rmData = await sharedRm.json();
       assert.equal(rmData.favoriteFolders.length, 0);

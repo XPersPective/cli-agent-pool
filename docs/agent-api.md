@@ -27,6 +27,9 @@ Salt-okunur keşif uç noktaları `127.0.0.1` üzerinde ek anahtar gerektirmeden
 | Aynı oturuma takip mesajı | `POST /api/tasks/<id>/follow-up` | `pool_follow_up` / `cli-agent-pool run --after ID` |
 | Rapor dosyasını oku | `GET /api/tasks/<id>/file?file=PATH` | `pool_read_artifact` |
 | Görevi ve kayıtlı çıktısını sil | `DELETE /api/tasks/<id>` | `pool_delete_task` / `cli-agent-pool task ID --delete` |
+| Görev listesi / iptal | `GET /api/tasks?limit=20` · `POST /api/tasks/<id>/cancel` (Bearer token) | `pool_list_tasks` · `pool_cancel_task` |
+| Yetenek sözleşmeleri / bağlantılar | `GET /api/capabilities` · `GET /api/connections` | `pool_capabilities` · `pool_list_connections` |
+| Araç geçidi (herhangi bir pool aracı) | `POST /api/tools/<tool>` (Bearer token) | aynı aracın MCP karşılığı |
 
 Sayfalarda nextOffset varsa sonraki sorgunun offset alanına koyun. Varsayılan
 12, en fazla 40 kayıt; boş sorgular bütün modelleri dökmez. Dış ajanlar yalnız
@@ -48,6 +51,7 @@ doğrudan `pool_submit`. `group` verildiğinde seçim kesinlikle o kategoriyle
 sınırlandırılır (kullanıcının belirttiği kategori her şeyi ezer). Havuz
 kategorilerinde olmayan modeller `MODEL_NOT_IN_POOL` ile reddedilir.
 Desteklenen bir `request.effort` kategori varsayılanını geçersiz kılar.
+Ücretsiz rota şartı için `freeOnly: true` kullanın. Görev kabulünde, yürütme öncesinde ve takip mesajlarında `billing=free` aranır.
 
 ~~~json
 {"prompt":"İstenen değişikliği uygula ve kontrol et.","workspace":"D:/projeler/uygulama","kind":"write","mode":"execute","routeId":"qoder-local","modelId":"Qwen3.8-Flash","clientLabel":"Proje ajanı","submitterDescription":"Uygulama koordinatörü","idempotencyKey":"implement-001"}
@@ -86,20 +90,21 @@ kaldırılır.
 Birden fazla istemci aynı servisi kullanabilir; Pool çalışma klasörü kilidi veya
 karantina (`needs_review`) uygulamaz, eşzamanlı yazma koordinasyonu çağırana
 aittir. Native CLI dosya/komut araçlarını kullanır. Execute raporu JSON
-status, summary, files, checks, research, blockers alanlarıyla istemde 6000
-karakter / tercihen 200 kelime hedefler (ayrıştırıcı tavanı 32.768 karakterdir).
+status, summary, files, checks, research, blockers alanlarından oluşur; özet kısa
+tutulur (girdi/çıktı için karakter tavanı veya varsayılan görev zaman aşımı yoktur).
 Tam protokol ayrıntısı yalnız gerekirse paketli skill references/operations.md
 dosyasında bulunur.
 
 Bağımsız görevler bellek ve kapasite sınırına kadar paralel başlar. Aynı konuşmaya
 takip mesajı sıraya alınır ve önceki CLI kapandıktan sonra kayıtlı oturumdan devam
 eder. Sıradaki mesajı kendi görev kimliğiyle iptal edin. Görevlerin varsayılan
-zaman sınırı yoktur. Çıktılar açıkça silinene kadar saklanır.
+zaman sınırı yoktur. Çıktılar açıkça silinene kadar saklanır; tamamlanan kayıtlar
+otomatik silinmez, temizlik yalnızca seçilen bitmiş çağrıları siler ve aktif
+görevleri korur. Gerekli raporları dışarı kopyalayın; idempotency anahtarları
+kayıt silinene kadar geçerlidir.
 
-Completed tasks expire after 7 days or the most recent 500 completed tasks. Keep needed reports externally; idempotency keys expire with their records. The UI can clear completed history while preserving active tasks.
 
-
-## Director mechanisms (2.2.0)
+## Director mechanisms
 
 `pool_capabilities` discovers `pb-director/1` and optional features. Director
 profile, verified preflight, task linking, deadlines, quota-barrier/handoff
@@ -112,9 +117,10 @@ readPaths, force; returns a cached result or `{id,taskId,state}`. Task retrieval
 exposes `preflight` and `parentTaskId`, including compact mode. Status results
 carry current, ready, checkedAt, retryAfter, error and capability details.
 `pool_preflight_status` reads without a model call (requires Bearer token).
-Worker bridges cannot run preflight/resolve or create director lifecycle hooks;
-a valid running director token can submit a preflight-ready successor (without
-attaching new `onExit`/`secretEnv`) and acknowledge its own takeover.
+Worker bridges cannot run preflight/resolve (`pool_preflight`, `pool_preflight_status`,
+`pool_resolve_task`) or create director lifecycle hooks; a valid running director
+token can submit a preflight-ready successor (without attaching new
+`onExit`/`secretEnv`) and acknowledge its own takeover (`pool_ack_task`).
 
 Director optional fields are `onExit`, `ackDeadlineSeconds`,
 `startDeadlineSeconds`, `idleTimeoutSeconds`, `stopOnQuotaBarrierPercent`,

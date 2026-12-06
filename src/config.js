@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync, lstatSync, realpath
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { isCategoryId, migrateCategories } from '../web/categories.js';
 
@@ -221,20 +222,33 @@ export function configView(directory) {
 
 export function saveConfig(directory, input, revision) {
   const config = configSchema.parse(input);
-  if (configView(directory).revision !== revision) throw new PoolError('CONFIG_CONFLICT', 'Ayarlar başka bir yerde değişti. Yenileyip tekrar kaydedin.');
   const filename = path.join(directory, 'config.json');
-  const temporary = `${filename}.${randomBytes(8).toString('hex')}.tmp`;
-  let descriptor;
+  // Keep the revision check and rename under the same cross-process lock.
+  // SQLite releases its OS locks if a writer exits unexpectedly.
+  const lock = new DatabaseSync(path.join(directory, 'config-write.sqlite'));
   try {
-    descriptor = openSync(temporary, 'wx', 0o600);
-    writeFileSync(descriptor, JSON.stringify(config, null, 2) + '\n');
-    fsyncSync(descriptor); closeSync(descriptor); descriptor = undefined;
-    renameSync(temporary, filename);
+    lock.exec('PRAGMA busy_timeout=2500');
+    try { lock.exec('BEGIN IMMEDIATE'); }
+    catch (error) {
+      if (error.errcode !== 5) throw error; // SQLITE_BUSY
+      throw new PoolError('CONFIG_CONFLICT', 'Ayarlar başka bir yerde kaydediliyor. Yenileyip tekrar kaydedin.');
+    }
+    if (configView(directory).revision !== revision) throw new PoolError('CONFIG_CONFLICT', 'Ayarlar başka bir yerde değişti. Yenileyip tekrar kaydedin.');
+    const temporary = `${filename}.${randomBytes(8).toString('hex')}.tmp`;
+    let descriptor;
+    try {
+      descriptor = openSync(temporary, 'wx', 0o600);
+      writeFileSync(descriptor, JSON.stringify(config, null, 2) + '\n');
+      fsyncSync(descriptor); closeSync(descriptor); descriptor = undefined;
+      renameSync(temporary, filename);
+    } finally {
+      if (descriptor !== undefined) closeSync(descriptor);
+      if (existsSync(temporary)) unlinkSync(temporary);
+    }
+    return config;
   } finally {
-    if (descriptor !== undefined) closeSync(descriptor);
-    if (existsSync(temporary)) unlinkSync(temporary);
+    lock.close();
   }
-  return config;
 }
 
 export function allowedWorkspace(workspace, roots) {

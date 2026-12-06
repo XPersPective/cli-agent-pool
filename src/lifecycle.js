@@ -4,7 +4,9 @@ import { lstatSync } from 'node:fs';
 import { z } from 'zod';
 import { PoolError, redact } from './config.js';
 import { runProcess } from './process.js';
-import { quotaApplies } from '../web/pool-state.js';
+import { quotaApplies, TERMINAL_STATES } from '../web/pool-state.js';
+
+export const terminal = state => TERMINAL_STATES.has(state);
 
 export const lifecycleShape = {
   onExit: z.object({ argv: z.array(z.string().min(1).max(4096).refine(v => !v.includes('\0'))).min(1).max(64), timeoutSeconds: z.number().int().min(1).max(600).default(300) }).strict().optional(),
@@ -16,7 +18,6 @@ export const lifecycleShape = {
   secretEnv: z.record(z.string().regex(/^PB_[A-Z_]{1,32}$/), z.string().min(1).max(4096)).refine(v => Object.keys(v).length <= 16).optional(),
 };
 export const directorFeatures = { contracts: ['pb-director/1'], features: ['directorProfile', 'preflight', 'onExit', 'ack', 'idle', 'secretEnv', 'quotaBarrier', 'wakeAt', 'supersede'] };
-export const terminal = state => ['succeeded', 'failed', 'timed_out', 'cancelled', 'needs_review'].includes(state);
 export const hasLifecycle = request => Object.keys(lifecycleShape).some(key => request[key] !== undefined);
 
 export function validateHook(hook) {

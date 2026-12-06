@@ -130,10 +130,11 @@ export function runProcess({ argv, cwd, input = '', relay = false, extraEnv = {}
     if (settled || stopReason) return;
     stopReason = reason || 'CANCELLED';
     child.stdin.end();
+    // Referenced: the runProcess caller is still awaiting done; the kill must
+    // actually fire even if every other handle drained (one-shot CLI runs).
     killTimer = setTimeout(() => {
       if (!settled) { try { child.kill('SIGKILL'); } catch { /* already exited */ } }
     }, 3000);
-    killTimer.unref?.();
   };
   let timer = null;
   const scheduleTimeout = remaining => {
@@ -186,13 +187,14 @@ export function runProcess({ argv, cwd, input = '', relay = false, extraEnv = {}
       if (settled || exitGraceTimer) return;
       // Guard against a stray descendant holding stdout/stderr pipes open after
       // the supervisor itself has exited, which would otherwise prevent 'close'.
+      // Referenced: done must always resolve; draining the loop here would hang
+      // the awaiting task in single-shot CLI contexts.
       exitGraceTimer = setTimeout(() => {
         if (settled) return;
         try { child.stdout?.destroy(); } catch { /* ignore */ }
         try { child.stderr?.destroy(); } catch { /* ignore */ }
         finish(code);
       }, 1500);
-      exitGraceTimer.unref?.();
     });
     child.once('close', code => {
       finish(code);

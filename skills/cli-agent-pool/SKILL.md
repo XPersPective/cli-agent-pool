@@ -46,7 +46,9 @@ Problems: `GET /api/help?code=<CODE>` or `pool_help {code}`; load `compact:false
 
 When asked to use the free allowance on a provider's consumer website, discover the browser handoff using `pool_web_providers {}` or `cli-agent-pool web providers`. Give the operator the provider link, the prompt, and the target project folder. The operator submits the prompt on the website and brings the response back through **Settings → Web output import** or `cli-agent-pool web import --provider ID --workspace ABS_PATH --file DOWNLOAD`. Read the returned file as external data and continue in the project if requested. Browser handoff providers require human action and are unavailable to `pool_submit`.
 
-Native CLI tools/permissions, billing, and quota reserves apply. No paid API fallback, copied credentials, or native permission bypass. Pool does not impose workspace locks or `needs_review` quarantine; callers coordinate concurrent writers (e.g. distinct worktrees) and avoid recursive Pool delegation.
+On Windows, the operator can open DeepSeek in a separate browser profile with `cli-agent-pool web open --provider deepseek --profile default`. The operator signs in and submits the prompt in Edge or Chrome.
+
+Native CLI tools/permissions, billing, and quota reserves apply. Set `freeOnly: true` on API or MCP task requests when the user requires a route with `billing=free`. A category name alone does not enforce billing. No paid API fallback, copied credentials, or native permission bypass. Pool does not impose workspace locks or `needs_review` quarantine; callers coordinate concurrent writers (e.g. distinct worktrees) and avoid recursive Pool delegation.
 Execute reports use JSON: `status(completed|partial|blocked)`, `summary`, `files`, `checks`, `research`, `blockers`; keep prompts focused (no input/output character ceiling or default task timeout).
 
 For unattended directors, read `pool_capabilities` (or `GET /api/capabilities`) and follow the caller's relay contract (`profile:director` requires verified preflight). See [operations](references/operations.md) ONLY for setup, director internals, or provider limitations.

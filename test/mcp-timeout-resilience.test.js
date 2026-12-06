@@ -309,6 +309,12 @@ test('timeout layers are aligned and Pool.getQuota + cliVersion bound slow probe
   assert.equal(timedOutSnap.networkError, true);
   assert.equal(timedOutSnap.windows[0].remainingPercent, 85);
 
+  const activeTimeouts = () => process.getActiveResourcesInfo().filter(type => type === 'Timeout').length;
+  const timeoutsBefore = activeTimeouts();
+  slowPool.quotaReader = async () => { throw new Error('probe rejected'); };
+  await assert.rejects(slowPool.getQuota('slow-route', true), /probe rejected/);
+  assert.equal(activeTimeouts(), timeoutsBefore, 'a rejected probe must release its referenced deadline');
+
   // 4. cliVersion deduplicates concurrent invocations for the same binary.
   const binDir = makeTempDir(addCleanup, 'pool-cliver-');
   const countFile = path.join(binDir, 'count.txt');

@@ -1,3 +1,5 @@
+import { effortShortLabel, sortEfforts, TERMINAL_STATES } from '/pool-state.js';
+
 (() => {
   'use strict';
 
@@ -9,7 +11,6 @@
   const POOLS_TOOL_KEY = 'remote-pools-tool-filter';
   const ACTIVE_CHAT_KEY = 'remote-active-chat-id';
   const VALID_VIEWS = new Set(['chat', 'chats', 'calls', 'pools', 'settings']);
-  const TERMINAL_STATES = new Set(['succeeded', 'failed', 'timed_out', 'cancelled', 'needs_review']);
 
   const STATE_LABELS = {
     queued: ['Sırada', 'badge-warn'],
@@ -160,33 +161,6 @@
     return '';
   }
 
-  const EFFORT_LABELS = { minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'XHigh', max: 'Max', ultra: 'Ultra' };
-  const EFFORT_ORDER = { minimal: 0, low: 1, medium: 2, high: 3, xhigh: 4, max: 5, ultra: 6 };
-
-  function formatEffortLabel(value) {
-    const key = String(value || '').trim().toLowerCase();
-    if (!key || key === 'default') return '';
-    return EFFORT_LABELS[key] || (key[0].toUpperCase() + key.slice(1));
-  }
-
-  function sortEfforts(efforts) {
-    const seen = new Set();
-    const out = [];
-    for (const raw of Array.isArray(efforts) ? efforts : []) {
-      const val = String(raw || '').trim();
-      if (!val || val === 'default' || seen.has(val)) continue;
-      seen.add(val);
-      out.push(val);
-    }
-    return out.sort((a, b) => {
-      const ia = EFFORT_ORDER[a.toLowerCase()];
-      const ib = EFFORT_ORDER[b.toLowerCase()];
-      if (ia !== undefined && ib !== undefined) return ia - ib;
-      if (ia !== undefined) return -1;
-      if (ib !== undefined) return 1;
-      return a.localeCompare(b, 'en');
-    });
-  }
 
   const DISPLAY_WORDS = {
     gpt: 'GPT', glm: 'GLM', ernie: 'ERNIE', oss: 'OSS', ai: 'AI', cli: 'CLI', api: 'API',
@@ -852,7 +826,7 @@
     if (sel.modelId) {
       const found = findModelObj(sel.routeId, sel.modelId);
       title = cleanDisplayName(found?.name || sel.modelName || sel.modelId, sel.modelId);
-      const effLabel = formatEffortLabel(sel.effort);
+      const effLabel = effortShortLabel(sel.effort);
       if (effLabel) effortText = `— ${effLabel}`;
       providerText = found?.toolLabel ? `· ${found.toolLabel}` : '';
       if (found?.quotaWindows?.length) {
@@ -1091,7 +1065,7 @@
     ]);
 
     const cleanModelLabel = cleanDisplayName(msg.reportedModel || msg.modelId || 'Otomatik', msg.modelId);
-    const effLabel = formatEffortLabel(msg.effort);
+    const effLabel = effortShortLabel(msg.effort);
     const modelText = effLabel ? `${cleanModelLabel} — ${effLabel}` : cleanModelLabel;
 
     const bodyNodes = [
@@ -1508,7 +1482,7 @@
                     m.toolLabel ? el('span', { className: 'tool-pill', text: m.toolLabel }) : null,
                     subscriptionText(m) ? el('span', { className: 'sub-pill', text: subscriptionText(m) }) : null,
                   ]),
-                  sortedEff.length ? el('div', { className: 'model-row-sub', text: `efor: ${sortedEff.map(formatEffortLabel).join(' · ')}` }) : null,
+                  sortedEff.length ? el('div', { className: 'model-row-sub', text: `efor: ${sortedEff.map(effortShortLabel).join(' · ')}` }) : null,
                 ]),
                 el('div', { className: 'pool-mgmt-actions' }, [
                   renderInlineQuotaTags(m),
@@ -1581,7 +1555,7 @@
             subscriptionText(m) ? el('span', { className: 'sub-pill', text: subscriptionText(m) }) : null,
             ...[...memberGroups].map(g => el('span', { className: 'badge', text: state.pools.find(p => p.id === g)?.label || g })),
           ]),
-          sortedEff.length ? el('div', { className: 'model-row-sub', text: `efor: ${sortedEff.map(formatEffortLabel).join(' · ')}` }) : null,
+          sortedEff.length ? el('div', { className: 'model-row-sub', text: `efor: ${sortedEff.map(effortShortLabel).join(' · ')}` }) : null,
         ]),
         el('div', { className: 'pool-mgmt-actions' }, [
           renderInlineQuotaTags(m),
@@ -1743,7 +1717,7 @@
     const poolLabel = state.pools.find(p => p.id === sel.group)?.label || sel.group || 'Otomatik';
     const found = findModelObj(sel.routeId, sel.modelId);
     const cleanName = found ? cleanDisplayName(found.name || found.modelId, found.modelId) : (sel.modelName ? cleanDisplayName(sel.modelName, sel.modelId) : 'Havuzdan otomatik');
-    const effLabel = formatEffortLabel(sel.effort);
+    const effLabel = effortShortLabel(sel.effort);
     const left = el('div', { className: 'picker-selected-left' }, [
       el('strong', { text: '✓' }),
       el('span', { className: 'badge', text: poolLabel }),
@@ -1808,7 +1782,7 @@
           effRow.appendChild(el('button', {
             type: 'button',
             className: `effort-pill${state.selection.effort === eff ? ' active' : ''}`,
-            text: formatEffortLabel(eff),
+            text: effortShortLabel(eff),
             onClick: () => {
               state.selection.effort = eff;
               saveSelection();

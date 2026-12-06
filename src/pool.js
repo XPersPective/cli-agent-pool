@@ -280,11 +280,13 @@ export class Pool {
       if (this.quotaTimeoutMs > 0) {
         let timer;
         const timedOut = Symbol('quota_timeout');
+        // Referenced on purpose: a caller is awaiting this race; an unreferenced
+        // timer lets the event loop drain first and orphans the awaiter forever
+        // (single-shot CLI runs without a listening server).
         const winner = await Promise.race([
           probe,
-          new Promise(resolve => { timer = setTimeout(() => resolve(timedOut), this.quotaTimeoutMs); timer.unref?.(); }),
-        ]);
-        clearTimeout(timer);
+          new Promise(resolve => { timer = setTimeout(() => resolve(timedOut), this.quotaTimeoutMs); }),
+        ]).finally(() => clearTimeout(timer));
         if (winner === timedOut) {
           // Keep background probe error-handled so it never causes an unhandled rejection.
           void probe.then(late => {
@@ -352,9 +354,10 @@ export class Pool {
       const work = Promise.allSettled(toAwait);
       if (maxWaitMs > 0) {
         let timer;
+        // Referenced like getQuota's race timer: submission awaits this race.
         await Promise.race([
           work,
-          new Promise(resolve => { timer = setTimeout(resolve, maxWaitMs); timer.unref?.(); }),
+          new Promise(resolve => { timer = setTimeout(resolve, maxWaitMs); }),
         ]);
         clearTimeout(timer);
       } else {

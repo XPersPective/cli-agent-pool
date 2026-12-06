@@ -29,8 +29,9 @@ Insufficient balance (1008) is a balance/quota error. No implicit API fallback.
 ZCode account-only projection excludes personal API providers. Its installed CLI
 must actually provision the requested Individual/Starter account; missing account
 models return MODEL_UNAVAILABLE. Never substitute another provider/plan silently.
-Freebuff is an interactive MCP client; installed 0.2.35 has no supported headless
-worker model/output contract. Do not extract private desktop endpoints/credentials.
+External MCP clients are ordinary stdio/HTTP clients of this service; no host has
+a privileged headless contract and private desktop endpoints/credentials are never
+extracted.
 
 Owner-hidden models and disabled routes stay excluded from both discovery and
 execution. Removing category membership keeps catalog availability. Effort per
@@ -46,9 +47,9 @@ preserving task identity and resume information.
 Execute final report has six required fields: status(completed|partial|blocked),
 summary, files:[{path,change}], checks:[{command,outcome:passed|failed|not_run}],
 research:[{source,finding}], blockers:[string]. Use empty arrays when absent;
-prompt target 200 words / 6000 characters (parser accepts up to 32,768 characters).
-Invalid/partial reports retain evidence. Retrieve full task only when compact
-diagnostics are insufficient.
+keep the summary short — there is no input/output character ceiling or default
+task timeout. Invalid/partial reports retain evidence. Retrieve full task only
+when compact diagnostics are insufficient.
 
 
 ## Director execution (pb-director/1)
@@ -57,7 +58,7 @@ Query pool_capabilities before sending optional fields. Owner sessions may run
 pool_preflight {routeId,modelId?,effort?,workspace,readPaths?,capabilities?} or:
 
 ~~~sh
-cli-agent-pool preflight --route ROUTE --model MODEL --workspace "/project" --read-path "/skills/project-brain"
+cli-agent-pool preflight --route ROUTE --model MODEL --workspace "/project" --read-path "/absolute/skills-library"
 ~~~
 
 Poll returned id via pool_get_task and inspect preflight.ready, or query

@@ -11,14 +11,13 @@ import { promisify } from 'node:util';
 import { allowedWorkspace, configView, dataDirectory, PoolError } from '../src/config.js';
 import { ensureDaemon, ensureInitialized, managementRequest, scheduleServiceRestart } from '../src/daemon.js';
 import { pickWindowsFolder } from '../src/web.js';
-import { quotaApplies, cleanModelDisplayName, sortEfforts } from '../web/pool-state.js';
+import { quotaApplies, cleanModelDisplayName, sortEfforts, TERMINAL_STATES } from '../web/pool-state.js';
 import { version } from '../src/version.js';
 import { qrSvg } from './qr.js';
 import { buildCompactPrompt, RemoteStore } from './store.js';
 
 const execFileAsync = promisify(execFile);
 const publicDir = fileURLToPath(new URL('./public', import.meta.url));
-const TERMINAL_STATES = new Set(['succeeded', 'failed', 'timed_out', 'cancelled', 'needs_review']);
 const SKIP_DIRS = new Set(['$RECYCLE.BIN', 'System Volume Information', 'node_modules', '.git', '.hg', '.svn']);
 
 export function findTailscaleExecutable() {
@@ -437,6 +436,8 @@ export function createRemoteServer({
     ['/', ['text/html; charset=utf-8', () => readFileSync(path.join(publicDir, 'index.html'))]],
     ['/style.css', ['text/css; charset=utf-8', () => readFileSync(path.join(publicDir, 'style.css'))]],
     ['/app.js', ['text/javascript; charset=utf-8', () => readFileSync(path.join(publicDir, 'app.js'))]],
+    ['/pool-state.js', ['text/javascript; charset=utf-8', () => readFileSync(new URL('../web/pool-state.js', import.meta.url))]],
+    ['/categories.js', ['text/javascript; charset=utf-8', () => readFileSync(new URL('../web/categories.js', import.meta.url))]],
     ['/web-transfer.js', ['text/javascript; charset=utf-8', () => readFileSync(new URL('../web/web-transfer.js', import.meta.url))]],
     ['/manifest.webmanifest', ['application/manifest+json; charset=utf-8', () => readFileSync(path.join(publicDir, 'manifest.webmanifest'))]],
     ['/icon.svg', ['image/svg+xml; charset=utf-8', () => readFileSync(path.join(publicDir, 'icon.svg'))]],

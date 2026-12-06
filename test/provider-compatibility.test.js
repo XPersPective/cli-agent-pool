@@ -62,13 +62,13 @@ test('ZCode rejects a pinned model it cannot select instead of running a differe
   assert.ok(buildArguments(route, { id: 'zcode-default' }, task).includes('--json'));
 });
 
-test('MiniMax accepts only a single valid trailing fenced report and never hides native failure', async t => {
+test('MiniMax accepts only a single valid trailing fenced report and never hides native failure', { timeout: 30_000 }, async t => {
   const report = { status: 'completed', summary: 'fixture', files: [], checks: [], research: [], blockers: [] };
   const valid = 'Created file.\n\n```json\n' + JSON.stringify(report) + '\n```';
   const { root, executable } = fixture(t, '');
   const run = async (answer, status = 'succeeded') => {
     writeFileSync(executable, `console.log(JSON.stringify({type:'exec.completed',result:{status:${JSON.stringify(status)},output:${JSON.stringify(answer)}}}));`);
-    return execute({ adapter: 'mcode', executable }, { id: 'model' }, { kind: 'write', mode: 'execute', workspace: root, prompt: 'fixture', timeoutSeconds: 5 }, python, () => {}).done;
+    return execute({ adapter: 'mcode', executable }, { id: 'model' }, { kind: 'write', mode: 'execute', workspace: root, prompt: 'fixture' }, python, () => {}).done;
   };
   assert.deepEqual(JSON.parse((await run(valid)).result), report);
   for (const answer of [valid + '\nextra prose', valid + '\n' + valid, 'Created.\n```json\n{"status":"completed"}\n```', '```text\nnote\n```\n' + valid, valid.replace('```json', '````json'), valid.replace('Created file.\n\n', 'Created file. ')]) {

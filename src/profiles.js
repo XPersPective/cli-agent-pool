@@ -147,9 +147,8 @@ export function wslUriToWindows(uri) {
 }
 
 function windowsUriToWsl(uri) {
-  try { return windowsToWsl(fileURLToPath(uri)); } catch { /* not a Windows file URI */ }
-  const decoded = /^file:\/\/\/([a-zA-Z])(?:%3A|:)\/(.*)$/i.exec(uri || '');
-  return decoded ? windowsToWsl(`${decoded[1]}:/${decodeURIComponent(decoded[2])}`) : null;
+  try { return windowsToWsl(fileURLToPath(uri, { windows: true })); }
+  catch { return null; }
 }
 
 const encodeWslUri = linuxPath => `file://${linuxPath.split('/').map(encodeURIComponent).join('/')}`;
