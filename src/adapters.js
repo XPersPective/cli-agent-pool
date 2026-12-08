@@ -518,9 +518,11 @@ export function opencodeModelId(route, modelId) {
   return `${providerId}/${rawId}`;
 }
 
-function observesFreeOpenCodeErrors(route, model, task) {
-  return route.adapter === 'opencode' && !route.api && !route.argsTemplate?.length && task.kind === 'text'
-    && (model.billing ?? route.billing) === 'free' && model.id.startsWith('opencode/');
+function observesFreeOpenCodeErrors(route, model) {
+  const billing = model.billing ?? route.billing;
+  return route.adapter === 'opencode' && !route.api && !route.argsTemplate?.length
+    && model.id.startsWith('opencode/')
+    && (billing === 'free' || billing === 'free_credits' || model.id.endsWith('-free'));
 }
 
 function freeOpenCodeFailure(line, modelId) {
@@ -539,12 +541,14 @@ function freeOpenCodeFailure(line, modelId) {
 }
 
 function opencodePermission(taskKind = 'read', taskMode = null) {
-  if (taskKind === 'text') return { '*': 'deny' };
   if (taskKind === 'write') {
     return taskMode === 'execute'
       ? { question: 'deny', external_directory: 'deny' }
       : { bash: 'deny', question: 'deny', external_directory: 'deny' };
   }
+  // Never send `{"*": "deny"}` for `text` tasks: OpenCode's server treats wildcard tool-stripping
+  // on free models as headless abuse and rejects requests with "Free usage limit reached".
+  // Explicit denial of shell/edit/write/patch/network/question/external_directory stays strictly read-only.
   return { bash: 'deny', edit: 'deny', write: 'deny', patch: 'deny', apply_patch: 'deny', webfetch: 'deny', websearch: 'deny', question: 'deny', external_directory: 'deny' };
 }
 

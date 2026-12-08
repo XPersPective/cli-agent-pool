@@ -73,7 +73,15 @@ test('adapter permission tightening: aider omits --yes-always and opencode denie
 
   const ocRoute = { id: 'oc-1', adapter: 'opencode', executable: process.execPath, enabled: true, billing: 'free', models: [{ id: 'm1', alias: 'M1', kinds: ['text', 'read', 'write'] }] };
   const textPerms = JSON.parse(routeEnvironment(ocRoute, undefined, 'text').OPENCODE_CONFIG_CONTENT).permission;
-  assert.equal(textPerms['*'], 'deny');
+  assert.equal(textPerms['*'], undefined);
+  assert.equal(textPerms.bash, 'deny');
+  assert.equal(textPerms.edit, 'deny');
+  assert.equal(textPerms.write, 'deny');
+  assert.equal(textPerms.patch, 'deny');
+  assert.equal(textPerms.apply_patch, 'deny');
+  assert.equal(textPerms.webfetch, 'deny');
+  assert.equal(textPerms.websearch, 'deny');
+  assert.equal(textPerms.external_directory, 'deny');
   const readPerms = JSON.parse(routeEnvironment(ocRoute, undefined, 'read').OPENCODE_CONFIG_CONTENT).permission;
   assert.equal(readPerms.patch, 'deny');
   assert.equal(readPerms.apply_patch, 'deny');

@@ -689,7 +689,7 @@ export class Pool {
             return window;
           });
           if (!matched) updatedWindows.push({ name: `${model.id}:exhausted`, remainingPercent: 0, models: [model.id] });
-          const scope = previous?.scope || (route.adapter === 'agy' ? 'model' : 'account');
+          const scope = previous?.scope || ((route.adapter === 'agy' || route.adapter === 'opencode') ? 'model' : 'account');
           const status = scope === 'model'
             ? (accountQuotaState(updatedWindows) === 'quota_exhausted' ? 'rate_limited' : 'available')
             : 'rate_limited';
@@ -712,13 +712,26 @@ export class Pool {
           note: 'Son CLI çağrısı oturum/yetki hatası döndürdü; yeniden giriş yapın.',
         });
       }
-      if (!outcome.error && route.adapter === 'qwen' && this.store.quota(route.id)?.source === 'cli-run-rejection') {
+      if (!outcome.error) {
         const previous = this.store.quota(route.id);
-        this.store.saveQuota(route.id, {
-          connection: route.id, adapter: route.adapter, billing: route.billing,
-          status: 'unknown', auth: previous.auth, windows: [], source: 'cli-run-success',
-          observedAt: new Date().toISOString(), note: 'Son gerçek CLI çağrısı başarılı; Qwen kalan kota yüzdesi bildirmiyor.',
-        });
+        if (route.adapter === 'qwen' && previous?.source === 'cli-run-rejection') {
+          this.store.saveQuota(route.id, {
+            connection: route.id, adapter: route.adapter, billing: route.billing,
+            status: 'unknown', auth: previous.auth, windows: [], source: 'cli-run-success',
+            observedAt: new Date().toISOString(), note: 'Son gerçek CLI çağrısı başarılı; Qwen kalan kota yüzdesi bildirmiyor.',
+          });
+        } else if (previous?.source === 'cli-run-rejection' && previous.scope === 'model' && Array.isArray(previous.windows)) {
+          const remainingWindows = previous.windows.filter(window => window.name !== `${model.id}:exhausted`);
+          if (remainingWindows.length !== previous.windows.length) {
+            this.store.saveQuota(route.id, {
+              ...previous,
+              status: remainingWindows.length && accountQuotaState(remainingWindows) === 'quota_exhausted' ? 'rate_limited' : 'available',
+              windows: remainingWindows,
+              source: 'cli-run-success',
+              observedAt: new Date().toISOString(),
+            });
+          }
+        }
       }
       await handle.beforeSettle?.({ ...outcome, cancelled: handle.cancelled });
       if (handle.cancelled) this.store.update(task.id, 'cancelled', null, handle.cancelReason || 'CANCELLED');

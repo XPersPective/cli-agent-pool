@@ -235,6 +235,37 @@ test('Qwen quota rejection is shown without blocking other provider accounts, th
   assert.equal(store.quota('qwen').status, 'unknown');
 });
 
+test('OpenCode quota rejection is model-scoped so sibling models stay selectable and clears on recovery', async t => {
+  const root = mkdtempSync(path.join(tmpdir(), 'pool-opencode-quota-'));
+  const config = configSchema.parse({ selectionMode: 'auto', workspaceRoots: [root], routes: [{
+    id: 'opencode-local', adapter: 'opencode', executable: process.execPath, billing: 'free_credits', enabled: true, trustedSettings: true,
+    models: [
+      { id: 'opencode/deepseek-v4.1-flash-free', alias: 'DeepSeek', group: 'free', billing: 'free', kinds: ['text', 'read'] },
+      { id: 'opencode/hy4-flash-free', alias: 'Hy4', group: 'free', billing: 'free', kinds: ['text', 'read'] },
+    ],
+  }] });
+  const store = new Store(':memory:');
+  let failDeepSeek = true;
+  const pool = new Pool(config, store, {
+    directory: root, checkAuth: async () => {},
+    execute: (_route, model) => ({
+      cancel() {},
+      done: Promise.resolve(failDeepSeek && model.id === 'opencode/deepseek-v4.1-flash-free' ? { error: 'QUOTA_EXHAUSTED' } : { result: 'OK' }),
+    }),
+  });
+  t.after(async () => { await pool.close(); store.close(); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
+  const first = pool.submit({ kind: 'text', group: 'free', routeId: 'opencode-local', modelId: 'opencode/deepseek-v4.1-flash-free', prompt: 'test', workspace: root, idempotencyKey: 'oc-quota-fail-01' });
+  for (let i = 0; i < 40 && pool.get(first.id).state !== 'failed'; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(pool.get(first.id).error, 'QUOTA_EXHAUSTED');
+  const snap = store.quota('opencode-local');
+  assert.equal(snap.scope, 'model');
+  assert.equal(pool.select({ kind: 'text', group: 'free', routeId: 'opencode-local' }).selected.id, 'opencode/hy4-flash-free');
+  failDeepSeek = false;
+  const recovered = pool.submit({ kind: 'text', group: 'free', routeId: 'opencode-local', modelId: 'opencode/hy4-flash-free', prompt: 'test', workspace: root, idempotencyKey: 'oc-quota-ok-01' });
+  for (let i = 0; i < 40 && pool.get(recovered.id).state !== 'succeeded'; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(pool.get(recovered.id).state, 'succeeded');
+});
+
 test('MiniMax Code account credits are not blocked by an absent Token Plan', async t => {
   const root = mkdtempSync(path.join(tmpdir(), 'pool-mcode-credits-'));
   const makePool = billing => {

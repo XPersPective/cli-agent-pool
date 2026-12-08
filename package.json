@@ -1,6 +1,6 @@
 {
   "name": "cli-agent-pool",
-  "version": "2.38.6",
+  "version": "2.38.7",
   "private": false,
   "type": "module",
   "files": [
