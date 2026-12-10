@@ -35,6 +35,8 @@ export const serviceHelpActions = {
   SHELL_SHIM_DENIED: ['Shell shims (.cmd/.bat/.ps1) are rejected; owner selects the real .exe or JavaScript entry file.', 'pool_list_connections', { retryable: false, failoverEligible: true }],
 
   AUTH_REQUIRED: ['Complete native CLI login for the route, then query its quota/status.', 'pool_get_quotas', { retryable: false, failoverEligible: true }],
+  VERIFICATION_REQUIRED: ['Google holds this Antigravity account for account verification. The owner opens the accounts.google.com link shown in Settings (Doğrula), completes it in the browser, then the route is re-checked; other accounts stay usable.', 'pool_quota_overview', { retryable: false, failoverEligible: true }],
+  QUOTA_COOLDOWN: ['The provider rejected this model family with a third-party or individual limit that quota APIs do not show. Pool skips the family on that account until resetsAt; use another account or model family.', 'pool_quota_overview', { retryable: false, failoverEligible: true, transient: true }],
   MODEL_UNAVAILABLE: ['Query pool_list_pools; native CLI may not expose the requested model/account.', 'pool_list_pools', { retryable: false, failoverEligible: true }],
   BILLING_UNCONFIRMED: ['Owner must configure the route billing/account in Settings.', 'pool_list_pools', { retryable: false, failoverEligible: true }],
   SUBSCRIPTION_REQUIRED: ['The native provider reports a missing plan; complete native login/plan setup.', 'pool_get_quotas', { retryable: false, failoverEligible: true }],

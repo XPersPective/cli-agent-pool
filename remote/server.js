@@ -268,8 +268,9 @@ function enrichModel(model, routeWindowsByRoute, routeMetaByRoute = new Map()) {
     toolLabel: toolLabelFor(adapter),
     email: model.email || meta.email || '',
     account: model.account || meta.account || '',
+    accountLabel: model.accountLabel || meta.accountLabel || '',
     billing: model.billing || meta.billing || '',
-    quotaStatus: ['auth_required', 'duplicate_account'].includes(meta.quotaStatus)
+    quotaStatus: ['auth_required', 'verification_required', 'duplicate_account'].includes(meta.quotaStatus)
       ? meta.quotaStatus
       : (model.quota?.status || meta.quotaStatus || ''),
     effort: cleanEffort,
@@ -840,7 +841,7 @@ export function createRemoteServer({
           // Build route metadata map (toolLabel, email, account, billing)
           const routeMetaByRoute = new Map();
           for (const c of connections) {
-            routeMetaByRoute.set(c.id, { adapter: c.adapter || '', email: c.email || '', account: c.account || '', billing: c.billing || '' });
+            routeMetaByRoute.set(c.id, { adapter: c.adapter || '', email: c.email || '', account: c.account || '', accountLabel: c.accountLabel || '', billing: c.billing || '' });
           }
           for (const q of quotas) {
             const prev = routeMetaByRoute.get(q.routeId) || {};
@@ -848,6 +849,7 @@ export function createRemoteServer({
               adapter: prev.adapter || q.adapter || '',
               email: prev.email || q.email || '',
               account: prev.account || q.account || '',
+              accountLabel: q.accountLabel || prev.accountLabel || '',
               billing: prev.billing || q.billing || '',
               quotaStatus: q.status || prev.quotaStatus || '',
             });
@@ -867,7 +869,7 @@ export function createRemoteServer({
                 : [];
               if (wins.length) routeWindowsByRoute.set(q.routeId, wins);
               const meta = routeMetaByRoute.get(q.routeId) || {};
-              return { ...q, toolLabel: toolLabelFor(q.adapter || meta.adapter), email: q.email || meta.email || '', windows: wins };
+              return { ...q, toolLabel: toolLabelFor(q.adapter || meta.adapter), email: q.email || meta.email || '', accountLabel: q.accountLabel || meta.accountLabel || '', windows: wins };
             });
           }
 
@@ -908,6 +910,7 @@ export function createRemoteServer({
               toolLabel: toolLabelFor(meta.adapter),
               email: meta.email || '',
               account: meta.account || '',
+              accountLabel: t.accountLabel || meta.accountLabel || '',
             };
           });
           tasks.sort((a, b) => Number(!TERMINAL_STATES.has(b.state)) - Number(!TERMINAL_STATES.has(a.state)));
@@ -1274,6 +1277,7 @@ export function createRemoteServer({
                   toolLabel: toolLabelFor(found.adapter),
                   email: found.email || '',
                   account: found.account || '',
+                  accountLabel: found.accountLabel || '',
                   billing: found.billing || '',
                 };
                 routeMetaCache.set(submitted.routeId, routeMeta);
@@ -1306,6 +1310,7 @@ export function createRemoteServer({
             toolLabel: routeMeta.toolLabel,
             email: routeMeta.email,
             account: routeMeta.account,
+            accountLabel: routeMeta.accountLabel || submitted.accountLabel || '',
             billing: routeMeta.billing,
             workspace: hasProject ? canonicalWorkspace : '',
             group: submitted.group || reqGroup || null,

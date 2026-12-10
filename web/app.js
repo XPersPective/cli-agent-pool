@@ -22,6 +22,13 @@ import {
   unhideModels,
   sortModels,
   cleanRouteLabel,
+  accountLabel,
+  ADAPTER_LABELS,
+  adapterDisplayName,
+  formatObservedAgo,
+  formatResetPhrase,
+  formatAccountCompactBars,
+  validateGoogleVerificationUrl,
   toolGroupsForRoutes,
   filterHierarchy,
   quotasSignature,
@@ -59,26 +66,7 @@ const billingLabels = {
   unknown: 'Doğrulanmadı',
 };
 const activeBillings = new Set(['subscription', 'token_plan', 'free_credits', 'free', 'paid_api']);
-const adapterLabels = {
-  codex: 'Codex',
-  claude: 'Claude',
-  opencode: 'OpenCode',
-  zcode: 'ZCode',
-  qwen: 'Qwen',
-  mcode: 'MiniMax Code',
-  mmx: 'MiniMax CLI',
-  kimi: 'Kimi',
-  mimo: 'MiMo',
-  qoder: 'Qoder',
-  agy: 'Antigravity',
-  omniroute: 'OmniRoute',
-  lmstudio: 'LM Studio',
-  ollama: 'Ollama',
-  hermes: 'Hermes',
-  aider: 'Aider',
-  kilocode: 'Kilo',
-  custom: 'Özel araç',
-};
+const adapterLabels = ADAPTER_LABELS;
 const groupLabels = {
   __all__: 'Tümünü Göster',
   high: 'Yüksek',
@@ -903,6 +891,60 @@ function settingField(label, value, update, choices, markDirty = true) {
   return wrapper;
 }
 
+// Status text of an account card: the specific problem, never a generic "Sorunlu".
+function accountStatus(iss) {
+  if (iss.isDisabled) return ['Kapalı', 'subtle'];
+  if (iss.state === 'verification_required') return ['Google hesap doğrulaması gerekli', 'error'];
+  if (iss.state === 'auth_error') return ['Giriş gerekli', 'error'];
+  if (iss.isError) return [iss.badge || 'Sorunlu', 'error'];
+  if (iss.isUnknown) return ['Kota bilinmiyor', 'warn'];
+  if (iss.state === 'quota_partial') return ['Kısmi', 'warn'];
+  return ['Etkin', 'ok'];
+}
+
+function normalizeResetTime(value) {
+  return typeof value === 'number' && value < 1e12 ? value * 1000 : value;
+}
+
+// One or two lines: identity · tool · status · observation time, then one mini bar per window
+// ("5 sa: %96 · Yenilenme 08:47"). Wraps cleanly at the 390 px Remote width.
+function compactAccountCard(sub, iss, subQuota, showTool) {
+  const [statusText, statusTone] = accountStatus(iss);
+  const head = element('span', null, 'settings-sub-top');
+  const label = element('span', sub.subscriptionLabel, 'settings-sub-label');
+  label.title = sub.subscriptionLabel;
+  head.append(label);
+  if (showTool) head.append(element('span', adapterDisplayName(sub.route.adapter), 'badge subtle settings-sub-tool'));
+  head.append(element('span', statusText, `badge ${statusTone}`));
+  const ago = formatObservedAgo(subQuota?.observedAt);
+  if (ago) {
+    const agoEl = element('span', ago, 'settings-sub-ago');
+    agoEl.title = `Son gözlem: ${new Date(subQuota.observedAt).toLocaleString('tr-TR')}`;
+    head.append(agoEl);
+  }
+  const rows = element('span', null, 'settings-sub-quota-rows');
+  const bars = iss.state === 'verification_required' || iss.state === 'auth_error' ? [] : formatAccountCompactBars(subQuota);
+  for (const bar of bars) {
+    const line = element('span', null, `settings-sub-quota-line${bar.thirdParty ? ' is-cooldown' : ''}`);
+    const track = element('span', null, 'settings-q-bar');
+    const fill = element('span', null, `settings-q-fill level-${bar.level}`);
+    fill.style.width = `${Math.max(0, Math.min(100, bar.remaining))}%`;
+    track.append(fill);
+    line.append(track, element('span', bar.text, 'settings-q-text'));
+    line.title = bar.resetsAt ? `${bar.text} (${new Date(normalizeResetTime(bar.resetsAt)).toLocaleString('tr-TR')})` : bar.text;
+    rows.append(line);
+  }
+  if (!bars.length) {
+    const info = subQuota?.informational
+      ? (subQuota.balanceUsd != null ? `Bakiye: $${subQuota.balanceUsd.toFixed(2)}` : sub.route.billing === 'free' ? 'Ücretsiz' : 'Hazır')
+      : iss.isDisabled ? 'Devre dışı'
+        : iss.state === 'verification_required' ? 'Ayrıntıda Doğrula düğmesiyle tamamlayın'
+          : iss.isError ? (iss.detail || subQuota?.note || iss.badge) : 'Kota yüzdesi bildirilmiyor';
+    rows.append(element('span', info, 'settings-sub-quota-empty'));
+  }
+  return [head, rows];
+}
+
 function renderSettingsSubscriptionPane(route, sub, email, issue) {
   const pane = element('div', null, 'settings-sub-pane');
 
@@ -910,7 +952,7 @@ function renderSettingsSubscriptionPane(route, sub, email, issue) {
   const sessionBar = element('div', null, 'subscription-session-bar');
   const sessionInfo = element('div', null, 'subscription-session-info');
   sessionInfo.append(
-    element('strong', email || sub.subscriptionLabel, 'subscription-account-title'),
+    element('strong', sub.subscriptionLabel, 'subscription-account-title'),
     element('span', billingLabels[route.billing] || route.billing, 'badge subtle'),
   );
   if (!route.api && route.runtime !== 'wsl' && accountAdapters.has(route.adapter)) {
@@ -969,6 +1011,24 @@ function renderSettingsSubscriptionPane(route, sub, email, issue) {
     ? 'Ödeme / plan türü doğrulanmadan bağlantı etkinleştirilemez.'
     : 'Bağlantıyı etkinleştirir veya kapatır; değişiklik anında kaydedilir.';
   sessionActions.append(enabledToggle.wrap);
+
+  if (issue.state === 'verification_required') {
+    // Opens only a validated https://accounts.google.com link; without one, the official CLI
+    // login window shows Google's verification prompt.
+    const verifyUrl = validateGoogleVerificationUrl(snapshot?.quotas?.[route.id]?.verificationUrl || '');
+    const verifyBtn = button('Doğrula', async () => {
+      if (verifyUrl) {
+        window.open(verifyUrl, '_blank', 'noopener,noreferrer');
+        notice(`${sub.subscriptionLabel}: Google doğrulama sayfası açıldı. Tamamladıktan sonra Kotayı yenile düğmesine basın.`);
+      } else {
+        const result = await call('login', { routeId: route.id });
+        notice(result.message || 'Resmî CLI penceresi açıldı; Google doğrulamasını orada tamamlayın.');
+      }
+    });
+    verifyBtn.classList.add('primary');
+    verifyBtn.title = verifyUrl ? 'Google hesap doğrulamasını tarayıcıda açar (accounts.google.com).' : 'Doğrulama bağlantısı yakalanamadı; resmî CLI penceresini açar.';
+    sessionActions.append(verifyBtn);
+  }
 
   if (!route.api && !['custom', 'lmstudio', 'ollama'].includes(route.adapter)) {
     const q = snapshot?.quotas?.[route.id];
@@ -1058,12 +1118,18 @@ function renderSettingsSubscriptionPane(route, sub, email, issue) {
       'settings-inline-alert warn',
     ));
   }
-  if (accountQuotaErr || (accountQuota?.note && (issue.isError || issue.isUnknown))) {
+  if (issue.state === 'verification_required') {
+    pane.append(element('div', 'Google hesap doğrulaması gerekli: Google bu Antigravity hesabının kullanılmasından önce tarayıcıda doğrulama istiyor. Doğrula düğmesiyle tamamlayın; bu sırada havuz bu hesabı seçmez.', 'settings-inline-alert error'));
+  } else if (accountQuotaErr || (accountQuota?.note && (issue.isError || issue.isUnknown))) {
     pane.append(element('div', accountQuotaErr || accountQuota.note, `settings-inline-alert ${accountQuotaErr || issue.isError ? 'error' : 'warn'}`));
   }
 
   const grid = element('div', null, 'settings-grid');
   grid.append(
+    settingField(route.api ? 'Görünen ad' : 'Görünen ad (boşsa e-posta)', route.label || '', value => {
+      const clean = value.trim().slice(0, 80);
+      if (clean) route.label = clean; else delete route.label;
+    }),
     settingField('Ödeme / plan türü', route.billing, value => {
       route.billing = value;
       const nextLocked = !activeBillings.has(value);
@@ -1483,58 +1549,7 @@ function renderSettingsBody() {
       const subBtn = element('button', null, `settings-sub-tab${isSel ? ' selected' : ''}${iss.isError ? ' has-issue' : ''}${!sub.enabled ? ' is-disabled' : ''}`);
       subBtn.type = 'button';
       subBtn.setAttribute('aria-pressed', String(isSel));
-      const partialQuota = iss.state === 'quota_partial';
-      const statusText = iss.isDisabled ? 'Kapalı' : iss.isError ? 'Sorunlu' : iss.isUnknown ? 'Kota ?' : partialQuota ? 'Kısmi' : 'Etkin';
-      const statusTone = iss.isDisabled ? 'subtle' : iss.isError ? 'error' : iss.isUnknown || partialQuota ? 'warn' : 'ok';
-      const topRow = element('span', null, 'settings-sub-top');
-      const subLabelEl = element('span', sub.subscriptionLabel, 'settings-sub-label');
-      subLabelEl.title = sub.subscriptionLabel;
-      topRow.append(
-        subLabelEl,
-        element('span', statusText, `badge ${statusTone}`),
-      );
-      subBtn.append(topRow);
-
-      const subQuota = snapshot?.quotas?.[sub.id];
-      const groups = formatAccountQuotaGroups(subQuota);
-      const qList = element('span', null, 'settings-sub-quota-rows');
-      if (groups.length) {
-        const showGroupTitle = subQuota?.scope === 'model';
-        for (const grp of groups) {
-          const grpEl = element('span', null, 'settings-sub-quota-block');
-          if (showGroupTitle) {
-            grpEl.append(element('span', grp.label, 'settings-sub-quota-group'));
-          }
-          for (const p of grp.periods) {
-            const lineEl = element('span', null, 'settings-sub-quota-line');
-            const resetShort = formatResetShort(p.resetsAt);
-            lineEl.append(
-              element('span', p.label, 'settings-q-period'),
-              element('span', `%${p.remaining}`, `settings-q-pct level-${p.level}`),
-              element('span', resetShort || '—', 'settings-q-reset'),
-            );
-            const resetFull = formatResetLabel(p.resetsAt);
-            lineEl.title = `${showGroupTitle ? `${grp.label} · ` : ''}${p.fullLabel}: %${p.remaining} kalan${resetFull ? ` · ${resetFull}` : ''}`;
-            grpEl.append(lineEl);
-          }
-          qList.append(grpEl);
-        }
-      } else if (subQuota?.informational) {
-        const lineEl = element('span', null, 'settings-sub-quota-line');
-        const infoText = subQuota.balanceUsd != null
-          ? `$${subQuota.balanceUsd.toFixed(2)}`
-          : sub.route.billing === 'free' ? 'Ücretsiz' : 'Hazır';
-        lineEl.append(
-          element('span', 'Plan', 'settings-q-period'),
-          element('span', infoText, 'settings-q-pct level-ok'),
-          element('span', '', 'settings-q-reset'),
-        );
-        qList.append(lineEl);
-      } else {
-        const hintText = iss.isDisabled ? 'Devre dışı' : iss.isError ? iss.badge : 'Kota bilgisi yok';
-        qList.append(element('span', hintText, 'settings-sub-quota-empty'));
-      }
-      subBtn.append(qList);
+      subBtn.append(...compactAccountCard(sub, iss, snapshot?.quotas?.[sub.id], isAllView));
 
       subBtn.addEventListener('click', () => {
         if (isAllView) {
@@ -2821,6 +2836,47 @@ function renderHidden() {
   );
 }
 
+// New catalog models keep a "Yeni" label until the owner has seen them: once a card is shown,
+// the server flag is cleared and the label stays for the rest of this page session.
+const seenNewModels = new Set();
+let newModelAckTimer = null;
+function catalogStateBadges(route, model) {
+  const key = JSON.stringify([route.id, model.id]);
+  const badges = [];
+  if (model.isNew || seenNewModels.has(key)) {
+    badges.push(element('span', 'Yeni', 'badge new-model'));
+    if (model.isNew && !seenNewModels.has(key)) {
+      seenNewModels.add(key);
+      scheduleNewModelAck();
+    }
+  }
+  if (model.catalogAvailable === false) {
+    const gone = element('span', 'Kullanılamıyor', 'badge warn');
+    gone.title = 'CLI bu modeli artık listelemiyor; kayıt ve havuz üyelikleri korunuyor.';
+    badges.push(gone);
+  }
+  return badges;
+}
+function scheduleNewModelAck() {
+  if (newModelAckTimer) return;
+  newModelAckTimer = setTimeout(() => {
+    newModelAckTimer = null;
+    if (document.hidden || busy || serviceStopped) return;
+    void (async () => {
+      try {
+        const before = structuredClone(baseConfig || settings?.config || {});
+        const res = await call('acknowledge_new_models', {});
+        if (!res?.config) return;
+        const draft = poolDirty && settings?.config ? structuredClone(settings.config) : null;
+        settings = { ...res, config: draft ? mergeScanDraft(res.config, before, draft) : res.config };
+        baseConfig = structuredClone(res.config);
+        poolDirty = Boolean(draft && JSON.stringify(settings.config) !== JSON.stringify(res.config));
+        updateSave();
+      } catch { /* the label returns on the next view and is acknowledged then */ }
+    })();
+  }, 4000);
+}
+
 function modelCard(route, model, member, options = {}) {
   const { hiddenView = false, reasonKey = '', reorderList = null, index = -1, scopeGroup = '', sortSelectId = '', boardKey = '' } = options;
   const row = element('div', null, `model-card ${member ? 'membership-row' : hiddenView ? 'hidden-row' : 'catalog-row'}`);
@@ -2948,12 +3004,12 @@ function modelCard(route, model, member, options = {}) {
       adapterIcon(route.adapter, model.id),
       element('span', adapterLabels[route.adapter] || route.adapter, 'mini-tool-tag'),
     );
-    miniTop.append(check, modelName, toolWrap);
+    miniTop.append(check, modelName, toolWrap, ...catalogStateBadges(route, model));
     if (orderControls) miniTop.append(orderControls);
 
     const miniBottom = element('div', null, 'mini-row-bottom');
-    const mailSpan = element('span', email || subLabel, 'mini-email');
-    mailSpan.title = email || subLabel;
+    const mailSpan = element('span', subLabel, 'mini-email');
+    mailSpan.title = subLabel;
     const quotaWrap = compactQuotaPills(q, model.id, quotaErrors[route.id] || '', issue);
     const miniActions = element('div', null, 'mini-actions');
 
@@ -2992,7 +3048,7 @@ function modelCard(route, model, member, options = {}) {
 
   const accountStack = element('div', null, 'model-account-stack');
   const emailRow = element('div', null, 'model-account-row');
-  emailRow.append(element('span', email || subLabel, email || route.profile ? 'model-email-badge' : 'badge subtle'));
+  emailRow.append(element('span', subLabel, email || route.label ? 'model-email-badge' : 'badge subtle'));
   const accountRow = element('div', null, 'model-account-row');
   accountRow.append(
     element('span', `${adapterLabels[route.adapter] || route.adapter}${route.api ? ' · API' : ''}`, 'model-provider-tag'),
@@ -3012,6 +3068,7 @@ function modelCard(route, model, member, options = {}) {
   if (hiddenView && reasonKey) {
     statusRow.append(element('span', hiddenReasonLabels[reasonKey] || reasonKey, 'badge subtle'));
   }
+  statusRow.append(...catalogStateBadges(route, model));
 
   info.title = `${isMiniExpanded ? 'Mini görünüme dönmek için çift tıklayın · ' : ''}${model.id} · ${adapterLabels[route.adapter] || route.adapter} · ${subLabel}`;
   info.append(titleRow, accountStack);

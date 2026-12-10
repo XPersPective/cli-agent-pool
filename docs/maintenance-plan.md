@@ -5,8 +5,8 @@ Bu dosya projenin **tek gerçek kaynağıdır** (Project Brain kullanılmaz). He
 ## 1. Özet
 
 - **Ürün:** Yerel, kimliği doğrulanmış AI CLI'larını (Codex, Claude, Antigravity, Qoder, Qwen, ZCode, MiniMax, Kimi, OpenCode vb.) tek görev havuzunda toplayan bağımsız yerel servis; HTTP API + MCP (stdio), masaüstü panel (`web/`), mobil/masaüstü Remote PWA (`remote/`), web sohbet/tarayıcı aktarımı, ajan/director yönlendirmesi.
-- **Sürüm:** 2.38.6.
-- **Sürüm kapsamı:** Panel Ayarlar ve Remote'ta "Tümü" + açılır-kapanır araç başlıkları, ilerleme çubuksuz yüzde + yenilenme zamanı satırları ve yinelenen oturum/kota bloklarının temizlenmesi.
+- **Sürüm:** 2.39.0.
+- **Sürüm kapsamı:** Gerçek hesap kimliği (e-posta / görünen ad, `accountLabel`), Google hesap doğrulaması (`VERIFICATION_REQUIRED`), efor eki ve tire sınırlı model–kota eşlemesi, 6 saatlik model keşfi, arka plan kota yenilemesi, üçüncü taraf/bireysel kota bekleme pencereleri ve kompakt Ayarlar hesap kartları.
 - **Tek cümlelik hedef:** Servis 7/24 kesintisiz ve sağlıklı çalışsın; verilen görevler gerçekten ve güvenilir şekilde tamamlansın; hesap/giriş kalıcılığı sağlam olsun; panel/remote/web/API/MCP/dokümanlar tek gerçek kaynağa hizalı ve tekrarsız olsun.
 
 ## 2. Kalıcı Mimari Kurallar (Değişmezler)
@@ -140,6 +140,17 @@ Kalan sağlayıcı kabulü [GitHub #2](https://github.com/XPersPective/cli-agent
 - **Remote hizalaması:** Kotalar sekmesinde de araç filtre çipleri (`Tümü` + araçlar) etkinleştirildi; hesaplar açılır-kapanır araç başlıkları (`quota-tool-group`) altında gruplandı, ilerleme çubuğu ve kart altı tekrar eden düğme satırı kaldırıldı, yenilenme zamanları mobilde doğrudan görünür hale getirildi.
 - Windows yerel doğrulaması: `npm test` 298/298, `npm run check`, `npm run secrets` (124 dosya) ve `npm audit` (0 açık) geçti.
 - GitHub CI Windows ve Ubuntu üzerinde geçti; `v2.38.6` etiketi `origin`'e gönderildi. Windows'ta global CLI, Pool (`127.0.0.1:43127`) ve Remote (`127.0.0.1:43128`) 2.38.6 bildirdi; dört kısayol ve 42 ajanın skill dağıtımı doğrulandı. [GitHub CI](https://github.com/XPersPective/cli-agent-pool/actions/runs/47670798936)
+
+### 2.39.0 Hesap kimliği, Google doğrulaması, kota bekleme pencereleri ve arka plan bakımı
+
+- **Kimlik:** `web/pool-state.js` `accountLabel` tek kaynak: görünen ad → bilinen e-posta → `<Araç> — giriş yapılmamış hesap` ("Abonelik #N"/accN artık görünmez). Rota şemasına `label` ve `email` eklendi (migrasyon geçersiz e-postayı düşürür); `Pool.rememberIdentity` CLI'ın bildirdiği e-postayı revizyon kontrollü kaydeder. `/api/pools`, `catalog`, `model`, `quotas`, `select`, görev ve MCP yanıtlarında `routeId` yanında `accountLabel` var; token'sız HTTP çağrılarında e-posta biçimli etiketler ve `verificationUrl` silinir.
+- **Google doğrulaması:** `/usage` çıktısı ve görev hataları `VERIFICATION_REQUIRED` üretir; URL yalnız `https://accounts.google.com` (userinfo/port yok) ise kabul edilir ve yalnız sahip anlık görüntüsünde tutulur. Yeni yardım kodu, seçim dışlama nedeni, "Google hesap doğrulaması gerekli" rozeti ve Ayarlar'da **Doğrula** düğmesi ("Giriş gerekli"den ayrı).
+- **Model–kota eşlemesi:** efor eki atılır, önce doğrudan kapsam, yoksa tire sınırında önek eşleşmesi; grup pencerelerinin sırası korunur, model adı değiştirilmez.
+- **Keşif ve arka plan:** `src/background.js` açılıştan 20 sn sonra ve ~10 dakikada bir tüm etkin rotaların kotasını (auth_required/verification_required/unknown dahil, agy en çok 2 eşzamanlı), 45 sn sonra ve 6 saatte bir katalogu tarar. Yeni modeller kategorisiz `isNew` ("Yeni"), yetkili katalogdan kaybolanlar `Kullanılamıyor`; elle kategoriler korunur. Kartlar ölçüm zamanını gösterir.
+- **Üçüncü taraf / bireysel kota:** üç sağlayıcı cümlesi ve `Resets in XhYmZs` ayrıştırılır; rota + model ailesi için `cooldown` penceresi (kalan 0, `resetsAt = şimdi + süre`) anlık görüntüyle kalıcı tutulur, seçim yenilenmeye kadar `QUOTA_COOLDOWN` ile atlar, hesap kartında kırmızı satırla görünür.
+- **Kompakt hesap kartları:** kimlik, araç, durum rozeti ve pencere başına mini çubuk + kalan yüzde + ekli olmayan "Yenilenme 08:47" / "Yenilenme 17 Ara" biçimi; kırılgan `turkishTimeSuffix` kaldırıldı. Kart tıklanınca mevcut ayrıntı paneli açılır; panelde **Görünen ad** alanı var.
+- **Görsel kontrol (sandbox):** boş geçici `CLI_AGENT_POOL_HOME` + canlı config kopyası, 43199 portu, tek kullanımlık `pair_ui` bağlantısı, sahte e-postalar ve sahte kota fikstürleri. Ayarlar ve Modeller 1280 px ve 390 px'te incelendi; 390 px'te yatay taşma yok (`scrollWidth = 390`). Sandbox kapatıldı ve silindi.
+- Windows yerel doğrulaması: `npm test` 312/312, `npm run check`, `npm run secrets` (126 dosya) ve `npm audit` (0 açık) geçti. Yeni test dosyası `test/account-identity-quota.test.js` (13 test).
 
 ## 9. Sürüm Geçmişi (arşiv)
 

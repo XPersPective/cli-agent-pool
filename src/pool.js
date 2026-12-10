@@ -4,10 +4,11 @@ import path from 'node:path';
 import { freemem, totalmem } from 'node:os';
 import { readWorkspaceArtifact } from './artifacts.js';
 import { z } from 'zod';
-import { allowedWorkspace, PoolError, nonMeteredBillings, dataDirectory, redact } from './config.js';
+import { allowedWorkspace, PoolError, nonMeteredBillings, dataDirectory, redact, configView, saveConfig } from './config.js';
 import { loadSecret } from './secrets-store.js';
 import { checkAuth, execute, quota, loginCommands, routeAccountEmail } from './adapters.js';
-import { accountQuotaState, modelFiltered, quotaApplies } from '../web/pool-state.js';
+import { accountLabel, accountQuotaState, isEmailLike, matchingQuotaWindows, modelFiltered, quotaApplies } from '../web/pool-state.js';
+import { mergeCooldownWindows } from './quotas.js';
 import { categoryPage } from './catalog.js';
 import { codexControl } from './codex-control.js';
 import { supportsExecution, validateMode, parseExecutionReport } from './task-protocol.js';
@@ -46,6 +47,19 @@ export const taskSchema = z.object({
   ...lifecycleShape,
 }).strict();
 
+// Provider cooldown windows survive a fresh quota read until their reset.
+export function withCooldowns(snapshot, cached, now = Date.now()) {
+  if (!snapshot || !cached?.windows?.length) return snapshot;
+  const windows = mergeCooldownWindows(snapshot.windows || [], cached.windows, now);
+  if (windows.length === (snapshot.windows || []).length && windows.every((window, index) => window === snapshot.windows[index])) return snapshot;
+  const next = { ...snapshot, windows };
+  if (['available', 'rate_limited'].includes(next.status)) {
+    next.scope = next.scope || 'model';
+    if (next.scope === 'model') next.status = accountQuotaState(windows, now) === 'quota_exhausted' ? 'rate_limited' : 'available';
+  }
+  return next;
+}
+
 export function suggestGroup(name) {
   // ponytail: model names only give starting suggestions; unknown families need owner/agent judgement or measured capability data.
   return /\b(astra|opus)\b/i.test(name) ? 'high' : /\b(luna|haiku|flash|mini)\b/i.test(name) ? 'low' : /\b(sol|sonnet)\b/i.test(name) ? 'medium' : null;
@@ -63,6 +77,8 @@ export class Pool {
     this.checkAuth = dependencies.checkAuth || checkAuth;
     this.quotaReader = dependencies.quota || quota;
     this.quotaTimeoutMs = dependencies.quotaTimeoutMs ?? 25_000;
+    // Only the serving process writes learned account e-mails back to config.json.
+    this.persistIdentity = dependencies.persistIdentity === true;
     this.defaultIdleTimeoutSeconds = dependencies.defaultIdleTimeoutSeconds ?? 0;
     if (!Number.isInteger(this.defaultIdleTimeoutSeconds) || this.defaultIdleTimeoutSeconds < 0 || this.defaultIdleTimeoutSeconds > 86400) throw new TypeError('defaultIdleTimeoutSeconds must be between 0 and 86400');
     this.authCacheTtlMs = dependencies.authCacheTtlMs ?? (dependencies.checkAuth ? 0 : 60_000);
@@ -185,8 +201,8 @@ export class Pool {
       // pushed behind every fresh route (this starved codex behind agy alphabetically). Admission
       // (rejectionReason) still trusts only fresh snapshots.
       if (!snap || !Number.isFinite(observed) || Date.now() - observed >= 6 * 3600_000) return 0;
-      if (snap.status === 'auth_required') return -2;
-      const wins = (snap.windows || []).filter(w => quotaApplies(w, model.id) && Number.isFinite(w.remainingPercent));
+      if (snap.status === 'auth_required' || snap.status === 'verification_required') return -2;
+      const wins = matchingQuotaWindows(snap, model.id).filter(w => Number.isFinite(w.remainingPercent));
       if (!wins.length) {
         return snap.status === 'rate_limited' && snap.scope !== 'model' ? -1 : 0;
       }
@@ -315,7 +331,9 @@ export class Pool {
         snapshot = { ...snapshot, status: 'unknown', lastRejectedAt: cached.observedAt, lastRejectedModel: cached.modelId,
           note: `${snapshot.note || ''} Son CLI çağrısı${cached.modelId ? ` (${cached.modelId})` : ''} kota nedeniyle reddedildi; bu geçmiş sonuç kalan kotayı ölçmez.`.trim() };
       }
+      snapshot = withCooldowns(snapshot, cached);
       this.store.saveQuota(routeId, snapshot);
+      this.rememberIdentity(route, snapshot.email);
       return snapshot;
     })();
     this.quotaRequests.set(routeId, request);
@@ -334,7 +352,7 @@ export class Pool {
       const cached = this.store.quota(id);
       const age = cached?.observedAt ? now - Date.parse(cached.observedAt) : Infinity;
       const pinned = Boolean(request.routeId && request.modelId);
-      const blockedCache = cached?.status === 'auth_required' || cached?.status === 'rate_limited';
+      const blockedCache = ['auth_required', 'verification_required', 'rate_limited'].includes(cached?.status);
       if (blockedCache) {
         // Re-probe pinned routes immediately (e.g. right after login/reset); for unpinned
         // selection honor the 15s cache so logged-out/rate-limited routes do not stall every call.
@@ -477,7 +495,7 @@ export class Pool {
     const handle = this.active.get(id);
     const queue = this.queueWait.get(id);
     const settled = terminal(task.state);
-    return { notifications: this.store.notifications(task.id), profile: request.profile || 'worker', parentTaskId: request.parentTaskId || null, preflight: request.preflight ? this.store.preflightForTask(task.id) : undefined, id: task.id, conversationId: request.conversationId || task.id, afterTaskId: request.afterTaskId || null, state: task.state, mode: request.mode || null, report, routeId: request.routeId, modelId: request.modelId, reportedModel, sessionId, queueReason: queue?.reason || null, blockedBy: queue?.taskId || null, group: request.group, effort: request.effort || null, clientLabel: request.clientLabel || null, submitterDescription: request.submitterDescription || null, historyExpired:Boolean(request.historyExpired), kind: request.kind, workspace: request.workspace, prompt: request.prompt || null, created: task.created, updated: task.updated, completedAt: settled ? task.updated : null, lastActivity, idleTimeoutSeconds: request.idleTimeoutSeconds ?? this.defaultIdleTimeoutSeconds, result: task.result, error: task.error, ...(originalError ? { originalError } : {}), errorDetail: this.store.errorDetail(id), events, processState: handle?.run ? 'supervised' : handle ? 'starting' : 'none', outcomeVerified: settled && !['INTERRUPTED', 'INVALID_RESULT', 'PROTOCOL_ERROR'].includes(task.error), progressUnknown: task.state === 'running' && this.watchdog.now() - Date.parse(lastActivity) >= 300_000 };
+    return { notifications: this.store.notifications(task.id), profile: request.profile || 'worker', parentTaskId: request.parentTaskId || null, preflight: request.preflight ? this.store.preflightForTask(task.id) : undefined, id: task.id, conversationId: request.conversationId || task.id, afterTaskId: request.afterTaskId || null, state: task.state, mode: request.mode || null, report, routeId: request.routeId, ...(request.routeId ? { accountLabel: this.accountLabel(request.routeId) } : {}), modelId: request.modelId, reportedModel, sessionId, queueReason: queue?.reason || null, blockedBy: queue?.taskId || null, group: request.group, effort: request.effort || null, clientLabel: request.clientLabel || null, submitterDescription: request.submitterDescription || null, historyExpired:Boolean(request.historyExpired), kind: request.kind, workspace: request.workspace, prompt: request.prompt || null, created: task.created, updated: task.updated, completedAt: settled ? task.updated : null, lastActivity, idleTimeoutSeconds: request.idleTimeoutSeconds ?? this.defaultIdleTimeoutSeconds, result: task.result, error: task.error, ...(originalError ? { originalError } : {}), errorDetail: this.store.errorDetail(id), events, processState: handle?.run ? 'supervised' : handle ? 'starting' : 'none', outcomeVerified: settled && !['INTERRUPTED', 'INVALID_RESULT', 'PROTOCOL_ERROR'].includes(task.error), progressUnknown: task.state === 'running' && this.watchdog.now() - Date.parse(lastActivity) >= 300_000 };
   }
   findByKey(key) {
     const task = this.store.byKey(key);
@@ -516,6 +534,7 @@ export class Pool {
   }
   list(limit = 50, offset = 0, activeFirst = false) {
     return this.store.list(limit, offset, activeFirst).map(task => ({ ...task,
+      ...(task.routeId ? { accountLabel: this.accountLabel(task.routeId) } : {}),
       queueReason: this.queueWait.get(task.id)?.reason || null,
       blockedBy: this.queueWait.get(task.id)?.taskId || null,
     }));
@@ -679,6 +698,18 @@ export class Pool {
             source: 'cli-run-rejection', observedAt: new Date().toISOString(), modelId: model.id,
             note: 'Son gerçek CLI çağrısı sağlayıcı tarafından kota/kredi nedeniyle reddedildi; kalan kota yüzdesi bilinmiyor.',
           });
+        } else if (outcome.cooldown) {
+          // Third-party / individual limit: hold the model family until the provider's reset.
+          const updatedWindows = mergeCooldownWindows(previous?.windows || [], [outcome.cooldown]);
+          this.store.saveQuota(route.id, {
+            ...(previous || {}),
+            connection: route.id, adapter: route.adapter, billing: route.billing,
+            status: accountQuotaState(updatedWindows) === 'quota_exhausted' ? 'rate_limited' : (previous?.status === 'rate_limited' ? 'available' : previous?.status || 'available'),
+            scope: 'model', auth: previous?.auth || 'credentials_present', windows: updatedWindows,
+            source: 'cli-run-rejection', observedAt: new Date().toISOString(), modelId: model.id,
+            note: `${outcome.cooldown.name} doldu; ${outcome.cooldown.resetsAt} zamanına kadar bu model ailesi atlanır.`,
+          });
+          delete outcome.cooldown;
         } else {
           let matched = false;
           const updatedWindows = (previous?.windows || []).map(window => {
@@ -701,6 +732,18 @@ export class Pool {
             note: 'Son gerçek CLI çağrısı sağlayıcı tarafından kota/kredi nedeniyle reddedildi.',
           });
         }
+      } else if (outcome.error === 'VERIFICATION_REQUIRED') {
+        this.verifiedAuth.clear();
+        const previous = this.store.quota(route.id);
+        this.store.saveQuota(route.id, {
+          connection: route.id, adapter: route.adapter, billing: route.billing,
+          ...(previous?.email ? { email: previous.email } : {}),
+          status: 'verification_required', auth: 'verification_required',
+          windows: mergeCooldownWindows([], previous?.windows || []),
+          ...(outcome.verificationUrl ? { verificationUrl: outcome.verificationUrl } : {}),
+          source: 'cli-run-verification', observedAt: new Date().toISOString(),
+          note: 'Google bu Antigravity hesabı için tarayıcıda hesap doğrulaması istiyor.',
+        });
       } else if (outcome.error === 'AUTH_REQUIRED') {
         this.verifiedAuth.clear();
         const previous = this.store.quota(route.id);
@@ -767,6 +810,57 @@ export class Pool {
       void this.watchdog.tick().catch(() => {});
       this.schedule();
     }
+  }
+  // The owner-facing identity of a connection; routeId stays the internal key.
+  accountLabel(routeId) {
+    const route = this.config.routes.find(item => item.id === routeId);
+    if (!route) return null;
+    const email = this.store.quota(route.id)?.email || route.email || (route.api ? '' : routeAccountEmail(route, this.directory));
+    return accountLabel(route, email);
+  }
+  rememberIdentity(route, email) {
+    if (!this.persistIdentity || route.api || !isEmailLike(email)) return false;
+    const clean = email.trim();
+    if (route.email === clean) return false;
+    try {
+      const view = configView(this.directory);
+      const target = view.config.routes.find(item => item.id === route.id);
+      if (!target) return false;
+      if (target.email !== clean) {
+        target.email = clean;
+        this.config = saveConfig(this.directory, view.config, view.revision);
+        return true;
+      }
+      route.email = clean;
+      return false;
+    } catch { return false; } // A concurrent owner save wins; the next observation retries.
+  }
+  // Startup migration: routes saved before e-mails were persisted take them from the last snapshot.
+  rememberIdentities() {
+    let changed = 0;
+    for (const route of [...this.config.routes]) {
+      const current = this.config.routes.find(item => item.id === route.id);
+      if (current && !current.email && this.rememberIdentity(current, this.store.quota(current.id)?.email || routeAccountEmail(current, this.directory))) changed++;
+    }
+    return changed;
+  }
+  // Background refresh covers every enabled route, including auth_required, verification_required
+  // and unknown ones, so a fixed login or verification shows up without a manual live check.
+  async refreshAllQuotas({ concurrency = 2 } = {}) {
+    const routes = this.config.routes.filter(route => route.enabled);
+    const result = { refreshed: 0, failed: 0 };
+    const probe = async route => {
+      try { await this.getQuota(route.id, true); result.refreshed++; } catch { result.failed++; }
+    };
+    const spawning = routes.filter(route => route.adapter === 'agy');
+    let index = 0;
+    await Promise.all([
+      Promise.all(routes.filter(route => route.adapter !== 'agy').map(probe)),
+      Promise.all(Array.from({ length: Math.min(concurrency, spawning.length) }, async () => {
+        while (index < spawning.length && !this.closed) await probe(spawning[index++]);
+      })),
+    ]);
+    return result;
   }
   routeFor(request) { return this.config.routes.find(route => route.id === request.routeId); }
   async reconcileInterrupted() {

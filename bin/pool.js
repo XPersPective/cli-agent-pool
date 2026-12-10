@@ -9,6 +9,7 @@ import { capture, spawnDetachedHidden } from '../src/process.js';
 import { Store } from '../src/store.js';
 import { Pool } from '../src/pool.js';
 import { createServer } from '../src/server.js';
+import { startBackgroundMaintenance } from '../src/background.js';
 import { codexControl } from '../src/codex-control.js';
 import { prepareWslProfile, prepareNativeAgyProfile } from '../src/accounts.js';
 import { stdioBridge } from '../src/stdio.js';
@@ -562,7 +563,8 @@ export async function main(args = process.argv.slice(2)) {
   ownerOnly();
   const token = readFileSync(path.join(directory, 'access-token'), 'utf8').trim();
   const store = new Store(path.join(directory, 'pool.sqlite'));
-  const pool = new Pool(config, store, { directory });
+  const pool = new Pool(config, store, { directory, persistIdentity: true });
+  let maintenance = null;
   const pidFile = path.join(directory, 'daemon.pid');
   let ownsPidFile = false;
   let stopping = false;
@@ -574,6 +576,7 @@ export async function main(args = process.argv.slice(2)) {
         if (readFileSync(pidFile, 'utf8').trim() === String(process.pid)) rmSync(pidFile, { force: true });
       } catch { /* ignore */ }
     }
+    maintenance?.stop();
     app.server.close();
     app.server.closeAllConnections();
     await pool.close();
@@ -596,6 +599,13 @@ export async function main(args = process.argv.slice(2)) {
     for (const route of config.routes.filter(route => route.adapter === 'agy' && route.profile && route.runtime !== 'wsl')) {
       try { prepareNativeAgyProfile(route, directory); } catch { /* ignore */ }
     }
+    // Routes saved before identities were persisted take the e-mail from their last snapshot.
+    try { pool.rememberIdentities(); } catch { /* the next quota observation retries */ }
+    // CLI_AGENT_POOL_NO_BACKGROUND=1 keeps a diagnostic/sandbox instance from probing CLIs.
+    if (process.env.CLI_AGENT_POOL_NO_BACKGROUND !== '1') maintenance = startBackgroundMaintenance({
+      pool,
+      runCatalogScan: app.ui ? () => app.ui.operation({ operation: 'scan_import', payload: {} }) : null,
+    });
     process.once('SIGINT', () => { void stop(); });
     process.once('SIGTERM', () => { void stop(); });
   } catch (error) { await stop(); throw error; }

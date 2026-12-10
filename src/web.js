@@ -487,6 +487,20 @@ export function browserUI(pool, management, { openLogin = openCliLogin, refreshI
         }
         return pool.deleteTask ? pool.deleteTask(payload.taskId) : pool.store.deleteTask(payload.taskId);
       }
+      if (operation === 'acknowledge_new_models') {
+        // Owner has seen the newly discovered models: drop their "new" flag; nothing else changes.
+        const view = configView(management.directory);
+        let cleared = 0;
+        for (const route of view.config.routes) {
+          if (payload.routeId && route.id !== payload.routeId) continue;
+          for (const model of route.models) if (model.isNew) { delete model.isNew; cleared++; }
+        }
+        if (cleared) {
+          pool.config = saveConfig(management.directory, view.config, view.revision);
+          invalidateConfigCache();
+        }
+        return { ...annotateView(configView(management.directory), management.directory), cleared };
+      }
       if (operation === 'delete_route') {
         const routeId = payload.routeId;
         if (typeof routeId !== 'string' || !routeId) throw new PoolError('INVALID_REQUEST', 'Silinecek bağlantıyı seçin.');

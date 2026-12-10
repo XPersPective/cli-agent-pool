@@ -3,7 +3,7 @@ import { timingSafeEqual, createHash } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
-import { compactCatalog, catalogSchema, categoryQuerySchema, compactModel, quotaOverview, quotaOverviewSchema } from './catalog.js';
+import { accountLabelOf, compactCatalog, catalogSchema, categoryQuerySchema, compactModel, quotaOverview, quotaOverviewSchema } from './catalog.js';
 import { PoolError } from './config.js';
 import { routeAccountEmail } from './adapters.js';
 import { browserUI, managementOperation } from './web.js';
@@ -37,8 +37,8 @@ export function poolTools(pool, caller = {}) {
   };
   const register = (name, description, inputSchema, callback, readOnly = true) => tools.set(name, { name, description, inputSchema, callback, readOnly });
   register('pool_list_connections', 'Enabled connections only; each account is its own connection. Prefer pool_list_pools for model discovery.', {}, () => pool.config.routes.filter(r => r.enabled).map(route => {
-    const email = pool.store.quota(route.id)?.email || routeAccountEmail(route, pool.directory);
-    return { id: route.id, adapter: route.adapter, billing: route.billing, account: route.profile || 'default', ...(email ? { email } : {}), ...(route.runtime === 'wsl' ? { runtime: route.runtime } : {}) };
+    const email = pool.store.quota(route.id)?.email || route.email || routeAccountEmail(route, pool.directory);
+    return { id: route.id, accountLabel: accountLabelOf(pool, route.id), adapter: route.adapter, billing: route.billing, account: route.profile || 'default', ...(email ? { email } : {}), ...(route.runtime === 'wsl' ? { runtime: route.runtime } : {}) };
   }));
   register('pool_list_pools', 'Primary discovery entry: returns owner-configured pool categories by default; pass group to list a category model page. Cached quota; no CLI calls.', categoryQuerySchema.shape, input => pool.pools(input));
   register('pool_list_models', 'Compatibility paginated list of pooled models. Prefer pool_list_pools.', catalogSchema.shape, input => compactCatalog(pool, {...input, view:'models'}));
@@ -86,7 +86,11 @@ export function poolTools(pool, caller = {}) {
     return pool.watchdog.ack(taskId);
   }, false);
   register('pool_resolve_task', 'Owner: release an inspected stopped review lock without reverting files.', { taskId: z.string().uuid(), reviewed: z.literal(true), note: z.string().trim().min(1).max(600) }, input => { owner(); return pool.resolveInspected(input); }, false);
-  register('pool_get_quotas', 'Query vendor quota through the installed CLI. Unsupported quotas remain unknown.', { routeId: z.string() }, ({ routeId }) => pool.getQuota(routeId));
+  register('pool_get_quotas', 'Query vendor quota through the installed CLI. Unsupported quotas remain unknown.', { routeId: z.string() }, async ({ routeId }) => {
+    // The Google verification link is for the owner's panel only, never for agents.
+    const { verificationUrl, ...snapshot } = await pool.getQuota(routeId);
+    return { ...snapshot, routeId, accountLabel: accountLabelOf(pool, routeId) };
+  });
   return tools;
 }
 
@@ -253,7 +257,7 @@ export function createServer(pool, token, port = pool.config.port, management) {
   server.headersTimeout = 15_000;
   server.keepAliveTimeout = 5000;
   server.maxHeadersCount = 32;
-  return { server, uiURL: () => ui?.launchURL(server.address()?.port), listen: () => new Promise((resolve, reject) => {
+  return { server, ui, uiURL: () => ui?.launchURL(server.address()?.port), listen: () => new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, '127.0.0.1', () => { server.removeListener('error', reject); pool.schedule(); resolve(server.address()); });
   }) };

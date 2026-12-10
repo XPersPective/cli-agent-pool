@@ -1,4 +1,4 @@
-import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatAccountQuotaGroups } from '/pool-state.js';
+import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatAccountQuotaGroups, formatObservedAgo } from '/pool-state.js';
 
 (() => {
   'use strict';
@@ -153,12 +153,12 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
     } catch { return ''; }
   }
 
+  // Real identity only (owner label or login e-mail); internal profile names and route IDs never show.
   function subscriptionText(item) {
     if (!item) return '';
+    if (item.accountLabel) return item.accountLabel;
     if (item.email) return item.email;
-    if (item.account && item.account !== 'default') return item.account;
-    if (item.routeId) return item.routeId;
-    return '';
+    return item.toolLabel ? `${item.toolLabel} — giriş yapılmamış hesap` : 'Giriş yapılmamış hesap';
   }
 
 
@@ -530,6 +530,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
     return {
       toolLabel: q?.toolLabel || c?.adapter || q?.adapter || '',
       email: q?.email || c?.email || '',
+      accountLabel: q?.accountLabel || c?.accountLabel || '',
       account: c?.account || q?.account || '',
       billing: c?.billing || q?.billing || '',
     };
@@ -1041,7 +1042,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
     const isActive = msg.taskId && !TERMINAL_STATES.has(msg.state);
     const liveMeta = findRouteMeta(msg.routeId);
     const toolName = msg.toolLabel || liveMeta?.toolLabel || '';
-    const subName = subscriptionText({ email: msg.email || liveMeta?.email, account: msg.account || liveMeta?.account, routeId: msg.routeId });
+    const subName = subscriptionText({ accountLabel: liveMeta?.accountLabel || msg.accountLabel, email: msg.email || liveMeta?.email, toolLabel: toolName });
     const canRetry = !isActive && msg.kind !== 'write' && ['timed_out', 'failed', 'cancelled'].includes(msg.state) && prevUserMsg && (prevUserMsg.text || prevUserMsg.attachments?.length);
 
     const statusBadge = el('span', { className: `badge ${stateCls}` }, [
@@ -1349,7 +1350,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
       const toolName = q.toolLabel || q.adapter || 'Diğer';
       if (toolFilter && toolFilter !== 'all' && toolName !== toolFilter) return false;
       if (!query) return true;
-      return [toolName, q.email, q.routeId, q.account, q.billing, BILLING_LABELS[q.billing]].some(s => String(s || '').toLowerCase().includes(query));
+      return [toolName, q.accountLabel, q.email, q.routeId, q.billing, BILLING_LABELS[q.billing]].some(s => String(s || '').toLowerCase().includes(query));
     });
     if (!filtered.length) {
       container.appendChild(el('p', { className: 'muted', text: 'Filtreye uyan hesap/kota kaydı yok.' }));
@@ -1364,7 +1365,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
     const sortedTools = [...byTool.entries()].sort(([a], [b]) => a.localeCompare(b, 'tr'));
 
     for (const [toolName, accounts] of sortedTools) {
-      accounts.sort((a, b) => String(a.email || a.routeId || '').localeCompare(String(b.email || b.routeId || ''), 'tr', { sensitivity: 'base' }));
+      accounts.sort((a, b) => subscriptionText(a).localeCompare(subscriptionText(b), 'tr', { sensitivity: 'base' }));
       const groupEl = document.createElement('details');
       groupEl.className = 'quota-tool-group';
       groupEl.open = true;
@@ -1383,12 +1384,14 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
         const modelScoped = q.scope === 'model';
         const issue = modelScoped ? modelIssueInfo(null, null, q) : null;
         const isAuthReq = q.status === 'auth_required';
+        const needsVerification = q.status === 'verification_required';
+        const accountName = subscriptionText(q);
         const quotaExhausted = modelScoped ? issue.state === 'quota_exhausted' : q.status === 'rate_limited';
-        const statusText = isAuthReq ? 'Giriş gerekli'
+        const statusText = needsVerification ? 'Google hesap doğrulaması gerekli' : isAuthReq ? 'Giriş gerekli'
           : quotaExhausted ? 'Kota doldu'
             : issue?.state === 'quota_partial' ? 'Kısmi'
             : q.status === 'available' ? 'Etkin' : 'Kota ?';
-        const badgeCls = isAuthReq || quotaExhausted ? 'badge badge-danger'
+        const badgeCls = needsVerification || isAuthReq || quotaExhausted ? 'badge badge-danger'
           : issue?.state === 'quota_partial' || q.status === 'unknown' ? 'badge badge-warn'
           : 'badge badge-ok';
         const groups = formatAccountQuotaGroups(q);
@@ -1409,13 +1412,14 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
             ))
           : el('div', { className: 'quota-line-row muted' }, [
               el('span', { className: 'quota-line-period', text: BILLING_LABELS[q.billing] || q.billing || 'Plan' }),
-              el('span', { text: q.billing === 'free' ? 'Ücretsiz' : (q.note || (isAuthReq ? 'Oturum gerekli' : 'Kota yüzdesi yok')) }),
+              el('span', { text: needsVerification ? 'Doğrulamayı bilgisayardaki CLI Agent Pool panelinde Doğrula düğmesiyle tamamlayın.' : q.billing === 'free' ? 'Ücretsiz' : (q.note || (isAuthReq ? 'Oturum gerekli' : 'Kota yüzdesi yok')) }),
             ]);
 
         cardsWrap.appendChild(el('div', { className: 'quota-card' }, [
           el('div', { className: 'card-row quota-card-head' }, [
-            el('strong', { className: 'quota-account-name', text: q.email || q.routeId || 'Bağlantı', title: q.email || q.routeId }),
+            el('strong', { className: 'quota-account-name', text: accountName, title: accountName }),
             el('div', { className: 'quota-card-head-right' }, [
+              q.observedAt ? el('span', { className: 'quota-observed', text: formatObservedAgo(q.observedAt), title: `Son gözlem: ${new Date(q.observedAt).toLocaleString('tr-TR')}` }) : null,
               el('span', { className: badgeCls, text: statusText }),
               isAuthReq ? el('button', {
                 type: 'button',
@@ -1431,15 +1435,15 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
               el('button', {
                 type: 'button',
                 className: 'mini-action-btn',
-                title: `${q.email || q.routeId} kotasını yenile`,
-                'aria-label': `${q.email || q.routeId} kotasını yenile`,
+                title: `${accountName} kotasını yenile`,
+                'aria-label': `${accountName} kotasını yenile`,
                 text: '↻',
                 onClick: async () => {
-                  toast(`${q.email || q.routeId} kotası yenileniyor…`);
+                  toast(`${accountName} kotası yenileniyor…`);
                   try {
                     await api(`/r/routes/${encodeURIComponent(q.routeId)}/refresh-auth`, { method: 'POST', body: {} });
                     await refreshState(false);
-                    toast(`${q.email || q.routeId} güncellendi.`);
+                    toast(`${accountName} güncellendi.`);
                   } catch (err) { toast(err.message, true); }
                 },
               }),
@@ -1513,7 +1517,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
     const matchesFilter = m => {
       if (state.poolsToolFilter !== 'all' && (m.toolLabel || m.adapter) !== state.poolsToolFilter) return false;
       if (!q) return true;
-      return [m.name, m.modelId, m.routeId, m.toolLabel, m.email, m.account, m.billing].some(s => String(s || '').toLowerCase().includes(q));
+      return [m.name, m.modelId, m.routeId, m.toolLabel, m.accountLabel, m.email, m.billing].some(s => String(s || '').toLowerCase().includes(q));
     };
 
     if (state.poolSubtab === 'pools') {
@@ -1819,7 +1823,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
     body.replaceChildren();
     const q = state.pickerQuery.trim().toLowerCase();
 
-    const matchesSearch = m => !q || [m.name, cleanDisplayName(m.name, m.modelId), m.modelId, m.routeId, m.toolLabel, m.email, m.account, m.billing].some(s => String(s || '').toLowerCase().includes(q));
+    const matchesSearch = m => !q || [m.name, cleanDisplayName(m.name, m.modelId), m.modelId, m.routeId, m.toolLabel, m.accountLabel, m.email, m.billing].some(s => String(s || '').toLowerCase().includes(q));
 
     const buildModelRow = (m, poolId) => {
       const isSelected = state.selection.modelId === m.modelId && state.selection.routeId === m.routeId;

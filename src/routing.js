@@ -1,5 +1,5 @@
 import { activeBillings } from './config.js';
-import { quotaApplies } from '../web/pool-state.js';
+import { activeQuotaWindows, isCooldownWindow, matchingQuotaWindows, quotaApplies } from '../web/pool-state.js';
 import { supportsExecution } from './task-protocol.js';
 
 export function rejectionReason(model, route, snapshot, request, inFlightCount = 0) {
@@ -12,6 +12,11 @@ export function rejectionReason(model, route, snapshot, request, inFlightCount =
   if (request.mode === 'execute' && !supportsExecution(route)) return 'EXECUTION_UNSUPPORTED';
   if (request.effort && !model.efforts.includes(request.effort)) return 'EFFORT_UNSUPPORTED';
   const observed = snapshot ? Date.parse(snapshot.observedAt) : NaN;
+  // Google verification blocks every task on the account until the owner verifies; background
+  // refresh clears it. A provider cooldown (third-party / individual limit) holds until its reset,
+  // however old the snapshot is, because /usage and Cloud Code never report it.
+  if (snapshot?.status === 'verification_required' && Number.isFinite(observed) && Date.now() - observed < 6 * 3600_000) return 'VERIFICATION_REQUIRED';
+  if (activeQuotaWindows(snapshot?.windows).some(window => isCooldownWindow(window) && quotaApplies(window, model.id))) return 'QUOTA_COOLDOWN';
   if (snapshot && !snapshot.stale && !snapshot.networkError && Number.isFinite(observed) && Date.now() - observed < 60_000) {
     if (snapshot.status === 'auth_required') return 'AUTH_REQUIRED';
     if (snapshot.subscription === 'none' && ['subscription', 'token_plan'].includes(route.billing)) return 'SUBSCRIPTION_REQUIRED';
@@ -19,8 +24,8 @@ export function rejectionReason(model, route, snapshot, request, inFlightCount =
     const effectiveReserve = baseReserve > 0 && inFlightCount > 0 ? Math.min(95, baseReserve + inFlightCount * 2) : baseReserve;
     const accountLimited = snapshot.status === 'rate_limited' && snapshot.scope !== 'model';
     const now = Date.now();
-    const modelWindowLimited = snapshot.windows?.some(window => {
-      if (!quotaApplies(window, model.id) || window.remainingPercent == null) return false;
+    const modelWindowLimited = matchingQuotaWindows(snapshot, model.id).some(window => {
+      if (window.remainingPercent == null) return false;
       const reset = typeof window.resetsAt === 'number' ? (window.resetsAt < 1e12 ? window.resetsAt * 1000 : window.resetsAt) : Date.parse(window.resetsAt);
       if (Number.isFinite(reset) && reset <= now) return false;
       return window.remainingPercent <= effectiveReserve;
@@ -38,6 +43,8 @@ const explanations = {
   EXECUTION_UNSUPPORTED: 'adaptör icra modunu desteklemiyor', FIXED_EFFORT: 'istenen efor havuzun sabit eforuyla çakışıyor',
   EFFORT_UNSUPPORTED: 'istenen efor desteklenmiyor', AUTH_REQUIRED: 'CLI oturumu gerekli',
   SUBSCRIPTION_REQUIRED: 'bu CLI için gerekli plan yok', QUOTA_RESERVE: 'kota dolu veya kalan kota rezervin altında',
+  VERIFICATION_REQUIRED: 'Google hesap doğrulaması gerekli',
+  QUOTA_COOLDOWN: 'sağlayıcının üçüncü taraf veya bireysel kotası yenilenene kadar bekleniyor',
 };
 
 export function noRouteMessage(request, rejected) {

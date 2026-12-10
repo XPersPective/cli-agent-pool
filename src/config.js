@@ -79,6 +79,8 @@ export const configSchema = z.object({
     minRemainingPercent: z.number().min(0).max(100).default(0),
     // One official CLI account per route: an isolated native profile directory.
     profile: z.string().regex(/^[a-zA-Z0-9_-]{1,40}$/, 'Profil adı harf, rakam, - veya _ olmalı.').optional(),
+    label: z.string().trim().min(1).max(80).optional(),
+    email: z.string().trim().max(200).regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Geçerli bir e-posta adresi olmalı.').optional(),
     runtime: z.enum(['native', 'wsl']).optional(),
     wsl: z.object({
       distro: z.string().regex(/^[A-Za-z0-9._-]{1,64}$/),
@@ -94,6 +96,7 @@ export const configSchema = z.object({
       billing: z.enum(['free', 'paid_api']).optional(),
       enabled: z.boolean().default(true),
       catalogAvailable: z.boolean().optional(),
+      isNew: z.boolean().optional(),
       order: z.number().int().min(0).max(10000).optional(),
       efforts: z.array(label).max(10).default([]),
       variants: z.record(label, label).optional(),
@@ -200,6 +203,19 @@ export function migrateConfig(input) {
   const config = structuredClone(input);
   for (const route of config?.routes ?? []) {
     if (route?.adapter === 'mmx' && route.billing === 'free_credits') route.billing = 'token_plan';
+    if (route && typeof route === 'object') {
+      // An identity that no longer validates is dropped instead of making the whole file unreadable.
+      if (typeof route.email === 'string') {
+        const trimmedEmail = route.email.trim();
+        if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) route.email = trimmedEmail;
+        else delete route.email;
+      }
+      if (typeof route.label === 'string') {
+        const trimmedLabel = route.label.trim();
+        if (trimmedLabel) route.label = trimmedLabel.slice(0, 80);
+        else delete route.label;
+      }
+    }
   }
   return config;
 }

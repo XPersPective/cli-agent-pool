@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { capture, runProcess } from './process.js';
 import { PoolError, redact, activeBillings, dataDirectory } from './config.js';
 import { loadSecret, hasSecret } from './secrets-store.js';
-import { claudeQuota, zaiQuota, zaiKeys, kimiLoggedIn, antigravityToken, antigravityQuota, agyUsageWindows, kimiQuota, minimaxQuota, minimaxWindows, openrouterQuota, opencodeGoWindows, parseOpenCodeStats, opencodeStatsNote, apiRouteQuota, codexAccountEmail, claudeAccountEmail, antigravityAccountEmail } from './quotas.js';
+import { claudeQuota, zaiQuota, zaiKeys, kimiLoggedIn, antigravityToken, antigravityQuota, agyUsageWindows, extractGoogleVerificationUrl, parseProviderQuotaRejection, kimiQuota, minimaxQuota, minimaxWindows, openrouterQuota, opencodeGoWindows, parseOpenCodeStats, opencodeStatsNote, apiRouteQuota, codexAccountEmail, claudeAccountEmail, antigravityAccountEmail } from './quotas.js';
 import { profileDirectory, profileEnvironment, profileHome, claudeConfigDirectory, wslPrefix, wslProfileHome, wslWindowsPath, wslUriToWindows } from './profiles.js';
 
 const MAX_ROUTE_MODELS = 300;
@@ -856,9 +856,37 @@ export function classifyFailure(message) {
   return 'CLI_FAILED';
 }
 
-function antigravityEligibilityFailure(message) {
-  if (!/eligibility check failed:\s*your current account is not eligible for antigravity\b/i.test(message)) return null;
-  return { error: 'AUTH_REQUIRED', detail: 'Google bu Antigravity hesabı için tarayıcıda doğrulama istiyor. Ayarlar’dan resmî CLI girişini açıp Google doğrulamasını tamamlayın.' };
+export function antigravityEligibilityFailure(message) {
+  const raw = String(message || '');
+  if (!/eligibility check failed:\s*your current account is not eligible for antigravity|your current account is not eligible for antigravity\b/i.test(raw)) return null;
+  const verificationUrl = extractGoogleVerificationUrl(raw);
+  return {
+    error: 'VERIFICATION_REQUIRED',
+    ...(verificationUrl ? { verificationUrl } : {}),
+    detail: 'Google bu Antigravity hesabı için hesap doğrulaması istiyor. Tarayıcıda doğrulamayı tamamlayın.',
+  };
+}
+
+// `agy -p /usage --output-format json`: exit 0 with the usage report, or exit 1 with a JSON
+// error such as the Google eligibility check (Verify your account ... accounts.google.com).
+export function parseAgyUsageResult(result) {
+  const stdout = typeof result?.output === 'string' ? result.output : '';
+  const stderr = typeof result?.stderr === 'string' ? result.stderr : '';
+  let report = null;
+  try { report = JSON.parse(stdout); }
+  catch {
+    const fragment = stdout.match(/\{[\s\S]*\}/);
+    if (fragment) { try { report = JSON.parse(fragment[0]); } catch { report = null; } }
+  }
+  const errorText = typeof report?.error === 'string' ? report.error : report?.error ? JSON.stringify(report.error) : '';
+  const eligibility = antigravityEligibilityFailure(`${errorText}
+${stdout}
+${stderr}`);
+  if (eligibility) {
+    return { verificationRequired: true, ...(eligibility.verificationUrl ? { verificationUrl: eligibility.verificationUrl } : {}), note: eligibility.detail, windows: [] };
+  }
+  if (result?.code !== 0 || !report) return { verificationRequired: false, windows: [] };
+  return { verificationRequired: false, windows: agyUsageWindows(report) };
 }
 
 export function parseQoderModels(output) {
@@ -1220,8 +1248,14 @@ export function execute(route, model, task, python, progress, directory = dataDi
       if (permissionDenied) return { error: 'PERMISSION_REQUIRED', detail: permissionDetail || 'Native tool permission denied.', ...(answer.trim() ? { result: redact(answer) } : {}) };
       if (exitCode !== 0 || productError) {
         const diagnostic = `${failureText} ${result.stderr} ${rawLines.join('\n')}`;
-        const eligibilityFailure = route.adapter === 'agy' ? antigravityEligibilityFailure(diagnostic) : null;
-        return eligibilityFailure || failed(classifyFailure(diagnostic));
+        if (route.adapter === 'agy') {
+          const eligibility = antigravityEligibilityFailure(diagnostic) || nativeFailure;
+          if (eligibility) return eligibility;
+          // Third-party / individual limits are invisible to /usage; the rejection carries the reset.
+          const cooldown = parseProviderQuotaRejection(diagnostic, model.id);
+          if (cooldown) return { error: 'QUOTA_EXHAUSTED', cooldown, ...(detail ? { detail } : {}) };
+        }
+        return failed(classifyFailure(diagnostic));
       }
       if (!sawResult && strictJsonlAdapters.has(route.adapter) && rawLines.length) {
         const classified = classifyFailure(`${rawLines.join('\n')} ${result.stderr}`);
@@ -1317,18 +1351,22 @@ export function migrateFilterAliases(filters, routeId, catalog) {
   }
 }
 
-export function mergeCatalogModels(route, catalog, filters = []) {
+export function mergeCatalogModels(route, catalog, filters = [], options = {}) {
   const staged = structuredClone(route);
   const nextFilters = structuredClone(filters);
   migrateFilterAliases(nextFilters, route.id, catalog);
-  const added = mergeCatalogModelsInto(staged, catalog, nextFilters);
+  const added = mergeCatalogModelsInto(staged, catalog, nextFilters, options);
   route.models = staged.models;
   filters.splice(0, filters.length, ...nextFilters);
   return added;
 }
 
-function mergeCatalogModelsInto(route, catalog, filters) {
+const authoritativeCatalogAdapters = new Set(['agy', 'codex', 'claude', 'qoder', 'mimo', 'lmstudio', 'ollama']);
+
+function mergeCatalogModelsInto(route, catalog, filters, options = {}) {
   let added = 0;
+  // A first catalog fill is not "new"; later arrivals carry isNew until the owner sees them.
+  const markNew = options?.markNew ?? route.models.length > 0;
   if (route.adapter === 'opencode') {
     const catalogModels = new Map(catalog.models.map(model => [model.id, model]));
     for (const model of route.models) {
@@ -1337,14 +1375,13 @@ function mergeCatalogModelsInto(route, catalog, filters) {
       else if (model.billing === 'free') delete model.billing;
     }
   }
-  if((route.adapter==='mimo' || (route.adapter==='opencode' && route.billing==='free')) && catalog.models.length > 0) {
-    const available=new Set(catalog.models.map(model=>model.id));
-    for(const model of route.models) {
-      if(!available.has(model.id)) model.catalogAvailable = false;
+  // Only authoritative live catalogs retire models; a disappeared model is kept (with its
+  // memberships) and marked unavailable. Manually added models on API/paid routes stay usable.
+  if (catalog.models.length > 0 && (authoritativeCatalogAdapters.has(route.adapter) || (route.adapter === 'opencode' && route.billing === 'free'))) {
+    const available = new Set(catalog.models.flatMap(item => [item.id, ...(item.aliases || []), ...Object.values(item.variants || {})]));
+    for (const model of route.models) {
+      if (!available.has(model.id)) model.catalogAvailable = false;
     }
-  }
-  if (route.adapter === 'agy') {
-    for (const model of route.models) if (['gemini-2.5-pro','gemini-2.5-flash','gemini-3-flash'].includes(model.id) && !catalog.models.some(item => item.id === model.id)) model.catalogAvailable = false;
   }
   for (const item of catalog.models) {
     if (item.variants) {
@@ -1389,7 +1426,7 @@ function mergeCatalogModelsInto(route, catalog, filters) {
         if (pruneIdx >= 0) route.models.splice(pruneIdx, 1);
       }
       if (route.models.length < MAX_ROUTE_MODELS) {
-        route.models.push({ id: item.id, alias: cleanModelDisplayName(item.id, item.name || item.id).slice(0, 100), group: 'unassigned', memberships: [], enabled: true, efforts: sortEfforts(item.efforts), ...(route.adapter === 'opencode' && item.free === true ? { billing: 'free' } : {}), ...(item.variants?{variants:item.variants}:{}), kinds: ['mmx', 'ollama', 'lmstudio', 'omniroute'].includes(route.adapter) ? ['text'] : ['text', 'read', 'write'] });
+        route.models.push({ id: item.id, alias: cleanModelDisplayName(item.id, item.name || item.id).slice(0, 100), group: 'unassigned', memberships: [], enabled: true, ...(markNew ? { isNew: true } : {}), efforts: sortEfforts(item.efforts), ...(route.adapter === 'opencode' && item.free === true ? { billing: 'free' } : {}), ...(item.variants?{variants:item.variants}:{}), kinds: ['mmx', 'ollama', 'lmstudio', 'omniroute'].includes(route.adapter) ? ['text'] : ['text', 'read', 'write'] });
         added++;
       }
     }
@@ -1516,15 +1553,26 @@ export async function quota(route, cwd, python, directory = dataDirectory()) {
     const tokenOpts = { tokenFile, credentialStore: !route.profile && !isWsl, python };
     const tokenRes = await antigravityToken(agyHome, tokenOpts);
     if (!tokenRes.token && tokenRes.reason !== 'network_error') {
-      const result = await antigravityQuota(agyHome, { ...tokenOpts, tokenRes });
-      return { ...base, account: route.profile || 'default', ...result };
+      // No CLI login at all: /usage cannot add anything, so it is not spawned.
+      return { ...base, account: route.profile || 'default', ...(await antigravityQuota(agyHome, { ...tokenOpts, tokenRes })) };
     }
-    const [result, windows] = await Promise.all([
+    const [result, usageRes] = await Promise.all([
       antigravityQuota(agyHome, { ...tokenOpts, tokenRes }),
       !isWsl
-        ? capture([...argv, '-p', '/usage', '--output-format', 'json'], cwd, python, env, 21_000).then(usage => agyUsageWindows(JSON.parse(usage.output))).catch(() => [])
-        : Promise.resolve([]),
+        ? capture([...argv, '-p', '/usage', '--output-format', 'json'], cwd, python, env, 21_000).then(parseAgyUsageResult).catch(() => ({ verificationRequired: false, windows: [] }))
+        : Promise.resolve({ verificationRequired: false, windows: [] }),
     ]);
+    // Cloud Code still reports model windows for an account Google holds for verification;
+    // the CLI's own eligibility check is authoritative because every task would fail.
+    if (usageRes.verificationRequired) {
+      return {
+        ...base, account: route.profile || 'default', ...(result?.email ? { email: result.email } : {}),
+        status: 'verification_required', auth: 'verification_required', windows: [],
+        ...(usageRes.verificationUrl ? { verificationUrl: usageRes.verificationUrl } : {}),
+        note: usageRes.note, source: 'agy-usage',
+      };
+    }
+    const windows = usageRes?.windows || [];
     if (result.status === 'auth_required' && !windows.length) {
       return { ...base, account: route.profile || 'default', ...result };
     }

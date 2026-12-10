@@ -1153,17 +1153,18 @@
 
   .settings-subs-nav {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(256px, 1fr));
-    gap: 8px;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+    gap: 6px;
   }
+  /* Compact account card: one header line + one line of per-window mini bars. */
   .settings-sub-tab {
     display: flex;
     flex-direction: column;
     align-items: stretch;
     justify-content: flex-start;
-    gap: 8px;
+    gap: 5px;
     min-width: 0;
-    padding: 10px 12px;
+    padding: 7px 10px;
     border-radius: var(--r-md);
     background: var(--sunken);
     font-size: 12px;
@@ -1173,52 +1174,52 @@
   }
   .settings-sub-top {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
+    gap: 4px 6px;
     min-width: 0;
   }
   .settings-sub-label {
+    flex: 1 1 140px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-weight: 600;
     min-width: 0;
   }
+  .settings-sub-top .badge { font-size: 10.5px; padding: 1px 6px; white-space: nowrap; }
+  .settings-sub-ago { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
   .settings-sub-quota-rows {
-    display: grid;
-    gap: 7px;
-    padding-top: 7px;
-    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
-  }
-  .settings-sub-quota-block {
-    display: grid;
-    gap: 3px;
-  }
-  .settings-sub-quota-group {
-    font-size: 10.5px;
-    font-weight: 650;
-    letter-spacing: 0.02em;
-    color: var(--muted);
-    text-transform: uppercase;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px 12px;
+    min-width: 0;
   }
   .settings-sub-quota-line {
-    display: grid;
-    grid-template-columns: 36px 46px 1fr;
-    align-items: baseline;
-    gap: 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    max-width: 100%;
     font-variant-numeric: tabular-nums;
   }
-  .settings-q-period { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
-  .settings-q-pct { font-size: 12px; font-weight: 700; text-align: right; white-space: nowrap; }
-  .settings-q-pct.level-ok { color: var(--success); }
-  .settings-q-pct.level-mid { color: var(--warning); }
-  .settings-q-pct.level-low { color: var(--danger); }
-  .settings-q-reset { font-size: 11px; color: var(--muted); text-align: right; white-space: nowrap; }
+  .settings-q-bar {
+    flex: 0 0 34px;
+    height: 4px;
+    border-radius: 2px;
+    background: color-mix(in oklab, var(--border) 80%, transparent);
+    overflow: hidden;
+  }
+  .settings-q-fill { display: block; height: 100%; border-radius: 2px; background: var(--success); }
+  .settings-q-fill.level-mid { background: var(--warning); }
+  .settings-q-fill.level-low { background: var(--danger); }
+  .settings-q-text { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .settings-sub-quota-line.is-cooldown .settings-q-text { color: var(--danger); }
   .settings-sub-quota-empty {
     font-size: 11px;
     color: var(--muted);
   }
+  .badge.new-model { background: var(--accent-soft); color: var(--accent); border-color: color-mix(in oklab, var(--accent) 35%, transparent); }
   .settings-sub-tab.is-disabled { opacity: .68; border-style: dashed; }
   .settings-sub-tab.has-issue:not(.selected) { border-color: color-mix(in oklab, var(--danger) 55%, var(--border)); }
   .settings-sub-tab.selected, .settings-sub-tab.selected:hover:not(:disabled) {

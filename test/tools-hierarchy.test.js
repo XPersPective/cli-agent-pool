@@ -24,7 +24,9 @@ test('Tümü seçiliyken abonelik şeridi tüm araçların aboneliklerini listel
   const labels = result.subscriptions.slice(1).map(item => item.label);
   assert.ok(labels.some(label => label.startsWith('Codex · ')));
   assert.ok(labels.some(label => label.startsWith('Claude · ')));
-  assert.ok(labels.some(label => label.startsWith('Antigravity · ')));
+  // A route without a known identity already names its tool and never shows a profile number.
+  assert.ok(labels.includes('Antigravity — giriş yapılmamış hesap'));
+  assert.ok(labels.every(label => !/Abonelik #|acc\d/.test(label)));
   assert.equal(result.filtered.length, entries.length);
 });
 

@@ -31,10 +31,15 @@ export function queryArguments(searchParams) {
   return args;
 }
 
+// Without the Bearer token no account identifier leaves the service: e-mails, an account label
+// that is an e-mail, and Google verification links are removed.
+const EMAIL_LIKE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export function stripEmails(value) {
   if (Array.isArray(value)) return value.map(stripEmails);
   if (!value || typeof value !== 'object') return value;
-  return Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'email').map(([key, item]) => [key, stripEmails(item)]));
+  return Object.fromEntries(Object.entries(value)
+    .filter(([key, item]) => key !== 'email' && key !== 'verificationUrl' && !(key === 'accountLabel' && typeof item === 'string' && EMAIL_LIKE.test(item.replace(/ · API$/, ''))))
+    .map(([key, item]) => [key, stripEmails(item)]));
 }
 
 export const apiIndex = port => ({

@@ -6,6 +6,8 @@ Hatanın/task ID'sini koruyun; normal sorgularda bütün bu dosyayı yüklemeyin
 | Kod | Sonraki adım |
 | --- | --- |
 | AUTH_REQUIRED | İlgili resmî CLI girişini tamamlayın; quota/status ile yeniden kontrol edin. |
+| VERIFICATION_REQUIRED | Google bu Antigravity hesabı için hesap doğrulaması istiyor. Sahip Ayarlar'daki **Doğrula** düğmesiyle accounts.google.com bağlantısını açıp doğrulamayı tamamlar; o hesap seçim dışıdır, diğer hesaplar çalışır. |
+| QUOTA_COOLDOWN | Sağlayıcı üçüncü taraf veya bireysel kota sınırıyla reddetti (kota API'lerinde görünmez). O hesapta bu model ailesi `resetsAt` zamanına kadar atlanır; başka hesap veya aile kullanılır. |
 | MODEL_UNAVAILABLE | Native CLI model/hesabı yükleyemedi; katalog ve CLI hesabını kontrol edin. Başka plan otomatik kullanılmaz. |
 | CATEGORY_NOT_FOUND | pool_list_pools ile güncel ID alın; dış ajanlar yalnızca tanımlı kategorilerdeki modelleri kullanabilir. |
 | MODEL_NOT_IN_POOL | İstenen model hiçbir havuz kategorisinde değil (veya seçilen kategoride yok); `pool_list_pools` ile havuz modelini seçin ya da sahibinden UI üzerinden havuza eklemesini isteyin. |

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { PoolError } from './config.js';
-import { accountQuotaState, quotaApplies, cleanModelDisplayName, sortEfforts } from '../web/pool-state.js';
+import { accountQuotaState, matchingQuotaWindows, cleanModelDisplayName, sortEfforts } from '../web/pool-state.js';
 
 const page = { limit: z.number().int().min(1).max(40).default(12), offset: z.number().int().min(0).max(100000).default(0) };
 const kind = z.enum(['text', 'read', 'write']).optional();
@@ -29,8 +29,8 @@ export function quotaOverview(pool, input = {}) {
     if (!duplicateOf && q?.scope === 'model' && ['available', 'rate_limited'].includes(status) && windows.length) {
       status = accountQuotaState(windows) === 'quota_exhausted' ? 'rate_limited' : 'available';
     }
-    return { routeId: route.id, adapter: route.adapter, billing: route.billing,
-      ...(route.profile ? { account: route.profile } : {}), ...(q?.email ? { email: q.email } : {}),
+    return { routeId: route.id, accountLabel: accountLabelOf(pool, route.id), adapter: route.adapter, billing: route.billing,
+      ...(route.profile ? { account: route.profile } : {}), ...(q?.email || route.email ? { email: q?.email || route.email } : {}),
       ...(duplicateOf ? { duplicateOf, note: `Paylaşımlı oturum ${duplicateOf} ile aynı hesaba geçti; kopya modeller gizlendi. Ayarlar'dan izole profile geçin.` } : {}),
       models: duplicateOf ? 0 : models.filter(m => m.routeId === route.id).length,
       status,
@@ -45,7 +45,7 @@ export function quotaOverview(pool, input = {}) {
 function quotaSummary(pool, model) {
   const q = pool.store.quota(model.routeId);
   if (!q) return { status: 'unknown' };
-  const applicable = (q.windows || []).filter(w => quotaApplies(w, model.id) && Number.isFinite(w.remainingPercent));
+  const applicable = matchingQuotaWindows(q, model.id).filter(w => Number.isFinite(w.remainingPercent));
   const tightest = applicable.sort((a, b) => a.remainingPercent - b.remainingPercent)[0];
   let status = q.status;
   if (q.scope === 'model' && ['available', 'rate_limited'].includes(status)) {
@@ -54,10 +54,15 @@ function quotaSummary(pool, model) {
   return { status, ...(tightest ? { remainingPercent: tightest.remainingPercent, resetsAt: tightest.resetsAt ?? null } : {}),
     observedAt: q.observedAt, stale: Date.now() - Date.parse(q.observedAt) >= 60000 };
 }
+// routeId stays the internal key; accountLabel is the identity the owner recognizes.
+export function accountLabelOf(pool, routeId) {
+  return typeof pool.accountLabel === 'function' ? pool.accountLabel(routeId) : null;
+}
 export function compactModel(pool, model) {
-  const email = pool.store.quota(model.routeId)?.email;
+  const email = pool.store.quota(model.routeId)?.email || pool.config.routes.find(route => route.id === model.routeId)?.email;
   const sortedEfforts = sortEfforts(model.efforts);
-  return { routeId: model.routeId, ...(model.account && model.account !== 'default' ? { account: model.account } : {}), ...(email ? { email } : {}), modelId: model.id, name: cleanModelDisplayName(model.id, model.alias),
+  const label = accountLabelOf(pool, model.routeId);
+  return { routeId: model.routeId, ...(label ? { accountLabel: label } : {}), ...(model.account && model.account !== 'default' ? { account: model.account } : {}), ...(email ? { email } : {}), modelId: model.id, name: cleanModelDisplayName(model.id, model.alias),
     ...(model.group && model.group !== 'unassigned' ? { category: model.group } : { categories: model.categories || [] }),
     ...(model.defaultEffort && model.defaultEffort !== 'default' ? { effort: model.defaultEffort } : {}),
     ...(sortedEfforts.length ? { efforts: sortedEfforts } : {}), kinds: model.kinds, billing: model.billing,

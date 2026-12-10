@@ -320,6 +320,20 @@ giriş istenir.
 Desteklenmeyen veya ulaşılamayan bilgiler açıkça belirtilir. Yeni işten önce uygun
 bağlantıların kotaları 15 saniyelik önbellekle yenilenir. Kota doluysa yeni iş aynı
 havuzdaki uygun alternatife atanabilir; başlamış iş otomatik tekrarlanmaz.
+Servis açıkken tüm etkin bağlantıların kotası (giriş gerekli, Google doğrulaması gerekli ve
+bilinmeyen durumdakiler dahil) arka planda yaklaşık 10 dakikada bir, model kataloğu açılışta ve
+6 saatte bir yenilenir; kartlar ölçüm zamanını ("12 dk önce") gösterir. Yeni bulunan modeller
+özgün adlarıyla, kategorisiz ve **Yeni** etiketiyle gelir; resmî katalogdan kaybolanlar silinmez,
+**Kullanılamıyor** olarak işaretlenir. Sağlayıcı "third-party/individual quota" reddi verdiğinde
+ilgili model ailesi için yenilenme anına kadar süren bir bekleme penceresi kaydedilir ve seçim
+o modelleri atlar (`QUOTA_COOLDOWN`). `CLI_AGENT_POOL_NO_BACKGROUND=1` arka plan bakımını kapatır.
+
+**Hesap kimliği:** Hesaplar her yerde e-posta veya sahibin verdiği **Görünen ad** ile gösterilir;
+kimlik yoksa "<Araç> — giriş yapılmamış hesap" yazar. Rota kimlikleri değişmez; API/MCP
+yanıtlarında `routeId` yanında `accountLabel` bulunur (token'sız çağrılarda e-posta gizlenir).
+Google bir Antigravity hesabı için doğrulama isterse durum **Google hesap doğrulaması gerekli**
+olur (`VERIFICATION_REQUIRED`), hesap seçilmez ve Ayarlar'daki **Doğrula** düğmesi yalnızca
+`https://accounts.google.com` adresini açar.
 
 **Giriş:** **Giriş gerekli** uyarısındaki **Giriş yap** Windows'ta resmî CLI'ı görünür bir
 terminalde açar. Giriş kullanıcı tarafından tamamlanır; **Kontrol et** önbelleği

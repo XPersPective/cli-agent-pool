@@ -17,9 +17,9 @@ export function quotasSignature(quotas = {}, errors = {}) {
     const q = quotas?.[id];
     const err = errors?.[id] || '';
     const wins = Array.isArray(q?.windows)
-      ? q.windows.map(w => `${w.name || ''}:${w.remainingPercent ?? ''}:${(w.models || []).join('+')}:${w.resetsAt ?? ''}`).join(';')
+      ? q.windows.map(w => `${w.name || ''}:${w.remainingPercent ?? ''}:${(w.models || []).join('+')}:${w.resetsAt ?? ''}:${w.thirdParty ? 1 : 0}`).join(';')
       : '';
-    return `${id}:${q?.status || ''}:${q?.scope || ''}:${q?.auth || ''}:${q?.subscription || ''}:${q?.email || ''}:${q?.duplicateOf || ''}:${q?.informational ? 1 : 0}:${q?.remaining ?? ''}:${q?.used ?? ''}:${q?.observedAt || ''}:${q?.note || ''}:${err}:${wins}`;
+    return `${id}:${q?.status || ''}:${q?.scope || ''}:${q?.auth || ''}:${q?.subscription || ''}:${q?.email || ''}:${q?.verificationUrl || ''}:${q?.duplicateOf || ''}:${q?.informational ? 1 : 0}:${q?.remaining ?? ''}:${q?.used ?? ''}:${q?.observedAt || ''}:${q?.note || ''}:${err}:${wins}`;
   }).join(',');
 }
 
@@ -31,6 +31,8 @@ export function settingsViewSignature(config, quotas = {}, ui = '', errors = {})
     route.id,
     route.enabled ? 1 : 0,
     route.billing,
+    route.label || '',
+    route.email || '',
     route.profile || '',
     route.priority ?? '',
     route.minRemainingPercent ?? '',
@@ -38,7 +40,7 @@ export function settingsViewSignature(config, quotas = {}, ui = '', errors = {})
     route.trustedSettings ? 1 : 0,
     route.autoSelect ?? '',
     route.api?.baseUrl || '',
-    (route.models || []).map(model => `${model.id}:${model.enabled ? 1 : 0}:${(model.memberships || []).map(item => item.group).join('+')}`).join(','),
+    (route.models || []).map(model => `${model.id}:${model.enabled ? 1 : 0}:${model.catalogAvailable === false ? 0 : 1}:${model.isNew ? 1 : 0}:${(model.memberships || []).map(item => item.group).join('+')}`).join(','),
   ].join('~')).join('|');
   const quotaSig = quotasSignature(quotas, errors);
   return `${JSON.stringify(rest)}|${routeSig}|${quotaSig}|${ui}`;
@@ -55,7 +57,7 @@ export function mergeScanDraft(scanned, before, draft) {
     const original = before.routes.find(item => item.id === route.id);
     if (!target) { if (!original) merged.routes.push(structuredClone(route)); continue; }
     if (!original) continue;
-    for (const key of ['enabled', 'billing', 'autoSelect', 'trustedSettings', 'toolPolicy', 'priority', 'minRemainingPercent', 'api']) {
+    for (const key of ['enabled', 'billing', 'autoSelect', 'trustedSettings', 'toolPolicy', 'priority', 'minRemainingPercent', 'api', 'label', 'email']) {
       if (JSON.stringify(route[key]) !== JSON.stringify(original[key])) {
         if (route[key] === undefined) delete target[key]; else target[key] = structuredClone(route[key]);
       }
@@ -65,7 +67,7 @@ export function mergeScanDraft(scanned, before, draft) {
       const resolved = target.models.find(item => item.id === model.id) || target.models.find(item => Object.values(item.variants || {}).includes(model.id)) || target.models.find(item => ['opus', 'sonnet', 'haiku'].includes(model.id) && item.id.startsWith(`claude-${model.id}-`));
       if (!old) { if (!resolved) target.models.push(structuredClone(model)); continue; }
       if (!resolved) continue;
-      for (const key of ['memberships', 'group', 'enabled', 'defaultEffort', 'alias', 'order']) {
+      for (const key of ['memberships', 'group', 'enabled', 'defaultEffort', 'alias', 'order', 'isNew']) {
         if (JSON.stringify(model[key]) !== JSON.stringify(old[key])) {
           if(resolved.variants && resolved.id!==model.id && ['memberships','group','defaultEffort'].includes(key)) {
             const inferred=Object.entries(resolved.variants).find(([,id])=>id===model.id)?.[0];
@@ -103,7 +105,7 @@ export function modelSaveConfig(base, draft, routeId, modelId, enableRoute = fal
   if (!route || !model) throw new Error('Önce modelin bağlantısını kaydedin.');
   const previous = route.models.find(item => item.id === modelId);
   if (previous) {
-    for (const key of ['memberships', 'group', 'enabled', 'defaultEffort', 'order']) {
+    for (const key of ['memberships', 'group', 'enabled', 'defaultEffort', 'order', 'isNew']) {
       if (model[key] === undefined) delete previous[key]; else previous[key] = structuredClone(model[key]);
     }
   } else route.models.push(structuredClone(model));
@@ -125,11 +127,133 @@ export function preferenceSaveConfig(base, draft, key) {
   return next;
 }
 
-export function quotaWindows(snapshot, modelId = '') {
-  return (snapshot?.windows || []).filter(window => quotaApplies(window,modelId) && Number.isFinite(window.remainingPercent)).map(window => {
-    const remaining = Math.max(0, Math.min(100, window.remainingPercent));
-    return { ...window, remaining, used: 100 - remaining };
+const EFFORT_SUFFIX_RE = /-(?:low|medium|high|xhigh|max)$/i;
+const TR_SHORT_MONTHS = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+
+// One display name per adapter for every surface (Settings, model cards, filters, notices, Remote).
+export const ADAPTER_LABELS = Object.freeze({
+  codex: 'Codex', claude: 'Claude', opencode: 'OpenCode', zcode: 'ZCode', qwen: 'Qwen', mcode: 'MiniMax Code',
+  mmx: 'MiniMax CLI', kimi: 'Kimi', mimo: 'MiMo', qoder: 'Qoder', agy: 'Antigravity', omniroute: 'OmniRoute',
+  lmstudio: 'LM Studio', ollama: 'Ollama', hermes: 'Hermes', aider: 'Aider', kilocode: 'Kilo', custom: 'Özel araç',
+});
+
+export function adapterDisplayName(adapter) {
+  const key = String(adapter || '').toLowerCase();
+  return Object.hasOwn(ADAPTER_LABELS, key) ? ADAPTER_LABELS[key] : (adapter ? String(adapter) : 'Araç');
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export function isEmailLike(value) { return typeof value === 'string' && EMAIL_RE.test(value.trim()); }
+
+// The account's real identity: owner label, then the e-mail learned from the CLI login or quota,
+// then the e-mail persisted on the route. Profile names (acc1) and route IDs are internal keys
+// and are never shown as an identity.
+export function accountLabel(route, email = '') {
+  const explicit = typeof route?.label === 'string' ? route.label.trim() : '';
+  if (explicit) return explicit;
+  const known = [email, route?.email].find(isEmailLike);
+  if (route?.api) {
+    if (known) return `${known.trim()} · API`;
+    const id = typeof route?.id === 'string' ? route.id.trim().replace(/-local(?=$|-)/g, '') : '';
+    return `${id || 'Özel API'} · API`;
+  }
+  if (known) return known.trim();
+  return `${adapterDisplayName(route?.adapter)} — giriş yapılmamış hesap`;
+}
+
+export function stripEffortSuffix(modelId = '') {
+  return String(modelId || '').trim().toLowerCase().replace(EFFORT_SUFFIX_RE, '');
+}
+
+// Google asks some Antigravity accounts to verify in a browser. Only an https URL on
+// accounts.google.com is ever surfaced or opened.
+export function validateGoogleVerificationUrl(raw) {
+  if (typeof raw !== 'string') return '';
+  const cleaned = raw.trim().replace(/[).,;'"\\]+$/, '');
+  if (!cleaned || cleaned.length > 2048 || /[\u0000-\u0020]/.test(cleaned)) return '';
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== 'accounts.google.com') return '';
+    if (parsed.username || parsed.password || parsed.port) return '';
+    return parsed.toString();
+  } catch {
+    return '';
+  }
+}
+
+// Cooldown windows come from a provider rejection (third-party or individual quota) that the
+// quota APIs do not report. They hold the family at 0% until resetsAt, then disappear.
+export function isCooldownWindow(window) {
+  return Boolean(window && typeof window === 'object' && (window.cooldown === true || window.thirdParty === true));
+}
+
+export function activeQuotaWindows(windows = [], now = Date.now()) {
+  return (Array.isArray(windows) ? windows : []).filter(window => {
+    if (!isCooldownWindow(window)) return true;
+    const reset = normalizeResetMs(window.resetsAt);
+    return Number.isFinite(reset) && reset > now;
   });
+}
+
+// direct: the scope names a family/token contained in the model ID (legacy semantics, used by
+// group windows such as "Gemini Models", "Claude and GPT models", "Argon").
+// prefix: a provider-internal per-model ID that extends the CLI ID at a dash boundary
+// (gemini-4-hydrogen <- gemini-4-hydrogen-sonar).
+function scopeMatch(scopeRaw, cleanModel) {
+  const scope = stripEffortSuffix(scopeRaw);
+  if (!scope || !cleanModel) return null;
+  if (scope === 'gemini-flash' || scope === 'gemini-pro') {
+    return cleanModel.includes('gemini') && cleanModel.includes(scope.slice(7)) ? 'direct' : null;
+  }
+  if (cleanModel.includes(scope)) return 'direct';
+  if (scope.startsWith(`${cleanModel}-`)) return 'prefix';
+  return null;
+}
+
+export function matchingQuotaWindows(snapshot, modelId = '', now = Date.now()) {
+  const active = activeQuotaWindows(snapshot?.windows, now);
+  const cleanModel = stripEffortSuffix(modelId);
+  if (!cleanModel) return active;
+  const general = [], direct = [], prefix = [];
+  for (const window of active) {
+    if (!Array.isArray(window?.models) || !window.models.length) { general.push(window); continue; }
+    const kinds = window.models.map(scope => scopeMatch(scope, cleanModel));
+    if (kinds.includes('direct')) direct.push(window);
+    else if (kinds.includes('prefix')) prefix.push(window);
+  }
+  // Group and exact windows keep priority; internal per-model IDs fill only uncovered models.
+  const selected = new Set([...general, ...(direct.length ? direct : prefix)]);
+  return active.filter(window => selected.has(window));
+}
+
+export function formatObservedAgo(observedAt, now = Date.now()) {
+  if (!observedAt) return '';
+  const ts = typeof observedAt === 'number' ? observedAt : Date.parse(String(observedAt));
+  if (!Number.isFinite(ts)) return '';
+  const diffMin = Math.floor(Math.max(0, now - ts) / 60_000);
+  if (diffMin < 1) return 'az önce';
+  if (diffMin < 60) return `${diffMin} dk önce`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `${diffHour} sa önce`;
+  return `${Math.floor(diffHour / 24)} gün önce`;
+}
+
+// Suffix-free Turkish reset text: "Yenilenme 08:47" within a day, otherwise "Yenilenme 17 Ara".
+export function formatResetPhrase(resetsAt, now = Date.now()) {
+  const ms = normalizeResetMs(resetsAt);
+  if (!Number.isFinite(ms) || ms <= now) return '';
+  const d = new Date(ms);
+  if (ms - now < 24 * 3_600_000) return `Yenilenme ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return `Yenilenme ${d.getDate()} ${TR_SHORT_MONTHS[d.getMonth()]}`;
+}
+
+export function quotaWindows(snapshot, modelId = '', now = Date.now()) {
+  return matchingQuotaWindows(snapshot, modelId, now)
+    .filter(window => Number.isFinite(window?.remainingPercent))
+    .map(window => {
+      const remaining = Math.max(0, Math.min(100, window.remainingPercent));
+      return { ...window, remaining, used: 100 - remaining };
+    });
 }
 
 export function quotaWindowPercent(snapshot, modelId = '', kind = 'min') {
@@ -148,8 +272,8 @@ export function quotaWindowPercent(snapshot, modelId = '', kind = 'min') {
 
 const activeBillingSet = new Set(['subscription', 'token_plan', 'free_credits', 'free', 'paid_api']);
 
-export function accountQuotaState(windows = []) {
-  const valid = (Array.isArray(windows) ? windows : [])
+export function accountQuotaState(windows = [], now = Date.now()) {
+  const valid = activeQuotaWindows(windows, now)
     .map(window => ({
       window,
       remaining: Number.isFinite(window?.remaining)
@@ -178,6 +302,19 @@ export function modelIssueInfo(route, model, snapshot, quotaError = '') {
   }
   if (snapshot?.status === 'duplicate_account' || snapshot?.duplicateOf) {
     return { state: 'duplicate_account', level: 'error', badge: `Kopya hesap (${snapshot.duplicateOf || 'aynı hesap'})`, isError: true, isUnknown: false, isDisabled: false };
+  }
+  if (snapshot?.status === 'verification_required' || snapshot?.auth === 'verification_required') {
+    const verificationUrl = validateGoogleVerificationUrl(snapshot?.verificationUrl || '');
+    return {
+      state: 'verification_required',
+      level: 'error',
+      badge: 'Google hesap doğrulaması gerekli',
+      detail: snapshot?.note || 'Google bu hesap için tarayıcıda doğrulama istiyor.',
+      ...(verificationUrl ? { verificationUrl } : {}),
+      isError: true,
+      isUnknown: false,
+      isDisabled: false,
+    };
   }
   if (snapshot?.status === 'auth_required' || snapshot?.auth === 'missing' || snapshot?.auth === 'rejected') {
     return { state: 'auth_error', level: 'error', badge: 'Giriş gerekli', isError: true, isUnknown: false, isDisabled: false };
@@ -217,6 +354,7 @@ export function quotaMatches(snapshot, modelId, mode = 'all', route = null, mode
   if (mode === 'unknown') return issue.isUnknown;
   if (mode === 'healthy') return issue.state === 'healthy';
   if (mode === 'issues') return issue.isError;
+  if (mode === 'verification_required') return issue.state === 'verification_required';
   if (mode === 'auth_error') return ['auth_error', 'subscription_error', 'billing_unconfirmed', 'connection_error'].includes(issue.state);
   if (mode === 'enabled') return !issue.isDisabled;
   if (mode === 'disabled') return issue.isDisabled;
@@ -228,6 +366,7 @@ export function quotaMatches(snapshot, modelId, mode = 'all', route = null, mode
 }
 
 function quotaPeriodLabel(window) {
+  if (isCooldownWindow(window)) return window.name || 'Sağlayıcı kotası';
   const known = {
     five_hour: '5 saat', seven_day: '7 gün', '5h': '5 saat', '7d': '7 gün',
     weekly: '7 gün', monthly: '30 gün', thirty_day: '30 gün', '30d': '30 gün',
@@ -245,6 +384,18 @@ function quotaPeriodLabel(window) {
   return raw;
 }
 
+export function quotaCompactPeriodName(window) {
+  if (isCooldownWindow(window)) return window.name || 'Sağlayıcı kotası';
+  const raw = String(window?.name || '').toLowerCase();
+  const tail = raw.includes(':') ? raw.slice(raw.lastIndexOf(':') + 1).trim() : raw;
+  if (['five_hour', '5h', 'primary'].includes(tail) || (Number.isFinite(window?.windowMinutes) && window.windowMinutes <= 360)) return '5 sa';
+  if (['seven_day', '7d', 'weekly', 'secondary'].includes(tail) || (Number.isFinite(window?.windowMinutes) && window.windowMinutes >= 1440 && window.windowMinutes <= 14_400)) return 'Haftalık';
+  if (['thirty_day', '30d', 'monthly'].includes(tail) || (Number.isFinite(window?.windowMinutes) && window.windowMinutes >= 28_800)) return 'Aylık';
+  if (['opus', 'opus:7d'].includes(raw) || tail === 'opus') return 'Opus';
+  if (['sonnet', 'sonnet:7d'].includes(raw) || tail === 'sonnet') return 'Sonnet';
+  return quotaWindowShortLabel(window);
+}
+
 export function quotaWindowLabel(window, snapshot = null, modelId = '') {
   const periodLabel = quotaPeriodLabel(window);
   if (snapshot?.scope === 'model' && !modelId && typeof window?.name === 'string' && window.name.includes(':')) {
@@ -255,6 +406,7 @@ export function quotaWindowLabel(window, snapshot = null, modelId = '') {
 }
 
 export function quotaWindowShortLabel(window) {
+  if (isCooldownWindow(window)) return window.shortName || window.name || 'Sağlayıcı';
   const known = {
     five_hour: '5s',
     '5h': '5s',
@@ -282,6 +434,7 @@ export function quotaWindowShortLabel(window) {
 }
 
 function quotaPeriodRank(window) {
+  if (isCooldownWindow(window)) return -1;
   const raw = String(window?.name || '').toLowerCase();
   const tail = raw.includes(':') ? raw.slice(raw.lastIndexOf(':') + 1).trim() : raw;
   if (['five_hour', '5h', 'primary'].includes(tail) || (Number.isFinite(window?.windowMinutes) && window.windowMinutes <= 360)) return 0;
@@ -342,19 +495,27 @@ function normalizeResetMs(resetsAt) {
   return Number.isFinite(ms) ? ms : null;
 }
 
-function collapsePeriodWindows(wins) {
+function collapsePeriodWindows(wins, now = Date.now()) {
   const byPeriod = new Map();
   for (const w of wins) {
     const shortLabel = quotaWindowShortLabel(w);
     const fullLabel = quotaPeriodLabel(w);
+    const compactLabel = quotaCompactPeriodName(w);
+    const thirdParty = isCooldownWindow(w);
     const remaining = Math.round(w.remaining);
     const used = Math.round(w.used);
-    const level = remaining >= 50 ? 'ok' : remaining >= 20 ? 'mid' : 'low';
+    const level = thirdParty ? 'low' : remaining >= 50 ? 'ok' : remaining >= 20 ? 'mid' : 'low';
+    const resetText = formatResetPhrase(w.resetsAt, now);
+    const compactText = `${compactLabel}: %${remaining}${resetText ? ` · ${resetText}` : ''}`;
     const prev = byPeriod.get(shortLabel);
     if (!prev || w.remaining < prev.rawRemaining) {
       byPeriod.set(shortLabel, {
         label: shortLabel,
         fullLabel,
+        compactLabel,
+        compactText,
+        resetText,
+        thirdParty,
         remaining,
         rawRemaining: w.remaining,
         used,
@@ -374,11 +535,11 @@ function collapsePeriodWindows(wins) {
   });
 }
 
-export function formatAccountQuotaGroups(snapshot) {
-  const wins = sortQuotaWindows(quotaWindows(snapshot, ''), snapshot);
+export function formatAccountQuotaGroups(snapshot, now = Date.now()) {
+  const wins = sortQuotaWindows(quotaWindows(snapshot, '', now), snapshot);
   if (!wins.length) return [];
   if (snapshot?.scope !== 'model') {
-    const periods = collapsePeriodWindows(wins);
+    const periods = collapsePeriodWindows(wins, now);
     const minRemaining = Math.min(...periods.map(p => p.remaining));
     return [{
       label: 'Kota',
@@ -402,7 +563,7 @@ export function formatAccountQuotaGroups(snapshot) {
       return a.localeCompare(b, 'tr');
     })
     .map(([label, groupWins]) => {
-      const periods = collapsePeriodWindows(groupWins);
+      const periods = collapsePeriodWindows(groupWins, now);
       const minRemaining = Math.min(...periods.map(p => p.remaining));
       return {
         label,
@@ -414,17 +575,55 @@ export function formatAccountQuotaGroups(snapshot) {
     });
 }
 
-export function formatAccountQuotaSummary(snapshot) {
-  const groups = formatAccountQuotaGroups(snapshot);
+export function formatAccountCompactBars(snapshot, now = Date.now()) {
+  const groups = formatAccountQuotaGroups(snapshot, now);
+  if (!groups.length) return [];
+  if (snapshot?.scope !== 'model') {
+    return groups[0].periods.map(p => ({
+      group: '',
+      label: p.compactLabel,
+      remaining: p.remaining,
+      level: p.level,
+      resetText: p.resetText,
+      resetsAt: p.resetsAt,
+      thirdParty: Boolean(p.thirdParty),
+      text: p.compactText,
+    }));
+  }
+  const items = [];
+  for (const g of groups) {
+    for (const p of g.periods) {
+      const label = p.thirdParty ? p.compactLabel : `${g.label} · ${p.compactLabel}`;
+      items.push({
+        group: g.label,
+        label,
+        remaining: p.remaining,
+        level: p.level,
+        resetText: p.resetText,
+        resetsAt: p.resetsAt,
+        thirdParty: Boolean(p.thirdParty),
+        text: `${label}: %${p.remaining}${p.resetText ? ` · ${p.resetText}` : ''}`,
+      });
+    }
+  }
+  return items;
+}
+
+export function formatAccountQuotaSummary(snapshot, now = Date.now()) {
+  const groups = formatAccountQuotaGroups(snapshot, now);
   if (!groups.length) return [];
   if (snapshot?.scope !== 'model') {
     return groups[0].periods.slice(0, 3).map(item => ({
       label: item.label,
+      compactLabel: item.compactLabel,
+      compactText: item.compactText,
+      resetText: item.resetText,
+      thirdParty: Boolean(item.thirdParty),
       remaining: item.remaining,
       level: item.level,
       name: item.name,
       resetsAt: item.resetsAt,
-      title: `${item.fullLabel}: %${item.remaining} kalan`,
+      title: item.compactText,
     }));
   }
   return groups.slice(0, 3).map(group => ({
@@ -432,15 +631,19 @@ export function formatAccountQuotaSummary(snapshot) {
     remaining: group.remaining,
     level: group.level,
     periods: group.periods,
-    title: group.periods.map(p => `${group.label} · ${p.fullLabel}: %${p.remaining}`).join(' | '),
+    title: group.periods.map(p => `${group.label} · ${p.compactText}`).join(' | '),
   }));
 }
 
-export function formatCompactQuotaWindows(snapshot, modelId = '') {
-  const wins = sortQuotaWindows(quotaWindows(snapshot, modelId), snapshot);
-  return collapsePeriodWindows(wins).map(({ label, fullLabel, remaining, level, name, resetsAt }) => ({
+export function formatCompactQuotaWindows(snapshot, modelId = '', now = Date.now()) {
+  const wins = sortQuotaWindows(quotaWindows(snapshot, modelId, now), snapshot);
+  return collapsePeriodWindows(wins, now).map(({ label, fullLabel, compactLabel, compactText, resetText, thirdParty, remaining, level, name, resetsAt }) => ({
     label,
     fullLabel,
+    compactLabel,
+    compactText,
+    resetText,
+    thirdParty: Boolean(thirdParty),
     remaining,
     level,
     name,
@@ -453,8 +656,9 @@ export function normalizeDisplayMode(mode) {
 }
 
 export function quotaApplies(window, modelId = '') {
-  const id = modelId.toLowerCase();
-  return !id || !window.models?.length || window.models.some(scope => ['gemini-flash', 'gemini-pro'].includes(scope) ? id.includes('gemini') && id.includes(scope.slice(7)) : id.includes(scope.toLowerCase()));
+  const cleanModel = stripEffortSuffix(modelId);
+  if (!cleanModel || !Array.isArray(window?.models) || !window.models.length) return true;
+  return window.models.some(scope => scopeMatch(scope, cleanModel) !== null);
 }
 
 // The quota toggle must never claim a state the page does not have: without an
@@ -690,30 +894,9 @@ export function initialTaskGroup(models, mode, previous, initialized = false) {
 
 export function restoredWorkspace(saved) { return typeof saved === 'string' ? saved : ''; }
 
-export function cleanRouteLabel(route, email = '', index = 1) {
-  const cleanEmail = typeof email === 'string' ? email.trim() : '';
-  const rawId = typeof route?.id === 'string' ? route.id.trim() : '';
-  const adapter = typeof route?.adapter === 'string' ? route.adapter.trim() : '';
-  if (route?.api) {
-    const cleanedApiId = rawId.replace(/-local(?=$|-)/g, '');
-    return `${cleanEmail || cleanedApiId || rawId || (index > 1 ? `API #${index}` : 'Özel API')} · API`;
-  }
-  if (cleanEmail) return cleanEmail;
-  if (route?.profile) {
-    const num = String(route.profile).replace(/\D+/g, '');
-    return `Abonelik #${num || index}`;
-  }
-  if (rawId) {
-    let cleaned = rawId.replace(/-local(?=$|-)/g, '');
-    if (adapter && cleaned.toLowerCase() === adapter.toLowerCase()) cleaned = '';
-    else if (adapter && cleaned.toLowerCase().startsWith(`${adapter.toLowerCase()}-`)) cleaned = cleaned.slice(adapter.length + 1);
-    if (!cleaned || cleaned.toLowerCase() === 'local') {
-      return index > 1 ? `Abonelik #${index}` : 'Varsayılan abonelik';
-    }
-    if (/^\d+$/.test(cleaned)) return `Abonelik #${cleaned}`;
-    return cleaned;
-  }
-  return index > 1 ? `Abonelik #${index}` : 'Varsayılan abonelik';
+// Kept for existing callers: the account label is the single identity source.
+export function cleanRouteLabel(route, email = '') {
+  return accountLabel(route, email);
 }
 
 export function toolGroupsForRoutes(routes = [], emails = {}, adapterLabels = {}) {
@@ -725,20 +908,25 @@ export function toolGroupsForRoutes(routes = [], emails = {}, adapterLabels = {}
   }
   const groups = [];
   for (const [adapter, list] of byAdapter) {
-    const label = adapterLabels[adapter] || adapter;
+    const label = adapterLabels[adapter] || adapterDisplayName(adapter);
     const sorted = [...list].sort((a, b) => {
       const apiDiff = Number(Boolean(a.api)) - Number(Boolean(b.api));
       if (apiDiff !== 0) return apiDiff;
-      const aKey = String(emails[a.id] || a.email || a.profile || a.id || '');
-      const bKey = String(emails[b.id] || b.email || b.profile || b.id || '');
-      return aKey.localeCompare(bKey, 'tr', { numeric: true });
+      const aIdentity = String(a.label || emails[a.id] || a.email || '');
+      const bIdentity = String(b.label || emails[b.id] || b.email || '');
+      if (aIdentity && !bIdentity) return -1;
+      if (!aIdentity && bIdentity) return 1;
+      const cmp = aIdentity.localeCompare(bIdentity, 'tr', { numeric: true });
+      if (cmp !== 0) return cmp;
+      return String(a.id || '').localeCompare(String(b.id || ''), 'tr');
     });
-    const wrapped = sorted.map((route, idx) => {
+    const wrapped = sorted.map(route => {
       const email = emails[route.id] || route.email || '';
-      const subscriptionLabel = cleanRouteLabel(route, email, idx + 1);
+      const subscriptionLabel = accountLabel(route, email);
       return {
         route,
         id: route.id,
+        label: route.label || '',
         email,
         subscriptionLabel,
         isApi: Boolean(route.api),
@@ -802,9 +990,10 @@ export function filterHierarchy(entries = [], selection = {}, emails = {}, adapt
   const subRows = [];
   for (const group of subscriptionGroups) {
     for (const w of group.routes) {
+      const alreadyPrefixed = w.subscriptionLabel.startsWith(`${group.label} — `);
       subRows.push({
         id: w.id,
-        label: tool === '__all__' ? `${group.label} · ${w.subscriptionLabel}` : w.subscriptionLabel,
+        label: tool === '__all__' && !alreadyPrefixed ? `${group.label} · ${w.subscriptionLabel}` : w.subscriptionLabel,
         subscriptionLabel: w.subscriptionLabel,
         toolLabel: group.label,
         tool: group.adapter,

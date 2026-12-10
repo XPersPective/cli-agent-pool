@@ -740,10 +740,12 @@ rl.on('line', line => {
 });
 
 test('cleanRouteLabel, toolGroupsForRoutes, and filterHierarchy group tools alphabetically with subscription sub-tabs and family filters', () => {
-  assert.equal(cleanRouteLabel({ id: 'zcode-local', adapter: 'zcode' }), 'Varsayılan abonelik');
-  assert.equal(cleanRouteLabel({ id: 'zcode-local', adapter: 'zcode' }, '', 2), 'Abonelik #2');
+  // Identity only: never "Abonelik #N" or the internal profile name.
+  assert.equal(cleanRouteLabel({ id: 'zcode-local', adapter: 'zcode' }), 'ZCode — giriş yapılmamış hesap');
   assert.equal(cleanRouteLabel({ id: 'agy-local', adapter: 'agy' }, 'alpha@example.com'), 'alpha@example.com');
-  assert.equal(cleanRouteLabel({ id: 'agy-acc4', adapter: 'agy', profile: 'acc4' }), 'Abonelik #4');
+  assert.equal(cleanRouteLabel({ id: 'agy-acc4', adapter: 'agy', profile: 'acc4' }), 'Antigravity — giriş yapılmamış hesap');
+  assert.equal(cleanRouteLabel({ id: 'agy-acc4', adapter: 'agy', profile: 'acc4', email: 'saved@example.com' }), 'saved@example.com');
+  assert.equal(cleanRouteLabel({ id: 'agy-acc4', adapter: 'agy', profile: 'acc4', email: 'saved@example.com', label: 'İş hesabı' }, 'live@example.com'), 'İş hesabı');
   assert.equal(cleanRouteLabel({ id: 'qwen-api', adapter: 'claude', api: { baseUrl: 'https://api.example.com' } }), 'qwen-api · API');
 
   const routes = [
@@ -760,7 +762,7 @@ test('cleanRouteLabel, toolGroupsForRoutes, and filterHierarchy group tools alph
   assert.deepEqual(grouped.map(g => g.label), ['Antigravity', 'Claude', 'ZCode']);
   assert.deepEqual(grouped[0].routes.map(r => r.subscriptionLabel), ['a-user@example.com', 'b-user@example.com']);
   assert.deepEqual(grouped[1].routes.map(r => r.subscriptionLabel), ['claude@example.com', 'claude-api · API']);
-  assert.deepEqual(grouped[2].routes.map(r => r.subscriptionLabel), ['Varsayılan abonelik']);
+  assert.deepEqual(grouped[2].routes.map(r => r.subscriptionLabel), ['ZCode — giriş yapılmamış hesap']);
 
   const entries = routes.flatMap(route => route.models.map(model => ({ route, model })));
   const toolAll = filterHierarchy(entries, { tool: 'agy' }, emails, labels);

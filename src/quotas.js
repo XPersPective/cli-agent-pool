@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { resolveWindowsPython, runProcess } from './process.js';
-import { accountQuotaState } from '../web/pool-state.js';
+import { accountQuotaState, activeQuotaWindows, isCooldownWindow, quotaApplies, stripEffortSuffix, validateGoogleVerificationUrl } from '../web/pool-state.js';
 
 const TIMEOUT_MS = 10_000;
 
@@ -295,7 +295,7 @@ export async function antigravityQuota(home = homedir(), options = {}) {
     const groups = summary.status === 200 ? antigravityGroupWindows(summary.data) : [];
     const perModel = models.status === 200 ? antigravityModelWindows(models.data) : [];
     // Group windows are the provider's routing limits; per-model rows fill only uncovered models.
-    const covered = id => groups.some(window => window.models?.some(scope => scope.startsWith('gemini-') ? id.includes('gemini') && id.includes(scope.slice(7)) : scope === 'gemini' ? id.includes('gemini') && !id.includes('argon') : id.includes(scope)));
+    const covered = id => groups.some(window => quotaApplies(window, id));
     const windows = [...groups, ...perModel.filter(window => !covered(window.name))];
     if (windows.length) {
       const note = `Plan: ${tier}${email ? ` (${email})` : ''}`;
@@ -336,6 +336,80 @@ export function agyUsageWindows(report) {
     }
   }
   return windows;
+}
+
+export function extractGoogleVerificationUrl(text) {
+  if (typeof text !== 'string' || !text) return '';
+  // JSON-escaped output may carry escaped ampersands, equals signs and slashes inside the URL.
+  const decoded = text.replace(/\\u00(26|3d)/gi, (_, hex) => (hex.toLowerCase() === '26' ? '&' : '=')).replace(/\\\//g, '/');
+  for (const candidate of decoded.match(/https:\/\/[^\s"'<>\\]+/gi) || []) {
+    const valid = validateGoogleVerificationUrl(candidate);
+    if (valid) return valid;
+  }
+  return '';
+}
+
+// "Resets in 161h30m53s" / "Resets in 1h14m55s" / "resets in 2d3h".
+export function parseResetDurationMs(text) {
+  const match = /\bresets?\s+in\s+((?:\d+\s*[dhms]\s*)+)/i.exec(String(text || ''));
+  if (!match) return 0;
+  const unitMs = { d: 86_400_000, h: 3_600_000, m: 60_000, s: 1_000 };
+  let total = 0;
+  for (const token of match[1].matchAll(/(\d+)\s*([dhms])/gi)) total += Number(token[1]) * unitMs[token[2].toLowerCase()];
+  return Number.isFinite(total) ? total : 0;
+}
+
+const CLAUDE_GPT_SCOPES = ['claude', 'gpt', 'opus', 'sonnet', 'haiku', 'fable'];
+const GEMINI_SCOPES = ['gemini-flash', 'gemini-pro', 'hydrogen', 'neon'];
+const PROVIDER_REJECTIONS = [
+  { kind: 'third_party_5h', pattern: /\b5[- ]?(?:hour|h)\s+third[- ]party\s+(?:usage\s+)?(?:quota|limit)\s+reached\b/i, name: 'Üçüncü taraf 5 sa kotası', shortName: 'Üçüncü taraf 5 sa', fallbackMs: 5 * 3_600_000, family: 'claude' },
+  { kind: 'third_party', pattern: /\bthird[- ]party\s+(?:usage\s+)?(?:quota|limit)\s+reached\b/i, name: 'Üçüncü taraf kotası', shortName: 'Üçüncü taraf', fallbackMs: 3_600_000, family: 'claude' },
+  { kind: 'individual', pattern: /\bindividual\s+quota\s+reached\b/i, name: 'Bireysel kota', shortName: 'Bireysel', fallbackMs: 3_600_000, family: 'model' },
+];
+
+function familyScopes(modelId) {
+  const id = stripEffortSuffix(modelId);
+  if (/claude|gpt|opus|sonnet|haiku|fable/.test(id)) return CLAUDE_GPT_SCOPES;
+  if (/argon/.test(id)) return ['gemini-4-argon'];
+  if (/gemini|hydrogen|neon/.test(id)) return GEMINI_SCOPES;
+  return [];
+}
+
+// Antigravity rejects with limits that /usage and Cloud Code never report. The rejection
+// becomes a cooldown window for the model family until the stated reset.
+export function parseProviderQuotaRejection(text, modelId = '', now = Date.now()) {
+  const raw = String(text || '');
+  const rule = PROVIDER_REJECTIONS.find(item => item.pattern.test(raw));
+  if (!rule) return null;
+  const durationMs = parseResetDurationMs(raw) || rule.fallbackMs;
+  const base = Number.isFinite(now) ? now : Date.now();
+  // Third-party limits always cover the Claude/GPT family; an individual limit covers the
+  // rejected model's own family (plus its ID, so an unfamiliar new model is also held).
+  const own = stripEffortSuffix(modelId);
+  const models = rule.family === 'claude' ? CLAUDE_GPT_SCOPES : [...new Set([...familyScopes(modelId), ...(own ? [own] : [])])];
+  return {
+    name: rule.name,
+    shortName: rule.shortName,
+    cooldown: true,
+    cooldownKind: rule.kind,
+    remainingPercent: 0,
+    resetsAt: new Date(base + durationMs).toISOString(),
+    observedAt: new Date(base).toISOString(),
+    durationMs,
+    ...(models.length ? { models } : {}),
+  };
+}
+
+// Keeps unexpired cooldown windows across a fresh quota read; a newer one for the same kind
+// and scope replaces the older one.
+export function mergeCooldownWindows(windows = [], previous = [], now = Date.now()) {
+  const fresh = (Array.isArray(windows) ? windows : []).filter(window => !isCooldownWindow(window));
+  const key = window => `${window.cooldownKind || window.name}\0${(window.models || []).join('+')}`;
+  const cooldowns = new Map();
+  for (const window of [...activeQuotaWindows(previous, now), ...activeQuotaWindows(windows, now)]) {
+    if (isCooldownWindow(window)) cooldowns.set(key(window), window);
+  }
+  return [...fresh, ...cooldowns.values()];
 }
 
 // ---- Kimi Code -----------------------------------------------------------

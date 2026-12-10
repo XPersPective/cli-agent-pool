@@ -103,7 +103,7 @@ test('an error event cannot be cleared by a later successful result envelope', a
   assert.equal(classifyFailure('Fable 5.1 requires usage credits.'), 'CREDITS_REQUIRED');
 });
 
-test('Antigravity account eligibility failures request login and omit the Google continuation state', async t => {
+test('Antigravity eligibility failures report verification, keep the Google link out of task detail and accept only accounts.google.com', async t => {
   const redirect = 'https://accounts.google.com/v3/signin/continue?plt=fixture-state&continue=https://example.invalid';
   const message = `Eligibility check failed: Your current account is not eligible for Antigravity. Verify your account to continue. ${redirect}`;
   const { root, executable } = fixture(t, '');
@@ -115,10 +115,16 @@ test('Antigravity account eligibility failures request login and omit the Google
   ]) {
     writeFileSync(executable, source);
     const outcome = await execute(route, { id: 'fixture' }, task, python, () => {}).done;
-    assert.equal(outcome.error, 'AUTH_REQUIRED');
-    assert.match(outcome.detail, /Google.*tarayıcıda doğrulama/);
-    assert.doesNotMatch(JSON.stringify(outcome), /fixture-state|accounts\.google\.com/);
+    assert.equal(outcome.error, 'VERIFICATION_REQUIRED');
+    assert.match(outcome.detail, /Google.*hesap doğrulaması/);
+    assert.equal(outcome.verificationUrl, redirect);
+    assert.doesNotMatch(outcome.detail, /fixture-state|accounts\.google\.com/);
   }
+  const spoofed = message.replace('https://accounts.google.com/', 'https://accounts.google.com.evil.example/');
+  writeFileSync(executable, `console.error(${JSON.stringify(spoofed)}); process.exitCode = 1;`);
+  const spoofedOutcome = await execute(route, { id: 'fixture' }, task, python, () => {}).done;
+  assert.equal(spoofedOutcome.error, 'VERIFICATION_REQUIRED');
+  assert.equal(spoofedOutcome.verificationUrl, undefined);
   assert.equal(redact(redirect), 'https://accounts.google.com/v3/signin/continue?[REDACTED]');
 });
 

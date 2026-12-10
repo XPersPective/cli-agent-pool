@@ -53,6 +53,16 @@ rename. A SQLite write lock holds the revision check and rename together across
 service and CLI processes. Quota snapshots include observation time, expire for routing after 60 seconds
 and are cached for at least 15 seconds. Missing token-plan subscriptions (`subscription: 'none'`)
 block `subscription` and `token_plan` routes but allow `free_credits` routes (such as MiniMax Code account credits). The `mmx` quota endpoint reports Token Plan usage, not MiniMax Code daily/account credits.
+Background maintenance (`src/background.js`) refreshes every enabled route's quota about every
+10 minutes and rescans catalogs at startup and every 6 hours (`CLI_AGENT_POOL_NO_BACKGROUND=1`
+disables it). Provider third-party/individual quota rejections become per-route cooldown windows
+(`cooldown: true`, remaining 0, `resetsAt`) persisted with the snapshot and excluded by the selector
+until reset (`QUOTA_COOLDOWN`). Google account verification is `verification_required`
+(`VERIFICATION_REQUIRED`); its continuation URL is accepted only as `https://accounts.google.com`,
+kept in the owner snapshot and stripped from public API, MCP and task output. Account identity is
+`accountLabel` (owner label, then known e-mail persisted in route config, else
+`<Tool> — giriş yapılmamış hesap`); route ids never change. Quota windows map to models after
+stripping effort suffixes: direct scope match first, then a dash-boundary prefix match.
 
 ## Verified capabilities
 
