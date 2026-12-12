@@ -31,7 +31,20 @@ Aynı CLI 1.19.5, aynı ücretsiz model, geçici boş klasör, kısa sabit metin
 - [x] B • Model seçimi, rezerv ve yarışlar. Süresi geçen sorgunun yazma yetkisi yok. Seçim ve canlı adaylar aynı ret fonksiyonunu kullanıyor. İlk odaklı koşu 32/32 geçti (`latency-routing`, `history`, `account-identity-quota`, `groups`, `catalog`, `http-api`).
 - [x] C • 55 odaklı test geçti. Yerel örnek veride 1280 ve 390 px genişliklerde çağrı/ayrıntı, Remote 390 px ekranında menü açık ve kapalı, AX süre başlıkları ve görev olayları kontrol edildi. Remote 375 px iç genişlikte 524 px içerikten yatay taşmasız görünüme geçti. Eksik alanlar metne çevrilmiyor. Saatler saniyeli. Yerel sayım yalnız yüklenmiş kayıtları kapsıyor (ilk 160, isteğe bağlı 100 kayıtlık ek sayfalar, 50’şer gösterim), Remote en çok 60 kaydı gösteriyor. Daha eski kayıtlar için panelde “Daha eski kayıtları yükle” veya yetkili `GET /api/tasks?limit=100&offset=160` sayfalarını kullan. Temizleme filtresi bütün geçmişe uygulanır.
 - [x] D • Sözleşme ve kurucu güncellendi. İlk tam koşu 318/318, sonrasında sayfalama ve kurulum odaklı 10/10. Son `npm test` 319/319 geçti (atlanan yok). `npm run check`, `npm run secrets` (127 dosya) ve `npm audit` (0 açık) geçti.
-- [ ] E • Ana dal, etiket, kurulum ve canlı doğrulama.
+- [x] E • `c6ce01a` ana dala ve `v2.40.0` etiketine gönderildi. [Ana dal](https://github.com/XPersPective/cli-agent-pool/actions/runs/48962819189) ve [etiket](https://github.com/XPersPective/cli-agent-pool/actions/runs/48962819392) için Windows ve Ubuntu kontrolleri geçti. Etkin görev yokken `npm run setup` çalıştırıldı. Global paket, Pool sağlık yanıtı ve Remote yönetim yanıtı 2.40.0. Masaüstü ve Başlat menüsünde dört kısayol mevcut.
+- [x] E • Skills Manager 42/42 kurulu ve etkin hedefe dağıttı. Her hedef, merkezi kütüphane, Gemini yapılandırma dizini ve global pakette `SKILL.md` ve `references/operations.md` kaynakla SHA-256 düzeyinde eşleşti (her dosya için 45/45). Kurulu olmayan 12 ajan kapsam dışında. Canlı API'de dört havuz ve 10 bağlantının tamamı için tek istekte kota penceresi alanları görüldü. Kurulu CLI ile `select --free-only` sabit HY4 modelini ücretsiz seçti.
+
+### 2.40.0 canlı süre kontrolü
+
+Kurulu paketin `runTaskFromCli` yoluyla çalışan servise üç ayrı kısa metin isteği gönderildi. Aynı ücretsiz model, her çalışmada yeni oturum ve boş çalışma dizini kullanıldı. Üçü de beklenen yanıtla tamamlandı. HTTP liste ve ayrıntısında ilk çıktı ile toplam süre eşleşti. Eski 41.716 ms kaydı korundu ve ilk satır zamanı bilinmiyor olarak kaldı.
+
+| Deneme | Kabul + kuyruk + hazırlık (ms) | OpenCode mesajı (ms) | İlk CLI satırına bekleme (ms) | Servis toplamı (ms) | İstemci toplamı (ms) |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 73 + 5 + 22 | 2430 | 6099 | 6593 | 6962 |
+| 2 | 78 + 3 + 24 | 3183 | 7639 | 7967 | 8500 |
+| 3 | 50 + 2 + 24 | 2362 | 7144 | 7621 | 7919 |
+
+OpenCode mesajı servis alımına, ilk satır beklemesi çalıştırma başlangıcına göre ölçüldü. İstemci toplamı kurulu işlevin çağrısından dönüşüne kadar. Üç örnekte de zamanın çoğu CLI çalışırken ilk satırı beklemede geçti. Başlatma ve sağlayıcı gecikmesi için ayrı, karşılaştırılabilir deney gerekir. Bu seri önceki özel işin veya açık editör oturumunun tekrarı değildir. Beş saniyelik bir üst sınır doğrulanmadı.
 
 Yayın kapısı §2'deki dört komut, hızlı sentetik sınamalar, ücretsiz sabit rotada canlı kontrol ve sürüm karşılaştırmasıdır. Ana dala gönder, sürüm etiketi oluştur, global kur, çalışan iki hizmeti ve dağıtım özetlerini doğrula. İş varken zorla kapatma. Geri dönüş gerekirse 2.39.0 için doğrulanmış `5b64411` kaynağını ayrı çalışma dizininde `npm ci --ignore-scripts` ve `npm run setup` ile kur. Yerel geçmişi ve ayarları koru. Her iki hizmetin sürümünü ve eski bir kaydın okunabildiğini tekrar denetle.
 
