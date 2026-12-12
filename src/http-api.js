@@ -60,6 +60,7 @@ export const apiIndex = port => ({
     header: 'Authorization: Bearer <access-token file in data directory>; or use the cli-agent-pool CLI (handles it)',
     'POST /api/tasks': 'pool_submit with prompt, workspace, kind, clientLabel, submitterDescription and idempotencyKey',
     'GET /api/tasks/by-key?idempotencyKey=KEY': 'recover a submission',
+    'POST /api/conversations/<id>/follow-up': 'send only the new prompt to the latest retained turn of a conversation',
     'POST /api/tasks/<id>/follow-up': 'queue a turn in the same session with prompt, clientLabel, submitterDescription and idempotencyKey',
     'GET /api/tasks/<id>': 'compact task state/result (?compact=0 full)',
     'GET /api/tasks': 'history (?limit=&offset=)',
@@ -97,6 +98,8 @@ function route(method, segments, url) {
   if (head === 'connections' && get && !id) return { tool: 'pool_list_connections', args: {} };
   if (head === 'web' && id === 'providers' && !action && get) return { tool: 'pool_web_providers', args: {} };
   if (head === 'web' && id === 'import' && !action && post) return { webImport: true, token: true };
+  if (head === 'conversations' && id && action === 'follow-up' && post)
+    return { tool: 'pool_follow_up', body: true, args: { conversationId: id }, token: true };
   if (head === 'tasks') {
     if (!id && get) return { tool: 'pool_list_tasks', args, token: true };
     if (!id && post) return { tool: 'pool_submit', body: true, token: true };

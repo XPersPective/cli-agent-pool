@@ -24,6 +24,7 @@ Salt-okunur keşif uç noktaları `127.0.0.1` üzerinde ek anahtar gerektirmeden
 | Tarayıcıda elle üretim ve çıktı aktarımı | `GET /api/web/providers` | `pool_web_providers {}` / `cli-agent-pool web providers` |
 | Görev başlat / izle | `POST /api/tasks` · `GET /api/tasks/<id>` (Bearer token) | `pool_submit` · `pool_get_task` / `cli-agent-pool run` |
 | Anahtarla görev bul | `GET /api/tasks/by-key?idempotencyKey=KEY` | `pool_find_task` / `cli-agent-pool task --key KEY` |
+| Sohbetin son turuna mesaj | `POST /api/conversations/<id>/follow-up` | `pool_follow_up {conversationId, …}` / `cli-agent-pool run --conversation ID` |
 | Aynı oturuma takip mesajı | `POST /api/tasks/<id>/follow-up` | `pool_follow_up` / `cli-agent-pool run --after ID` |
 | Rapor dosyasını oku | `GET /api/tasks/<id>/file?file=PATH` | `pool_read_artifact` |
 | Görevi ve kayıtlı çıktısını sil | `DELETE /api/tasks/<id>` | `pool_delete_task` / `cli-agent-pool task ID --delete` |
@@ -101,6 +102,12 @@ status, summary, files, checks, research, blockers alanlarından oluşur; özet 
 tutulur (girdi/çıktı için karakter tavanı veya varsayılan görev zaman aşımı yoktur).
 Tam protokol ayrıntısı yalnız gerekirse paketli skill references/operations.md
 dosyasında bulunur.
+
+### Sohbet kimliği ve takip mesajları
+
+Her sohbet için ilk görevden dönen `conversationId` değerini saklayın. Her yeni mesajda aynı sohbet kimliğini, yeni `prompt`, `clientLabel`, `submitterDescription` ve yeni `idempotencyKey` gönderin. Yalnız teslimi belirsiz aynı mesaj için aynı anahtarı tekrar kullanın. HTTP takip yolunda kimlik URL'dedir. MCP `pool_follow_up` çağrısında `conversationId` veya `taskId` alanlarından birini kullanın. `pool_submit` ve `POST /api/tasks` ile de `conversationId` verilebilir. Bu durumda ilk görevdeki workspace, kind ve mode korunmalıdır. `afterTaskId` ya da `sessionId` ile birleştirmeyin. Eski sohbet metnini veya önceki ekleri isteme eklemeyin.
+
+Görev ayrıntısındaki `sessionStatus` ilk oturum açılışında `starting` ve kimlik bildirildiğinde `created` olur. Takipte `pending` beklemeyi, `confirmed` kimlik eşleşmesini, `unconfirmed` CLI'ın kimliği tekrar bildirmediğini, `skipped` başlatılmadan iptali gösterir. `changed` veya `unavailable` durumunda oturumu inceleyin. Pool farklı bir oturuma geçmişi kopyalamaz. Desteklenmeyen adaptörler `SESSION_UNSUPPORTED`, kayıp oturum `SESSION_UNAVAILABLE`, bilinmeyen veya tamamen silinmiş sohbet `NOT_FOUND` döndürebilir. Yeni sohbet açmak için kimliksiz ilk görev gönderin.
 
 Bağımsız görevler bellek ve kapasite sınırına kadar paralel başlar. Aynı konuşmaya
 takip mesajı sıraya alınır ve önceki CLI kapandıktan sonra kayıtlı oturumdan devam

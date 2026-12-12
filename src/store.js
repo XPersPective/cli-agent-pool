@@ -16,6 +16,7 @@ export class Store {
         created TEXT NOT NULL, updated TEXT NOT NULL, result TEXT, error TEXT
       );
       CREATE INDEX IF NOT EXISTS task_state ON tasks(state, created);
+      CREATE INDEX IF NOT EXISTS task_conversation ON tasks(COALESCE(json_extract(request,'$.conversationId'),id));
       CREATE TABLE IF NOT EXISTS events (
         seq INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL,
         time TEXT NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL
@@ -52,7 +53,7 @@ export class Store {
   }
   byKey(key) { return this.db.prepare('SELECT * FROM tasks WHERE key=?').get(key); }
   get(id) { return this.db.prepare('SELECT * FROM tasks WHERE id=?').get(id); }
-  list(limit = 50, offset = 0, activeFirst = false) { return this.db.prepare("SELECT id,state,created,updated,error,(SELECT detail FROM events e WHERE e.task_id=tasks.id AND e.kind='original_error' ORDER BY e.seq DESC LIMIT 1) AS originalError,workspace,json_extract(request,'$.routeId') AS routeId,json_extract(request,'$.modelId') AS modelId,json_extract(request,'$.kind') AS kind,json_extract(request,'$.mode') AS mode,json_extract(request,'$.group') AS 'group',json_extract(request,'$.effort') AS effort,json_extract(request,'$.clientLabel') AS clientLabel,json_extract(request,'$.idleTimeoutSeconds') AS idleTimeoutSeconds FROM tasks ORDER BY "+(activeFirst?"state IN ('queued','starting','running','cancelling') DESC, ":'')+"created DESC, rowid DESC LIMIT ? OFFSET ?").all(limit, offset); }
+  list(limit = 50, offset = 0, activeFirst = false) { return this.db.prepare("SELECT id,state,created,updated,error,COALESCE(json_extract(request,'$.conversationId'),id) AS conversationId,json_extract(request,'$.afterTaskId') AS afterTaskId,(SELECT detail FROM events e WHERE e.task_id=tasks.id AND e.kind='original_error' ORDER BY e.seq DESC LIMIT 1) AS originalError,workspace,json_extract(request,'$.routeId') AS routeId,json_extract(request,'$.modelId') AS modelId,json_extract(request,'$.kind') AS kind,json_extract(request,'$.mode') AS mode,json_extract(request,'$.group') AS 'group',json_extract(request,'$.effort') AS effort,json_extract(request,'$.clientLabel') AS clientLabel,json_extract(request,'$.idleTimeoutSeconds') AS idleTimeoutSeconds FROM tasks ORDER BY "+(activeFirst?"state IN ('queued','starting','running','cancelling') DESC, ":'')+"created DESC, rowid DESC LIMIT ? OFFSET ?").all(limit, offset); }
   touch(id, time = new Date().toISOString()) { this.db.prepare('UPDATE tasks SET updated=? WHERE id=?').run(time, id); }
   recordActivity(id, time) {
     const changed = this.db.prepare("UPDATE events SET time=? WHERE task_id=? AND kind='activity'").run(time, id).changes;
@@ -101,6 +102,9 @@ export class Store {
   }
   notifications(id) { return this.db.prepare("SELECT detail FROM events WHERE task_id=? AND kind='notification' ORDER BY seq DESC LIMIT 10").all(id).map(row => row.detail); }
   reportedModel(id) { return this.db.prepare("SELECT detail FROM events WHERE task_id=? AND kind='progress' AND detail LIKE 'model:%' ORDER BY seq DESC LIMIT 1").get(id)?.detail.slice(6) || null; }
+  lastTurn(conversationId) {
+    return this.db.prepare("SELECT id, request FROM tasks WHERE COALESCE(json_extract(request,'$.conversationId'),id)=? ORDER BY rowid DESC LIMIT 1").get(conversationId);
+  }
   sessionId(id) { return this.db.prepare("SELECT detail FROM events WHERE task_id=? AND kind='session' ORDER BY seq DESC LIMIT 1").get(id)?.detail || null; }
   bindSession(id, request) {
     this.db.prepare('UPDATE tasks SET request=? WHERE id=?').run(JSON.stringify(request), id);

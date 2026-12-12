@@ -1,6 +1,6 @@
 import { categoriesOf, isCategoryId, removeCategory } from '/categories.js';
 import {
-  timingCard, timingSummary,
+  timingCard, timingSummary, sessionLabel,
   memberships,
   visibleRoutes,
   mergeScanDraft,
@@ -3566,6 +3566,7 @@ function taskDetails(task) {
     ['İstemci', task.clientLabel || 'Bilinmeyen istemci'],
     ['Gönderenin tanımı', task.submitterDescription],
     ['Görev kimliği', task.id],
+    ['Oturum durumu', sessionLabel(task.sessionStatus)],
     ['Oturum kimliği', task.sessionId],
     ['Konuşma kimliği', task.conversationId],
     ['Bağlantı', task.routeId],
@@ -3631,10 +3632,11 @@ function taskDetails(task) {
   }
   if (task.progressUnknown) nodes.push(element('p', 'CLI süreci açık. Yeni çıktı olmadığı için ilerleme doğrulanamadı.'));
   if (!activeStates.has(task.state) && task.outcomeVerified === false) nodes.push(element('p', 'CLI sonucu doğrulanamadı.'));
-  if (task.workspace && task.profile !== 'director' && (task.sessionId || activeStates.has(task.state))) {
+  if (task.sessionStatus === 'changed') nodes.push(element('p', 'CLI farklı bir oturum bildirdi. Geçmişi kontrol edip yeni sohbet açın.', 'call-error'));
+  if (task.workspace && task.profile !== 'director' && !['changed', 'unavailable'].includes(task.sessionStatus) && (task.sessionId || activeStates.has(task.state))) {
     const draft = followUpDrafts.get(task.id) || { clientLabel: '', submitterDescription: '', prompt: '', idempotencyKey: crypto.randomUUID() };
     const box = element('div', null, 'call-text');
-    box.append(element('h3', 'Aynı oturuma mesaj'));
+    box.append(element('h3', 'Aynı oturuma mesaj'), element('p', 'Yalnızca yeni mesajı yazın. Pool konuşma geçmişini tekrar eklemez.'));
     for (const [field, label, tag] of [['clientLabel', 'Gönderen', 'input'], ['submitterDescription', 'Gönderenin tanımı', 'input'], ['prompt', 'Takip mesajı', 'textarea']]) {
       const control = element(tag);
       control.value = draft[field];

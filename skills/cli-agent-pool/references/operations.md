@@ -6,6 +6,8 @@ mode, category access permission or agent/owner selection switch. Category CRUD
 and model membership/default effort are edited in the owner UI. Agents follow
 their caller's instructions when choosing an entrypoint/model/category.
 
+A follow-up receives a distinct task ID. Use the Pool conversationId for later turns, even after a wait or reconnect. The CLI process starts again with its native session ID. Confirmed means the CLI emitted the expected ID. Pending or unconfirmed does not prove continuity. Native context can still cost tokens. Unknown conversation IDs never create sessions. Keep at least the last task until the chat is finished.
+
 The service starts automatically through CLI, stdio MCP or RPC. Fast read-only HTTP
 queries use `http://127.0.0.1:<port>/api/{catalog,pools,quotas,model,select,help,capabilities,connections}`;
 task endpoints (`/api/tasks`, `/api/tools/*`) require `Authorization: Bearer <access-token>`.

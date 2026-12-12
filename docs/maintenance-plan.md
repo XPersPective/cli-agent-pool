@@ -2,6 +2,15 @@
 
 Bu dosya projenin **tek gerçek kaynağıdır** (Project Brain kullanılmaz). Her anlamlı adımdan sonra güncellenir; ilgili kod değişikliğiyle aynı commit'te taşınır.
 
+## 12 Aralık 2026 • Sohbet sürekliliği (2.40.1)
+
+Aynı istemci ve çalışma klasöründen gelen iki bağımsız HY4 çağrısı farklı oturum açtı. Remote üzerinden önceki bir takip mesajında ise native kimlik aynı kaldı. Klasör veya istemci adından sohbet tahmin etmek farklı kullanıcı işlerini karıştırabilir. Çözüm, tek sohbet kimliğiyle sıralı devam ve açık durum bildirimi.
+
+- [x] S1 • Pool, HTTP, MCP ve CLI. İlk görevden alınan sabit `conversationId` ile son saklanan tura bağlan. Her mesaj ayrı iptal edilebilir görev. Tekrar anahtarını, bağlam sınırlarını ve ücretsiz şartını koru. Geçmişi yeniden oluşturma.
+- [x] S2 • Panel ve Remote. İstenen ve CLI tarafından doğrulanan devamı ayır. Süresi dolan veya değişen oturumu sessizce yeniden kullanma. Başka sohbetten dönerken model ve havuzu doğru göster.
+- [x] S3 • Kuyruk, eşzamanlı takip, tekrar, kimlik değişimi, eksik oturum, sıra iptali ve sohbet ayrımı için 58 odaklı test geçti. İlk tam koşuda yeni API yolunun belge kontrolü takıldı. Referans güncellendi, dört belge testi ve son `npm test` 324/324 geçti. Sözdizimi, 127 dosyanın gizli bilgi kontrolü ve `npm audit` (0 açık) geçti. Örnek Remote sohbeti açıp yenileyince model ve doğrulanmış oturum etiketi korundu. Tarayıcı hatası yoktu.
+- [ ] S4 • Yayın, kurulum ve ücretsiz iki turlu canlı kontrol. İlk mesajda geçici bir kelime belirle. CLI kapandıktan sonra ikinci süreçte yalnız `--conversation` ve yeni soru ile aynı kelimeyi iste. Beklenen sonuç farklı görev kimlikleri, eşleşen sohbet ve native kimlikler, `confirmed` ve ikinci görevde yalnız yeni istem. Hata halinde ilk görevi yeniden oynatma. Geri dönüş kaynağı `v2.40.0`. Sonraki ajan aşağıdaki bakım ve geri dönüş kurallarını da okumalı.
+
 ## 12 Aralık 2026 • Etkin düzeltme ve devir kaydı
 
 Sonraki ajan önce bu bölümü, sonra §2 ve §7'yi okusun. Aşağıdaki kontrol listesi güncel durumu belirler. Eski sürümlerin “sağlıklı” değerlendirmeleri o tarihteki test kapsamıyla sınırlıdır. Ayrı plan veya çalışma zamanı bağımlılığı ekleme. Her aşamada kanıtı buraya işle. Ham görev, hesap, tarayıcı içeriği veya yerel yapılandırma ekleme.
@@ -58,8 +67,8 @@ Yayın kapısı §2'deki dört komut, hızlı sentetik sınamalar, ücretsiz sab
 ## 1. Özet
 
 - **Ürün:** Yerel, kimliği doğrulanmış AI CLI'larını (Codex, Claude, Antigravity, Qoder, Qwen, ZCode, MiniMax, Kimi, OpenCode vb.) tek görev havuzunda toplayan bağımsız yerel servis; HTTP API + MCP (stdio), masaüstü panel (`web/`), mobil/masaüstü Remote PWA (`remote/`), web sohbet/tarayıcı aktarımı, ajan/director yönlendirmesi.
-- **Sürüm:** 2.40.0.
-- **Sürüm kapsamı:** Çağrı aşamalarının ölçümü, ücretsiz seçim, kota yarışları, panel ve Remote geçmişi, havuz sayfalama ve kurulu ajanlara skill dağıtımı.
+- **Sürüm:** 2.40.1.
+- **Sürüm kapsamı:** Sabit sohbet kimliği, takip sırası ve oturum doğrulaması. Önceki sürümün süre ölçümleri korunur.
 - **Tek cümlelik hedef:** Servis 7/24 kesintisiz ve sağlıklı çalışsın; verilen görevler gerçekten ve güvenilir şekilde tamamlansın; hesap/giriş kalıcılığı sağlam olsun; panel/remote/web/API/MCP/dokümanlar tek gerçek kaynağa hizalı ve tekrarsız olsun.
 
 ## 2. Kalıcı Mimari Kurallar (Değişmezler)

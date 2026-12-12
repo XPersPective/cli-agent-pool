@@ -1346,6 +1346,12 @@ test('Remote chat recovers native session continuity and requires a new chat for
       });
       const afterFail = await (await fetch(`${base}/r/chats/${otherChat.id}`, { headers: { Cookie: cookie } })).json();
       assert.equal(afterFail.chat.nativeSession, null);
+      const retry = await fetch(`${base}/r/chats/${otherChat.id}/send`, {
+        method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: 'Tekrar', workspace: ws }),
+      });
+      assert.equal((await retry.json()).error.code, 'SESSION_UNAVAILABLE');
+      assert.equal(submitted.length, 4);
     } finally {
       await remote.close();
     }

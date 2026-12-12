@@ -348,6 +348,10 @@ tüm kayıtlı ve yeni çekilen modelleri bir listede görünür; işaretlenen m
 Model kataloğuna ve havuzlara girmez, **Gizlenenler → Ayarlarda filtrelenenler**
 altından geri alınabilir.
 
+**Aynı sohbete devam** için Remote’ta açık sohbete yazın veya panelde “Aynı oturuma mesaj” alanını kullanın. Dış istemcide ilk çağrının `conversationId` değerini sohbetle birlikte tutun. Sonraki her turda `cli-agent-pool run --conversation ID --client "İstemci" --description "Sohbet" --prompt "Yeni mesaj"` kullanın. Bir görevi doğrudan takip etmek için `--after TASK_ID` de desteklenir. Kimliksiz yeni çağrılar birbirinden bağımsızdır.
+
+Her tur yeni görev ve CLI süreci açar. Oturum devamını destekleyen araçlara kayıtlı oturum kimliği ile yeni içerik gider. Pool eski metinleri tekrar eklemez. CLI geçmişi açıp modele yeniden bağlam sunabilir, bu nedenle önceki mesajlar token tüketebilir. `sessionStatus=confirmed` CLI'ın beklenen kimliği bildirdiğini gösterir. Kayıt silinmişse veya oturum değişmişse yeni sohbet başlatın.
+
 **Çağrı süresi** satırında sunucuda geçen süre görünür. Ayrıntılar kabul, kuyruk, hazırlık ve CLI çalışmasını ayırır. İlk CLI satırı bir oturum bildirimi olabilir. Bu süre CLI çalışmasının içindedir. Eski kayıtlarda ölçülmeyen bilgiler boş kalır.
 
 **Çağrılar** ekranı çalışan işleri ve son tamamlanan istekleri okunabilir biçimde

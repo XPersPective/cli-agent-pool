@@ -1034,6 +1034,29 @@ export function filterHierarchy(entries = [], selection = {}, emails = {}, adapt
 }
 // Shared by the local calls monitor and Remote. All elapsed values come from
 // the service so a mobile device's clock cannot change measured durations.
+export function sessionLabel(status) {
+  return ({
+    starting: 'Oturum açılıyor', created: 'İlk oturum', pending: 'Devam bekleniyor',
+    confirmed: 'Aynı oturum', unconfirmed: 'Devam doğrulanamadı',
+    skipped: 'Gönderilmeden iptal edildi', changed: 'Oturum değişti', unavailable: 'Oturum kullanılamıyor',
+  })[status] || '';
+}
+
+export function lastChatTurn(chat) {
+  return chat?.messages?.findLast(m => m.role === 'assistant' && m.taskId);
+}
+
+// Keep the defaults for an empty chat separate from a chat's actual route.
+export function chatSelection(chat, defaults) {
+  const turn = lastChatTurn(chat);
+  if (!turn?.routeId || !turn.modelId) return { ...defaults };
+  return {
+    routeId: turn.routeId, modelId: turn.modelId, group: turn.group || '',
+    modelName: turn.modelId, effort: turn.effort || '', efforts: [],
+    includeContext: chat.messages.findLast(m => m.role === 'user')?.includeContext !== false,
+  };
+}
+
 export function durationLabel(ms) {
   if (!Number.isFinite(ms) || ms < 0) return '—';
   if (ms < 1000) return `${ms} ms`;

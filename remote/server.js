@@ -14,7 +14,7 @@ import { pickWindowsFolder } from '../src/web.js';
 import { quotaApplies, cleanModelDisplayName, sortEfforts, TERMINAL_STATES } from '../web/pool-state.js';
 import { version } from '../src/version.js';
 import { qrSvg } from './qr.js';
-import { buildCompactPrompt, RemoteStore } from './store.js';
+import { RemoteStore } from './store.js';
 
 const execFileAsync = promisify(execFile);
 const publicDir = fileURLToPath(new URL('./public', import.meta.url));
@@ -547,6 +547,7 @@ export function createRemoteServer({
       report: task.report || null,
       reportedModel: task.reportedModel || null,
       conversationId: task.conversationId || null,
+      sessionStatus: task.sessionStatus || null,
       lastActivity: task.lastActivity || null,
       timing: task.timing || null,
       completedAt: task.completedAt || null,
@@ -556,6 +557,11 @@ export function createRemoteServer({
       ...(task.sessionId ? { sessionId: task.sessionId } : {}),
       events: evs.slice(-30),
     });
+    if (['changed', 'unavailable'].includes(task.sessionStatus)) {
+      if (remoteStore.getChat(chatId)?.messages.findLast(m => m.role === 'assistant')?.taskId === taskId)
+        remoteStore.clearChatNativeSession(chatId);
+      return;
+    }
     if (task.sessionId) {
       remoteStore.recordTaskSession(chatId, taskId, task.sessionId);
     }
@@ -1210,15 +1216,19 @@ export function createRemoteServer({
           const docBlocks = cleanAttachments.map(a => `[Eklenen Doküman: ${a.name}]\n${a.content}\n[/Eklenen Doküman]`).join('\n\n');
           const combinedUserPrompt = [rawPrompt, docBlocks].filter(Boolean).join('\n\n');
 
-          // Native CLI session continuity:
-          // chat.nativeSession is the sole source of truth so clearChatNativeSession()
-          // actually prevents resurrecting broken/expired CLI sessions.
+          // Pool resolves the previous task at execution time, even if this
+          // browser missed the final event. Never synthesize a transcript.
           const chatWsKey = hasProject ? canonicalWorkspace : '';
           const reqRouteId = body.routeId ? String(body.routeId) : '';
           const reqModelId = body.modelId ? String(body.modelId) : '';
           const reqGroup = body.group ? String(body.group) : '';
           const candidateSession = chat.nativeSession?.sessionId ? chat.nativeSession : null;
           const previousTurn = chat.messages.findLast(msg => msg.role === 'assistant' && msg.taskId);
+          if (previousTurn && (['changed', 'unavailable'].includes(previousTurn.sessionStatus) ||
+              (!previousTurn.sessionStatus && previousTurn.state === 'failed' && previousTurn.resumedSession &&
+                /session.{0,32}(expired|not found|invalid|no longer exists)/i.test(previousTurn.errorDetail || '')))) {
+            throw new PoolError('SESSION_UNAVAILABLE', 'Bu sohbetin oturumu kullanılamıyor. Yeni sohbet açın. Önceki konuşma kendiliğinden aktarılmaz.');
+          }
           const anchored = includeContext && previousTurn && (previousTurn.workspace || '') === chatWsKey
             && (!reqRouteId || reqRouteId === previousTurn.routeId) && (!reqModelId || reqModelId === previousTurn.modelId)
             && (!reqGroup || !previousTurn.group || reqGroup === previousTurn.group);
@@ -1237,14 +1247,10 @@ export function createRemoteServer({
             }
           }
 
-          const finalPrompt = resumeSession || anchored
-            ? combinedUserPrompt
-            : (() => {
-                const builtPrompt = buildCompactPrompt(chat, combinedUserPrompt, includeContext);
-                return hasProject
-                  ? builtPrompt
-                  : `[Genel sohbet modu: Şu an bir proje klasörüne veya git deposuna bağlı değilsin. Dosya/repo arama veya repo uyarısı yapma; doğrudan kullanıcının mesajına doğal yanıt ver.]\n\n${builtPrompt}`;
-              })();
+          if (!anchored && !resumeSession && chat.messages.length && includeContext)
+            throw new PoolError('SESSION_UNAVAILABLE', 'Bu sohbetin bağlantısı eksik. Yeni sohbet açın.');
+          const finalPrompt = resumeSession || anchored || hasProject ? combinedUserPrompt
+            : `[Genel sohbet modu: Şu an bir proje klasörüne veya git deposuna bağlı değilsin. Dosya/repo arama veya repo uyarısı yapma; doğrudan kullanıcının mesajına doğal yanıt ver.]\n\n${combinedUserPrompt}`;
 
           // Sessions run until completion or explicit cancellation (0 = no timeout).
           const timeoutSeconds = 0;
@@ -1325,7 +1331,8 @@ export function createRemoteServer({
             effort: (submitted.effort && submitted.effort !== 'default') ? submitted.effort : (cleanEffort || null),
             kind: taskReq.kind,
             mode: taskReq.mode,
-            sessionId: submitted.sessionId || (resumeSession ? resumeSession.sessionId : null),
+            sessionId: submitted.sessionId || null,
+            sessionStatus: submitted.sessionStatus || null,
             resumedSessionId: resumeSession ? resumeSession.sessionId : null,
             resumedSession: Boolean(resumeSession || anchored),
             state: submitted.state || 'queued',

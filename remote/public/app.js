@@ -1,4 +1,4 @@
-import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatAccountQuotaGroups, formatObservedAgo, timingCard, timingSummary } from '/pool-state.js';
+import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatAccountQuotaGroups, formatObservedAgo, timingCard, timingSummary, lastChatTurn, chatSelection, sessionLabel } from '/pool-state.js';
 
 (() => {
   'use strict';
@@ -454,7 +454,15 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
     } catch { /* ignore */ }
   }
 
+  let newChatDefaults;
+  function restoreChatSelection(chat) {
+    newChatDefaults ??= { ...state.selection };
+    state.selection = chatSelection(chat, newChatDefaults);
+  }
+
   function saveSelection() {
+    if (lastChatTurn(state.activeChat)) return;
+    newChatDefaults = { ...state.selection };
     try { localStorage.setItem(SELECTION_KEY, JSON.stringify(state.selection)); } catch { /* ignore */ }
   }
 
@@ -892,25 +900,20 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
     const ctxBtn = $('context-toggle-btn');
     ctxBtn.classList.toggle('active', sel.includeContext);
     ctxBtn.setAttribute('aria-pressed', String(sel.includeContext));
-    const ns = state.activeChat?.nativeSession;
-    const sameNativeSession = Boolean(
-      sel.includeContext &&
-      ns?.sessionId &&
-      (ns.workspace || '') === ws &&
-      (sel.routeId || sel.modelId
-        ? ((!sel.routeId || sel.routeId === ns.routeId) && (!sel.modelId || sel.modelId === ns.modelId))
-        : (!sel.group || !ns.group || sel.group === ns.group))
-    );
-    $('context-toggle-label').textContent = !sel.includeContext
-      ? 'Bağlam: Kapalı'
-      : sameNativeSession
-        ? 'Bağlam: Aynı Oturum'
-        : 'Bağlam: Özet';
-    ctxBtn.title = !sel.includeContext
-      ? 'Önceki sohbet bağlamı gönderilmez'
-      : sameNativeSession
-        ? 'Mevcut CLI oturumu devam eder. Model veya proje değiştirmek için yeni sohbet açın.'
-        : 'Yeni model/oturum başlatılır; önceki sohbetten kısa özet aktarılır';
+    const turn = lastChatTurn(state.activeChat);
+    const unavailable = ['changed', 'unavailable'].includes(turn?.sessionStatus);
+    const waiting = turn && !TERMINAL_STATES.has(turn.state);
+    const sameNativeSession = Boolean(state.activeChat?.nativeSession?.sessionId && !unavailable && !waiting &&
+      (!turn?.resumedSession || turn.sessionStatus === 'confirmed'));
+    $('context-toggle-label').textContent = !sel.includeContext ? 'Bağlam: Kapalı'
+      : unavailable ? sessionLabel(turn.sessionStatus)
+      : waiting ? 'Bağlam: Sırada'
+      : sameNativeSession ? 'Bağlam: Aynı Oturum'
+      : turn ? 'Bağlam: Takip' : 'Bağlam: Yeni sohbet';
+    ctxBtn.title = !sel.includeContext ? 'Önceki sohbet bağlamı gönderilmez'
+      : unavailable ? 'Oturum kullanılamıyor. Yeni sohbet açın.'
+      : turn ? 'Yalnızca yeni mesaj ve yeni ekler iletilir. Önceki tur açıksa mesaj sırada bekler.'
+      : 'İlk mesaj yeni bir CLI oturumu başlatır.';
     updateSendButton();
   }
 
@@ -996,6 +999,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
                     closeAllStreams();
                     state.activeChatId = null;
                     state.activeChat = null;
+                    restoreChatSelection(null);
                     try { localStorage.removeItem(ACTIVE_CHAT_KEY); } catch { /* ignore */ }
                     renderTopbarAndStatus();
                     renderWorkspaceStrip();
@@ -1105,7 +1109,8 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
           el('span', { className: 'msg-model-tag', text: modelText }),
           toolName ? el('span', { className: 'tool-pill', text: toolName }) : null,
           subName ? el('span', { className: 'sub-pill', title: subName, text: subName }) : null,
-          msg.resumedSession ? el('span', { className: 'badge', title: 'Önceki CLI oturumu kaldığı yerden devam ettirildi', text: '🔗 Aynı oturum' }) : null,
+          msg.resumedSession || msg.sessionStatus === 'changed'
+            ? el('span', { className: 'badge', text: sessionLabel(msg.sessionStatus) || 'Takip mesajı' }) : null,
         ]),
         headRight,
       ]),
@@ -1550,7 +1555,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
               className: `btn ${!state.selection.modelId && state.selection.group === pool.id ? 'btn-primary' : 'btn-secondary'} btn-sm`,
               text: !state.selection.modelId && state.selection.group === pool.id ? '✓ Seçili Havuz' : 'Havuzu Seç',
               onClick: () => {
-                choosePoolAuto(pool.id);
+                if (!choosePoolAuto(pool.id)) return;
                 switchView('chat');
                 toast(`${pool.label || pool.id} havuzu seçildi.`);
               },
@@ -1583,7 +1588,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
                     className: 'mini-action-btn',
                     text: selected ? '✓ Seçili' : 'Seç',
                     onClick: () => {
-                      chooseModel({ ...m, name: displayName, efforts: sortedEff, group: pool.id });
+                      if (!chooseModel({ ...m, name: displayName, efforts: sortedEff, group: pool.id })) return;
                       switchView('chat');
                       toast(`${displayName} seçildi.`);
                     },
@@ -1657,7 +1662,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
             className: 'mini-action-btn',
             text: selected ? '✓ Seçili' : 'Seç',
             onClick: () => {
-              chooseModel({ ...m, name: displayName, efforts: sortedEff, group: [...memberGroups][0] || '' });
+              if (!chooseModel({ ...m, name: displayName, efforts: sortedEff, group: [...memberGroups][0] || '' })) return;
               switchView('chat');
               toast(`${displayName} seçildi.`);
             },
@@ -1779,6 +1784,10 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
 
   // --- Antigravity-Style Model Picker (Selected Summary + Collapsible Categories + Inline Quotas) ---
   function choosePoolAuto(groupId) {
+    if (lastChatTurn(state.activeChat)) {
+      toast('Havuzu değiştirmek için yeni sohbet açın.');
+      return false;
+    }
     state.selection.group = groupId || '';
     state.selection.routeId = '';
     state.selection.modelId = '';
@@ -1787,9 +1796,16 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
     state.selection.efforts = [];
     saveSelection();
     renderTopbarAndStatus();
+    return true;
   }
 
   function chooseModel(model) {
+    const turn = lastChatTurn(state.activeChat);
+    if (turn && (turn.routeId !== model.routeId || turn.modelId !== model.modelId ||
+        (turn.group && turn.group !== model.group))) {
+      toast('Modeli veya havuzu değiştirmek için yeni sohbet açın.');
+      return false;
+    }
     const cleanEfforts = sortEfforts(model.efforts);
     const candidateEffort = (model.effort && model.effort !== 'default') ? model.effort : '';
     state.selection.group = model.group || model.category || (Array.isArray(model.categories) ? model.categories[0] || '' : '');
@@ -1800,6 +1816,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
     state.selection.effort = candidateEffort || (cleanEfforts.includes(state.selection.effort) ? state.selection.effort : '');
     saveSelection();
     renderTopbarAndStatus();
+    return true;
   }
 
   function renderSelectedSummaryInPicker() {
@@ -1840,7 +1857,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
         type: 'button',
         className: `model-row${isSelected ? ' selected' : ''}`,
         onClick: () => {
-          chooseModel({ ...m, name: displayName, efforts, group: poolId || m.category || m.categories?.[0] || '' });
+          if (!chooseModel({ ...m, name: displayName, efforts, group: poolId || m.category || m.categories?.[0] || '' })) return;
           renderModelPicker();
           if (!efforts.length) $('model-dialog').close();
         },
@@ -1917,7 +1934,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
             className: `picker-cat-auto${isPoolAutoSelected ? ' selected' : ''}`,
             text: isPoolAutoSelected ? '✓ Otomatik' : 'Otomatik',
             onClick: () => {
-              choosePoolAuto(pool.id);
+              if (!choosePoolAuto(pool.id)) return;
               $('model-dialog').close();
             },
           }),
@@ -2057,6 +2074,10 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
 
   async function selectWorkspace(dir, closeDialog = false) {
     const clean = (typeof dir === 'string' && dir.trim() !== '[object Object]') ? dir.trim() : '';
+    if (lastChatTurn(state.activeChat) && clean !== (state.activeChat.workspace || '')) {
+      toast('Projeyi değiştirmek için yeni sohbet açın.');
+      return;
+    }
     if (!state.activeChatId) {
       const created = await createNewChat(clean);
       if (!created) return;
@@ -2223,6 +2244,8 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
       if (state.activeChatId !== chatId) return;
       const feed = $('messages-feed');
       const nearBottom = !feed || (feed.scrollHeight - feed.scrollTop - feed.clientHeight) < 160;
+      if (state.sending || (state.activeChat?.id === chat.id && state.activeChat.messages.length > chat.messages.length)) return;
+      if (lastChatTurn(chat)?.taskId !== lastChatTurn(state.activeChat)?.taskId) restoreChatSelection(chat);
       state.activeChat = chat;
       renderTopbarAndStatus();
       renderWorkspaceStrip();
@@ -2263,8 +2286,11 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
         msg.lastActivity = task.lastActivity;
         msg.completedAt = task.completedAt;
         msg.timing = task.timing;
+        msg.sessionStatus = task.sessionStatus || null;
         const latestAssistant = [...state.activeChat.messages].reverse().find(m => m.role === 'assistant');
-        if (task.sessionId) {
+        if (['changed', 'unavailable'].includes(task.sessionStatus)) {
+          if (latestAssistant?.taskId === taskId) state.activeChat.nativeSession = null;
+        } else if (task.sessionId) {
           msg.sessionId = task.sessionId;
           if (!latestAssistant || latestAssistant.taskId === taskId) {
             state.activeChat.nativeSession = {
@@ -2284,6 +2310,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
             renderTopbarAndStatus();
           }
         }
+        renderTopbarAndStatus();
         msg.events = (task.events || []).slice(-30);
         renderMessages(true);
       }
@@ -2345,6 +2372,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
       const { chat } = await api(`/r/chats/${encodeURIComponent(chatId)}`);
       if (state.activeChatId !== chatId) return;
       state.activeChat = chat;
+      restoreChatSelection(chat);
       renderTopbarAndStatus();
       renderWorkspaceStrip();
       renderMessages(true);
@@ -2367,6 +2395,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
       state.activeChatId = chat.id;
       try { localStorage.setItem(ACTIVE_CHAT_KEY, chat.id); } catch { /* ignore */ }
       state.activeChat = chat;
+      restoreChatSelection(chat);
       renderTopbarAndStatus();
       renderChatList();
       renderWorkspaceStrip();
@@ -2392,6 +2421,14 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
     if (!state.activeChatId) {
       const created = await createNewChat('');
       if (!created || !state.activeChatId) return false;
+    }
+    if (state.activeChat?.id !== state.activeChatId) {
+      toast('Sohbet yüklenene kadar bekleyin.');
+      return false;
+    }
+    if (['changed', 'unavailable'].includes(lastChatTurn(state.activeChat)?.sessionStatus)) {
+      toast('Oturum kullanılamıyor. Yeni sohbet açın. Eski mesajlar otomatik aktarılmaz.', true);
+      return false;
     }
     if (!state.selection.includeContext && state.activeChat?.messages?.some(m => m.role === 'assistant' && m.taskId)) {
       toast('Bu sohbete devam etmek için bağlamı açın veya yeni sohbet başlatın.', true);
@@ -2438,6 +2475,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
       }
       if (state.activeChatId === chatId) {
         state.activeChat = res.chat;
+        restoreChatSelection(res.chat);
         renderTopbarAndStatus();
         renderMessages(true);
       }

@@ -112,7 +112,7 @@ export async function main(args = process.argv.slice(2)) {
       '  mcp-config              Print credential-free stdio configuration for editors and Freebuff',
       '  --free-only             Require billing=free for select, run and run --after',
       '  select                  Select best available model (--kind read|write|text --group <g>)',
-      '  run                     Run a task (--client <name> --description <text> --prompt <text>; --after <task-id> continues a session)',
+      '  run                     Run a task (--client <name> --description <text> --prompt <text>; --conversation <conversation-id> follows the latest turn, --after <task-id> follows a task)',
       '  task                    Read or cancel a task, or remove a completed output (--key <request-key> to recover)',
       '  web providers            List browser handoff providers and URLs',
       '  web open                 Open a separate browser login (--provider deepseek [--profile <name>])',
@@ -466,12 +466,15 @@ export async function main(args = process.argv.slice(2)) {
     const submitterDescription = flags.description ?? process.env.CLI_AGENT_POOL_DESCRIPTION;
     if (typeof clientLabel !== 'string' || !clientLabel.trim() || typeof submitterDescription !== 'string' || !submitterDescription.trim())
       throw new PoolError('INVALID_REQUEST', '--client ile göndereni, --description ile kısa tanımını belirtin.');
+    if (flags.conversation !== undefined && (typeof flags.conversation !== 'string' || !flags.conversation.trim() || flags.after !== undefined))
+      throw new PoolError('INVALID_REQUEST', '--conversation için tek bir sohbet kimliği verin. --after ile birlikte kullanılamaz.');
     if (flags.after === true) throw new PoolError('TASK_REQUIRED', '--after önceki görev kimliğini ister.');
     const out = await runTaskFromCli(directory, {
       prompt,
       clientLabel,
       submitterDescription,
       afterTaskId: flags.after,
+      conversationId: flags.conversation,
       freeOnly: flags['free-only'] !== undefined,
       workspace: typeof flags.workspace === 'string' ? flags.workspace : process.cwd(),
       kind: (typeof flags.kind === 'string' ? flags.kind : '') || (flags.mode === 'execute' ? 'write' : flags.mode === 'response' ? 'text' : 'read'),
