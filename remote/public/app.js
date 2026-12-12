@@ -1,4 +1,4 @@
-import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatAccountQuotaGroups, formatObservedAgo } from '/pool-state.js';
+import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatAccountQuotaGroups, formatObservedAgo, timingCard, timingSummary } from '/pool-state.js';
 
 (() => {
   'use strict';
@@ -25,7 +25,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
   };
 
   const EVENT_KIND_LABELS = {
-    state: 'Durum',
+    state: 'Durum', received: 'Pool aldı', first_output: 'İlk CLI çıktısı', activity: 'Son CLI çıktısı', session: 'Oturum',
     progress: 'İlerleme',
     tool: 'Araç',
     command: 'Komut',
@@ -361,8 +361,10 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
     const label = EVENT_KIND_LABELS[kindKey] || kindKey || 'Adım';
     const rawDetail = ev.detail ?? ev.message ?? ev.summary ?? '';
     const detail = cleanErrorMessage(typeof rawDetail === 'string' ? rawDetail : JSON.stringify(rawDetail));
-    const time = ev.time ? formatTime(ev.time) : '';
-    return [time, label, detail].filter(Boolean).join(' · ');
+    const time = ev.time ? new Date(ev.time).toLocaleTimeString('tr-TR') : '';
+    const value = kindKey === 'state' ? STATE_LABELS[detail]?.[0] || detail
+      : ['activity', 'received', 'first_output'].includes(kindKey) ? '' : detail;
+    return [time, label, value].filter(Boolean).join(' · ');
   }
 
   // --- Theme Management (dark-mode-toggle) ---
@@ -907,7 +909,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
     ctxBtn.title = !sel.includeContext
       ? 'Önceki sohbet bağlamı gönderilmez'
       : sameNativeSession
-        ? 'Aynı model/araç seçili: mesajlar mevcut CLI oturumundan doğrudan devam eder; model değişince özet aktarılır'
+        ? 'Mevcut CLI oturumu devam eder. Model veya proje değiştirmek için yeni sohbet açın.'
         : 'Yeni model/oturum başlatılır; önceki sohbetten kısa özet aktarılır';
     updateSendButton();
   }
@@ -1108,6 +1110,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
         headRight,
       ]),
     ];
+    if (msg.timing) bodyNodes.push(el('span', { className: 'call-duration', text: timingSummary(msg) }));
     if (msg.queueReason === 'SESSION_BUSY') bodyNodes.push(el('p', { className: 'muted', text: 'Önceki tur kapanınca bu oturuma gönderilecek.' }));
     if (msg.queueReason === 'MEMORY_PRESSURE' || msg.queueReason === 'CAPACITY_LIMIT') bodyNodes.push(el('p', { className: 'muted', text: 'Boş çalışma kapasitesi bekleniyor.' }));
     if (msg.progressUnknown) bodyNodes.push(el('p', { className: 'muted', text: 'Son CLI çıktısı eski. Süreç açık, ilerleme doğrulanamadı.' }));
@@ -1290,6 +1293,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
           ]),
           el('span', { className: `badge ${cls}` }, [active ? el('span', { className: 'pulse-dot' }) : null, label]),
         ]),
+        task.timing ? el('span', { className: 'call-duration', text: timingSummary(task) }) : null,
         task.state === 'queued' ? el('div', { className: 'queue-box' }, [
           el('div', { text: describeQueueReason(task.queueReason, task.workspace) }),
         ]) : null,
@@ -1830,7 +1834,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
       const efforts = sortEfforts(m.efforts);
       const displayName = cleanDisplayName(m.name || m.modelId, m.modelId);
       const wrap = el('div', { className: 'model-row-wrap' });
-      const subParts = [m.toolLabel, subscriptionText(m)].filter(Boolean).join(' · ');
+      const subParts = [m.toolLabel, subscriptionText(m), ({ free: 'Ücretsiz', free_credits: 'Hesap kredisi', paid_api: 'Ücretli API', subscription: 'Abonelik', token_plan: 'Token planı' })[m.billing]].filter(Boolean).join(' · ');
 
       wrap.appendChild(el('button', {
         type: 'button',
@@ -2118,17 +2122,27 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
   }
 
   // --- Task Inspector Dialog ---
-  async function openTaskInspector(taskId) {
+  let inspectorRequest = 0;
+  let inspectorTimer;
+  $('task-dialog').addEventListener('close', () => {
+    inspectorRequest++;
+    clearTimeout(inspectorTimer);
+  });
+  async function openTaskInspector(taskId, polling = false) {
+    const request = ++inspectorRequest;
+    clearTimeout(inspectorTimer);
     const dlg = $('task-dialog');
     const body = $('task-dialog-body');
-    body.replaceChildren(el('p', { className: 'muted', text: 'Görev yükleniyor…' }));
+    if (!polling) body.replaceChildren(el('p', { className: 'muted', text: 'Görev yükleniyor…' }));
     if (!dlg.open) dlg.showModal();
     try {
       const { task } = await api(`/r/tasks/${encodeURIComponent(taskId)}`);
+      if (request !== inspectorRequest || !dlg.open) return;
+      if (!TERMINAL_STATES.has(task.state)) inspectorTimer = setTimeout(() => void openTaskInspector(taskId, true), 2500);
       const [label, cls] = STATE_LABELS[task.state] || [task.state || '?', 'badge'];
       const meta = findRouteMeta(task.routeId);
-      const eventLines = (task.events || []).map(formatEventLine).filter(Boolean);
-      body.replaceChildren(
+      const eventLines = [...(task.events || [])].sort((a, b) => Date.parse(a.time) - Date.parse(b.time)).map(formatEventLine).filter(Boolean);
+      body.replaceChildren(...[
         el('div', { className: 'card-row' }, [
           el('div', { className: 'msg-model-stack' }, [
             el('strong', { text: task.reportedModel || task.modelId || task.routeId || 'Görev' }),
@@ -2137,6 +2151,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
           ]),
           el('span', { className: `badge ${cls}`, text: label }),
         ]),
+        timingCard(task),
         el('div', { className: 'muted mono', text: `ID: ${task.id}` }),
         task.workspace ? el('div', { className: 'muted mono', text: `Klasör: ${task.workspace}` }) : null,
         task.error ? el('div', { className: 'error-box', text: cleanErrorMessage(task.errorDetail || task.error, task.error) }) : null,
@@ -2145,9 +2160,11 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
           el('div', { className: 'sub-label', text: `Adımlar & olaylar (${eventLines.length})` }),
           el('pre', { className: 'code-block', text: eventLines.join('\n') }),
         ]) : null,
-      );
+      ].filter(Boolean));
     } catch (err) {
-      body.replaceChildren(el('div', { className: 'error-box', text: err.message }));
+      if (request !== inspectorRequest || !dlg.open) return;
+      body.replaceChildren(el('div', { className: 'error-box', text: err.message }),
+        el('button', { type: 'button', className: 'btn btn-secondary', text: 'Yeniden yükle', onClick: () => void openTaskInspector(taskId) }));
     }
   }
 
@@ -2245,6 +2262,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
         msg.outcomeVerified = task.outcomeVerified;
         msg.lastActivity = task.lastActivity;
         msg.completedAt = task.completedAt;
+        msg.timing = task.timing;
         const latestAssistant = [...state.activeChat.messages].reverse().find(m => m.role === 'assistant');
         if (task.sessionId) {
           msg.sessionId = task.sessionId;
@@ -2375,6 +2393,10 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
       const created = await createNewChat('');
       if (!created || !state.activeChatId) return false;
     }
+    if (!state.selection.includeContext && state.activeChat?.messages?.some(m => m.role === 'assistant' && m.taskId)) {
+      toast('Bu sohbete devam etmek için bağlamı açın veya yeni sohbet başlatın.', true);
+      return false;
+    }
     const workspace = state.activeChat?.workspace || '';
     const modelObj = findModelObj(state.selection.routeId, state.selection.modelId);
     const modelKinds = Array.isArray(modelObj?.kinds) ? modelObj.kinds : ['text', 'read', 'write'];
@@ -2394,6 +2416,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
           kind,
           ...(!workspace ? { mode: 'response' } : {}),
           includeContext: state.selection.includeContext,
+          ...(state.selection.routeId && state.selection.modelId && modelObj?.billing === 'free' ? { freeOnly: true } : {}),
           ...(state.selection.group ? { group: state.selection.group } : {}),
           ...(state.selection.routeId ? { routeId: state.selection.routeId } : {}),
           ...(state.selection.modelId ? { modelId: state.selection.modelId } : {}),
@@ -2546,9 +2569,14 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
   }
 
   // --- Main State Refresh ---
+  let stateRequest = 0;
+  let initialChatPending = false;
   async function refreshState(openInitialChat = false) {
+    const request = ++stateRequest;
+    initialChatPending ||= openInitialChat;
     try {
       const data = await api('/r/state');
+      if (request !== stateRequest) return;
       state.remoteVersion = data.remoteVersion || '';
       state.device = data.device || null;
       state.poolHealth = data.poolHealth || state.poolHealth;
@@ -2577,7 +2605,8 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
       if (state.view === 'settings') renderSettingsView();
       if ($('quotas-dialog').open) renderQuotaCardsInto($('quotas-dialog-body'));
 
-      if (openInitialChat) {
+      if (initialChatPending) {
+        initialChatPending = false;
         const preferred = state.activeChatId && state.chats.some(c => c.id === state.activeChatId)
           ? state.activeChatId
           : state.chats[0]?.id;
@@ -2585,7 +2614,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
         else await createNewChat('');
       }
     } catch (err) {
-      toast(err.message, true);
+      if (request === stateRequest) toast(err.message, true);
     }
   }
 
@@ -2691,6 +2720,10 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
     });
 
     $('context-toggle-btn').addEventListener('click', () => {
+      if (state.selection.includeContext && state.activeChat?.messages?.some(m => m.role === 'assistant' && m.taskId)) {
+        toast('Bağlamı sıfırlamak için yeni bir sohbet açın.');
+        return;
+      }
       state.selection.includeContext = !state.selection.includeContext;
       saveSelection();
       renderTopbarAndStatus();
@@ -2729,7 +2762,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
       const choice = $('clear-calls-category');
       const ok = await askConfirm({
         title: 'Çağrı geçmişini temizle',
-        message: `${choice.selectedOptions[0].textContent} silinsin mi?`,
+        message: `${choice.selectedOptions[0].textContent} tüm geçmişten silinsin mi? Görünmeyen kayıtlar da silinir.`,
         confirmLabel: 'Temizle',
         danger: true,
       });

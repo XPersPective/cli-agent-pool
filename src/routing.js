@@ -21,7 +21,7 @@ export function rejectionReason(model, route, snapshot, request, inFlightCount =
     if (snapshot.status === 'auth_required') return 'AUTH_REQUIRED';
     if (snapshot.subscription === 'none' && ['subscription', 'token_plan'].includes(route.billing)) return 'SUBSCRIPTION_REQUIRED';
     const baseReserve = Math.max(route.minRemainingPercent, request.minRemainingPercent ?? 0);
-    const effectiveReserve = baseReserve > 0 && inFlightCount > 0 ? Math.min(95, baseReserve + inFlightCount * 2) : baseReserve;
+    const effectiveReserve = baseReserve > 0 && inFlightCount > 0 ? Math.max(baseReserve, Math.min(95, baseReserve + inFlightCount * 2)) : baseReserve;
     const accountLimited = snapshot.status === 'rate_limited' && snapshot.scope !== 'model';
     const now = Date.now();
     const modelWindowLimited = matchingQuotaWindows(snapshot, model.id).some(window => {

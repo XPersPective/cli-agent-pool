@@ -2,11 +2,51 @@
 
 Bu dosya projenin **tek gerçek kaynağıdır** (Project Brain kullanılmaz). Her anlamlı adımdan sonra güncellenir; ilgili kod değişikliğiyle aynı commit'te taşınır.
 
+## 12 Aralık 2026 • Etkin düzeltme ve devir kaydı
+
+Sonraki ajan önce bu bölümü, sonra §2 ve §7'yi okusun. Aşağıdaki kontrol listesi güncel durumu belirler. Eski sürümlerin “sağlıklı” değerlendirmeleri o tarihteki test kapsamıyla sınırlıdır. Ayrı plan veya çalışma zamanı bağımlılığı ekleme. Her aşamada kanıtı buraya işle. Ham görev, hesap, tarayıcı içeriği veya yerel yapılandırma ekleme.
+
+### Ölçüm ve sınır
+
+2.39.0 üzerinde ilgili ücretsiz HY4 Flash metin çağrısının kabulden bitişe süresi 41.716 ms. Başlangıçtan itibaren kuyruktan çıkış 21 ms, çalıştırmaya geçiş 53 ms, OpenCode mesaj kaydı 17.247 ms, native işlem adımı 38.298 ms, Pool oturum olayı 38.651 ms, kayıtlı son etkinlik 40.379 ms. Eşleştirme yalnız yerel zaman ve olay türleri üzerinden yapıldı. Kabul öncesi seçim ve istemciye teslim süresi bu eski kayıtta yok. İlk olay ilk yanıt metnini ölçmüyor. 17 saniyenin tamamını işlem başlatmaya ya da 21 saniyenin tamamını ağ gecikmesine atfetmek için kanıt yok.
+
+Aynı CLI 1.19.5, aynı ücretsiz model, geçici boş klasör, kısa sabit metin, Pool adaptörü ve gözetmeniyle üç kontrol 3.946 / 4.363 / 3.880 ms. Ortadaki çalışmada canlı kota okuması da vardı. Tek seri nedensellik kanıtı vermez. Editörle aynı istem ve aynı bağlam ölçülmedi. Eski görevi tekrar göndermeden karşılaştır. Hedef, kullanıcıya beklediği kısmı göstermek ve gereksiz süreçleri kaldırmak. Native izni, kota rezervini, yürütme sonu teyidini veya oturum ayrımını hız için kaldırma.
+
+### Sorunlar, kararlar ve kabul sırası
+
+| Sıra / önem | Gözlem ve etki | Olması gereken davranış ve kabul |
+| --- | --- | --- |
+| A1 P1 • Ölçüm | `submitLive` seçimi kayıt öncesinde bekleyebiliyor. `Store.recordActivity` aynı satırı güncelliyor, saniyelik sınırlama son satırı kaçırıyor. Panel sessiz işte başlangıcı çıktı diye gösteriyor. | Sunucu alımı, kayıt, kuyruk, hazırlık, çalıştırma, ilk ve son CLI satırı, bitiş ayrılmalı. Sessiz, eski, iptal, uzun olay geçmişi ve tekrar aynı anahtar testleri. Liste ve ayrıntı uzlaşmalı. |
+| A2 P1 • Performans | OpenCode kota okuması iki CLI açıyor. Panele her girişte ayrıca tarama ve canlı kota, sonra 2/10 dakikalık döngüler daemon bakımını tekrarlıyor. | Yalnız bilgilendirici kotası olan sabit ücretsiz yerel OpenCode çağrısında gereksiz yenilemeyi ayır. Engel ve hesap pencereleri korunmalı. Bakımın tek sahibi servis, elle yenileme erişilebilir ve hata görünür olmalı. |
+| B1 P0 • Havuz/API | `freeOnly` görevde var ama select şemasında ve CLI'da eksik. Canlı adaylar uygun olmayan ücretli rotaları da sorguluyor. Yük altında %95 tavanı daha yüksek rezervi düşürebiliyor. | CLI, HTTP, MCP ve takip mesajında ücretsiz şartı korunmalı. Uygun olmayan sağlayıcı başlatılmamalı. Rezerv asla düşmemeli. |
+| B2 P0 • Eşzamanlılık | Zaman aşımından sonra dönen sorgu doğrudan kaydediliyor. Eski sorgu yeni kota engelini veya daha yeni ölçümü ezebilir. | Sonuç yalnız aynı rota ve geçerli sorgu için yazılsın. Bekleme penceresi yenilemede korunsun. Geç dönüş ve araya giren red testleri. |
+| C1 P1 • Panel | Olay görünümü `created/type` bekliyor, depo `time/kind` veriyor. Çağrı özeti iptalleri hata sayıyor, 160 kaydı toplam gibi etiketliyor ve sonuç listesi 50'de kesiliyor. Ayrıntı yenilenince odak sıçrıyor. | Gerçek saatler, okunur aşamalar, doğru sayaç/filtre, erişilebilir daha fazla kayıt, takip taslağı ve odak korunumu. Dar/geniş ekranlarda kontrol. |
+| C2 P1 • Remote | Her durum isteğinde her hesap için ayrı kota HTTP isteği, statik görev inceleme, geç gelen eski durumun yenisini ezme olasılığı. | Tek önbellek sorgusuyla pencere ayrıntısı, eski Pool uyumu, son yanıt önceliği ve panelle aynı süreler. Eşleştirme, SSE ve klasör sınırı testleri geçmeli. |
+| C3 P1 • Görsel kabul | 390 px genişlikte Remote çağrı araçları 524 px'e taşıyor, yenileme kayboluyor. Eksik alanlar ayrıntıda düz `null` olarak basılıyor. Yerel iletişim kutusunda yatay kaydırma var. | Geçmiş işlemlerini ayrı açılır bölümde topla, eksik düğümleri çıkar, dar ekranda tekrar ölç. |
+| C4 P1 • Havuz sayfalama | Remote ilk 40 kategoride duruyor. Yapılandırma 64 kategori ve 50 × 300 modele izin veriyor. Eski 15 sayfa sınırı 600'den sonraki modelleri atlıyor. | API'nin geçerli sonraki sayfalarını tüket, ilerlemeyen ofsette dur ve sınır testi ekle. |
+| C5 P1 • Ödeme ve bağlam | Panelin ücretsiz filtresi hesap kredisini de içeriyor. Remote karma rotalarda model yerine rota ödeme türünü gösterebiliyor. Kapalı bağlam ile aynı oturuma gönderim sunucuda reddediliyor. | Ücretsiz ve kredili filtreler ayrı. Remote sabit ücretsiz model şartını sunucuya iletir. Mesajın gerçek ödeme türü görevden gelir. Kapalı bağlamda yeni sohbete yönlendir, tercihi kendiliğinden değiştirme. |
+| D1 P1 • Skill/dağıtım | Skill ücretsiz CLI seçeneğini ve zaman tanısını anlatmıyor. Kurucu eski kurulum varsa başarısız güncellemeyi başarılı gösterebiliyor. | Yardım, API ve skill aynı sözleşmeyi kullansın. Kurulan ve dağıtılan iki skill dosyasını karşılaştır. Başarısızlık açık raporlansın. Yerel envanterde 42 etkin kurulumun yalnızca 7 tanesinde dosya vardı. Güncel kurulu ve etkin ajan listesi dağıtımı belirlemeli. |
+
+- [x] A • Ölçüm ve gereksiz süreçler. Yeni olaylar mevcut SQLite şemasında. İlk çıktı sabit, son çıktı kapanışta güncelleniyor. Bilgilendirici ve engelsiz (sayısal pencere yok, durum available veya unknown) sabit ücretsiz Zen için on dakikadan genç kayıt yeterli. Manuel tarama korunuyor.
+- [x] B • Model seçimi, rezerv ve yarışlar. Süresi geçen sorgunun yazma yetkisi yok. Seçim ve canlı adaylar aynı ret fonksiyonunu kullanıyor. İlk odaklı koşu 32/32 geçti (`latency-routing`, `history`, `account-identity-quota`, `groups`, `catalog`, `http-api`).
+- [x] C • 55 odaklı test geçti. Yerel örnek veride 1280 ve 390 px genişliklerde çağrı/ayrıntı, Remote 390 px ekranında menü açık ve kapalı, AX süre başlıkları ve görev olayları kontrol edildi. Remote 375 px iç genişlikte 524 px içerikten yatay taşmasız görünüme geçti. Eksik alanlar metne çevrilmiyor. Saatler saniyeli. Yerel sayım yalnız yüklenmiş kayıtları kapsıyor (ilk 160, isteğe bağlı 100 kayıtlık ek sayfalar, 50’şer gösterim), Remote en çok 60 kaydı gösteriyor. Daha eski kayıtlar için panelde “Daha eski kayıtları yükle” veya yetkili `GET /api/tasks?limit=100&offset=160` sayfalarını kullan. Temizleme filtresi bütün geçmişe uygulanır.
+- [x] D • Sözleşme ve kurucu güncellendi. İlk tam koşu 318/318, sonrasında sayfalama ve kurulum odaklı 10/10. Son `npm test` 319/319 geçti (atlanan yok). `npm run check`, `npm run secrets` (127 dosya) ve `npm audit` (0 açık) geçti.
+- [ ] E • Ana dal, etiket, kurulum ve canlı doğrulama.
+
+Yayın kapısı §2'deki dört komut, hızlı sentetik sınamalar, ücretsiz sabit rotada canlı kontrol ve sürüm karşılaştırmasıdır. Ana dala gönder, sürüm etiketi oluştur, global kur, çalışan iki hizmeti ve dağıtım özetlerini doğrula. İş varken zorla kapatma. Geri dönüş gerekirse 2.39.0 için doğrulanmış `5b64411` kaynağını ayrı çalışma dizininde `npm ci --ignore-scripts` ve `npm run setup` ile kur. Yerel geçmişi ve ayarları koru. Her iki hizmetin sürümünü ve eski bir kaydın okunabildiğini tekrar denetle.
+
+### Sonraki bakım için tekrar adımları
+
+1. `node --test --test-concurrency=1 test/latency-routing.test.js test/mcp.test.js test/remote.test.js test/setup.test.js` ile başla. Değişen davranışı ilgili testte yeniden üret. A için `src/store.js` ve `src/pool.js`, B için `src/routing.js`, `src/server.js` ve `src/http-api.js`, C için `web/pool-state.js`, iki yüzün `app.js` dosyaları ve `remote/server.js`, D için `src/daemon.js` ve `skills/cli-agent-pool/` başlangıç noktalarıdır.
+2. Gecikme tekrarlanırsa aynı model, boş klasör, araçsız kısa sentetik metin ve yeni oturumla editör, doğrudan CLI ve sabit ücretsiz Pool yolunu sırayla ölç. Soğuk ilk çalışmayı sonraki çalışmalardan ayır. Ağ, sistem yükü, kota yenilemesi ve ölçüm sayısını kaydet. Özel görevi yeniden oynatma. Örnek sayısı ve koşullar eşit olmadan hızlanma yüzdesi çıkarma.
+3. API ayrıntısında normal tamamlanma için `totalMs = admissionMs + queueMs + setupMs + runMs`. İlk çıktı beklemesi `runMs` içindedir. İstemcide geçen süre ile toplam arasındaki fark bağlantı ve teslimi de içerir. Kayıt öncesi süre uzunsa canlı kota ve seçim dalını, kuyruk uzunsa `queueReason` ile kapasiteyi, ilk çıktıya dek bekleme uzunsa native oturum ve sağlayıcı olaylarını karşılaştır. Eksik zamanı sıfıra çevirme.
+4. Yerel ve Remote görünümünde aynı çağrının sürelerini karşılaştır. Yeni mesaj yazarken yenile, geçmiş filtresini değiştir, boş listeyi ve ek sayfayı dene. Deneme verisiyle dar ekranda taşma, silme onayı ve odak kontrolü yap. Canlı hesap gereksinimleri §7'de.
+
 ## 1. Özet
 
 - **Ürün:** Yerel, kimliği doğrulanmış AI CLI'larını (Codex, Claude, Antigravity, Qoder, Qwen, ZCode, MiniMax, Kimi, OpenCode vb.) tek görev havuzunda toplayan bağımsız yerel servis; HTTP API + MCP (stdio), masaüstü panel (`web/`), mobil/masaüstü Remote PWA (`remote/`), web sohbet/tarayıcı aktarımı, ajan/director yönlendirmesi.
-- **Sürüm:** 2.39.0.
-- **Sürüm kapsamı:** Gerçek hesap kimliği (e-posta / görünen ad, `accountLabel`), Google hesap doğrulaması (`VERIFICATION_REQUIRED`), efor eki ve tire sınırlı model–kota eşlemesi, 6 saatlik model keşfi, arka plan kota yenilemesi, üçüncü taraf/bireysel kota bekleme pencereleri ve kompakt Ayarlar hesap kartları.
+- **Sürüm:** 2.40.0.
+- **Sürüm kapsamı:** Çağrı aşamalarının ölçümü, ücretsiz seçim, kota yarışları, panel ve Remote geçmişi, havuz sayfalama ve kurulu ajanlara skill dağıtımı.
 - **Tek cümlelik hedef:** Servis 7/24 kesintisiz ve sağlıklı çalışsın; verilen görevler gerçekten ve güvenilir şekilde tamamlansın; hesap/giriş kalıcılığı sağlam olsun; panel/remote/web/API/MCP/dokümanlar tek gerçek kaynağa hizalı ve tekrarsız olsun.
 
 ## 2. Kalıcı Mimari Kurallar (Değişmezler)
@@ -79,7 +119,7 @@ Bu dosya projenin **tek gerçek kaynağıdır** (Project Brain kullanılmaz). He
 - [x] Kök konumundaki boş `-` dosyası kaldırıldı ve bakım komutları çalışırken yeniden oluşmadı (HYG-01). İlk oluşumun kaynağı bilinmiyor.
 - [ ] Üretim Pool ve Remote için iki saatlik sağlık izlemesi.
 - [ ] Claude Code gruplu rotası mevcut ancak resmî CLI oturumu gerekiyor. Bir Antigravity hesabı Google'ın tarayıcıda hesap doğrulamasını istiyor. Bu hesapların görev denemesi etkileşimli doğrulamadan sonra tamamlanabilir.
-- [ ] ZCode haftalık kota dolu. 6 Aralık 2026 canlı kota sorgusu yenilenme zamanını 11 Aralık 2026 20.14 (Türkiye saati) olarak bildirdi.
+- [ ] ZCode için 6 Aralık ölçümündeki haftalık sıfırlama tarihi geçti. 12 Aralık'taki etkin bağlantı özetinde ZCode bulunmadı. Yeniden etkinleştirildiğinde güncel kota ve görev kabulünü doğrula.
 - [x] Codex aboneliğinde kısa metin ve dosya görevleri doğrulandı. Windows native salt-okunur sandbox içinde doğrudan Node, Windows PowerShell ve PowerShell 7 okuma denemeleri geçti. İlk PowerShell ardışık komut denemeleri zaman aşımına uğradı. Uçtan uca tekrar, yerel Node ile beklenen satırı okudu.
 - [ ] Qwen ve MiniMax Code kurulu ve giriş durumları okunabildi. Etkin birer Pool rotası gerekiyor. Resmî MiniMax CLI bir giriş ve etkin Token Plan istiyor. Gemini CLI desteği kaldırıldığı için başlı başına bir Gemini CLI testi uygulanmıyor.
 - [ ] Antigravity'nin WSL profil izolasyonu test fixture'ında doğrulandı. Ubuntu/WSL'de `agy` ve giriş yapılmış Pool profili bulunmadığından gerçek WSL hesabıyla kabul bekliyor.

@@ -187,6 +187,30 @@
 }
 
 @layer components {
+  .call-duration, .task-timing { font-variant-numeric: tabular-nums; }
+  .call-duration {
+    display: inline-flex; align-items: center; width: fit-content;
+    border-radius: 6px; padding: 3px 8px;
+    font-size: 12px; font-weight: 600; color: var(--accent); background: var(--accent-bg);
+  }
+  .task-timing {
+    padding: 14px; border-radius: 12px; border: 1px solid var(--border);
+    background: linear-gradient(115deg, var(--accent-bg), transparent 78%), var(--bg-surface);
+  }
+  .task-timing > strong { font-size: 16px; letter-spacing: -.015em; }
+  .task-timing dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(106px, 100%), 1fr)); gap: 8px; margin: 12px 0; }
+  .task-timing dl:empty { display: none; }
+  .task-timing dl > div { padding: 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-elevated); }
+  .task-timing dt, .task-timing small { font-size: 12px; color: var(--text-muted); }
+  .task-timing dd { margin: 3px 0 0; font-weight: 650; font-size: 14px; }
+  .task-timing small { display: block; line-height: 1.5; }
+  #task-dialog-body .mono { overflow-wrap: anywhere; }
+  #view-calls .btn, .history-actions select { min-height: 40px; }
+  .history-actions { margin: 0 0 12px; font-size: 13px; color: var(--text-muted); }
+  .history-actions summary { padding: 10px 0; cursor: pointer; }
+  .history-actions .inline-btn-group { display: flex; flex-wrap: wrap; }
+  .history-actions select { background: var(--bg-surface); color: var(--text); max-width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 6px; }
+  #calls-list .call-duration { margin: 6px 0; }
   /* Sidebar */
   .sidebar-head {
     display: flex;

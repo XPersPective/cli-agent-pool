@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { encodeQrMatrix, qrSvg } from '../remote/qr.js';
 import { buildCompactPrompt, RemoteStore } from '../remote/store.js';
-import { createRemoteServer, detectTailscaleHttpsUrl, detectTailscaleIp, listDirectoriesSafe } from '../remote/server.js';
+import { readPoolPages, createRemoteServer, detectTailscaleHttpsUrl, detectTailscaleIp, listDirectoriesSafe } from '../remote/server.js';
 import { windowsConsoleHostStatus, applyWindowsConsoleHostFix } from '../src/daemon.js';
 import { buildArguments, extractSessionId, formatStopReasonDetail, summarizeEventStep } from '../src/adapters.js';
 import { Store } from '../src/store.js';
@@ -14,6 +14,17 @@ import { PoolError } from '../src/config.js';
 function makeTempDir(prefix = 'pool-remote-test-') {
   return mkdtempSync(path.join(tmpdir(), prefix));
 }
+
+test('Remote follows all 64 categories and more than 600 members, rejecting repeated pages', async () => {
+  for (const [field, count] of [['categories', 64], ['models', 601]]) {
+    const rows = Array.from({ length: count }, (_, i) => i);
+    const result = await readPoolPages(field, async offset => ({
+      [field]: rows.slice(offset, offset + 40), nextOffset: offset + 40 < count ? offset + 40 : null,
+    }));
+    assert.deepEqual(result[field], rows);
+  }
+  await assert.rejects(readPoolPages('models', async () => ({ models: [1], nextOffset: 0 })), { code: 'INVALID_RESULT' });
+});
 
 test('qr.js encodes pairing URLs into valid square QR matrix and SVG', () => {
   const url = 'http://100.88.12.34:43128/?pair=0123456789abcdef0123456789abcdef';
@@ -659,8 +670,9 @@ test('v2.23.0: pool membership add/remove, call delete/clear, document attachmen
       pools: async () => ({ categories: mockConfig.categories }),
       poolModels: async () => ({ models: [{ routeId: 'codex-acc2', modelId: 'gpt-6', name: 'GPT-6', efforts: ['low', 'high'], kinds: ['text', 'read', 'write'], billing: 'subscription', quota: { status: 'ok', remainingPercent: 88 } }] }),
       catalogModels: async () => [{ routeId: 'codex-acc2', modelId: 'gpt-6', name: 'GPT-6', categories: ['high'], efforts: ['low', 'high'], kinds: ['text', 'read', 'write'], billing: 'subscription', quota: { status: 'ok', remainingPercent: 88 } }],
-      quotas: async () => ({ connections: [{ routeId: 'codex-acc2', adapter: 'codex', email: 'dev@example.com', billing: 'subscription', models: 1, status: 'ok', remainingPercent: 88 }] }),
-      routeQuota: async () => ({ connections: [{ routeId: 'codex-acc2', windows: [{ name: '5h', remainingPercent: 95 }, { name: 'weekly', remainingPercent: 88 }] }] }),
+      quotas: async () => ({ connections: [{ routeId: 'codex-acc2', adapter: 'codex', email: 'dev@example.com', billing: 'subscription', models: 1, status: 'ok', remainingPercent: 88,
+        windows: [{ name: '5h', remainingPercent: 95 }, { name: 'weekly', remainingPercent: 88 }] }] }),
+      routeQuota: async () => { throw new Error('Bulk windows should already be available'); },
       connections: async () => [{ id: 'codex-acc2', adapter: 'codex', email: 'dev@example.com', account: 'acc2', billing: 'subscription' }],
       tasks: async () => ({ tasks: [{ id: '33333333-3333-4333-8333-333333333333', routeId: 'codex-acc2', modelId: 'gpt-6', state: 'succeeded' }] }),
       submit: async payload => {
@@ -690,6 +702,7 @@ test('v2.23.0: pool membership add/remove, call delete/clear, document attachmen
     assert.equal(st.models[0].toolLabel, 'Codex');
     assert.equal(st.models[0].email, 'dev@example.com');
     assert.equal(st.tasks[0].toolLabel, 'Codex');
+    assert.deepEqual(st.models[0].quotaWindows.map(w => w.remainingPercent), [95, 88]);
     assert.equal(st.tasks[0].email, 'dev@example.com');
 
     // Pool membership add & remove
@@ -836,8 +849,9 @@ test('v2.25.0: project chat runs write without forced execute JSON protocol, no 
     await fetch(`${base}/r/chats/${freeChat.id}/send`, {
       method: 'POST',
       headers: { Cookie: cookie, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt: 'Merhaba', workspace: '' }),
+      body: JSON.stringify({ prompt: 'Merhaba', workspace: '', freeOnly: true }),
     });
+    assert.equal(submitted[1].freeOnly, true);
     assert.equal(submitted[1].kind, 'text');
     assert.equal(submitted[1].mode, 'response');
     assert.match(submitted[1].prompt, /Genel sohbet modu/);

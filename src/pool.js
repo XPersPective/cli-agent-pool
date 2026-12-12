@@ -304,10 +304,7 @@ export class Pool {
           new Promise(resolve => { timer = setTimeout(() => resolve(timedOut), this.quotaTimeoutMs); }),
         ]).finally(() => clearTimeout(timer));
         if (winner === timedOut) {
-          // Keep background probe error-handled so it never causes an unhandled rejection.
-          void probe.then(late => {
-            if (late && !late.networkError) { try { this.store.saveQuota(routeId, late); } catch { /* ignore */ } }
-          }).catch(() => {});
+          // Expired probes have no write authority. Promise.race handles late failures.
           snapshot = cached?.windows?.length
             ? { ...cached, observedAt: cached.observedAt, stale: true, networkError: true, note: 'Canlı kota sorgusu zaman aşımına uğradı; önbellekteki son değer döndürüldü.' }
             : { connection: route.id, adapter: route.adapter, billing: route.billing, status: 'unknown', windows: [], observedAt: cached?.observedAt || new Date().toISOString(), stale: true, networkError: true, loginCommand: loginCommands[route.adapter], note: 'Canlı kota sorgusu zaman aşımına uğradı.' };
@@ -316,6 +313,11 @@ export class Pool {
         snapshot = winner;
       } else {
         snapshot = await probe;
+      }
+      // A real run, login or route replacement can supersede a pending probe.
+      const current = this.store.quota(routeId);
+      if (this.routeFor({ routeId }) !== route || JSON.stringify(current) !== JSON.stringify(cached)) {
+        return current || { connection: routeId, status: 'unknown', stale: true, windows: [] };
       }
       if (snapshot.networkError && !snapshot.windows?.length && cached?.windows?.length) {
         snapshot = {
@@ -340,11 +342,14 @@ export class Pool {
     try { return await request; } finally { this.quotaRequests.delete(routeId); }
   }
   async selectLive(request, { allowStaleRefresh = false, maxWaitMs = 0, allowCatalog = false } = {}) {
-    const routes = new Set(this.models().filter(model => model.enabled && model.kinds.includes(request.kind) &&
+    validateMode(request);
+    const duplicates = request.routeId ? null : this.duplicateRouteMap();
+    const candidates = this.models().filter(model => !duplicates?.has(model.routeId) &&
       (allowCatalog || model.group !== 'unassigned') &&
       (!request.group || model.group === request.group) && (!request.routeId || model.routeId === request.routeId) &&
-      (!request.modelId || model.id === request.modelId) && (request.routeId ||
-        (!this.routeFor(model)?.api?.manualOnly && (model.billing !== 'paid_api' || model.autoSelect)))).map(model => model.routeId));
+      (!request.modelId || model.id === request.modelId) &&
+      !rejectionReason(model, this.routeFor(model), null, request));
+    const routes = new Set(candidates.map(model => model.routeId));
     // Unsupported/offline quota probes stay unknown; never invent a balance.
     const now = Date.now();
     const toAwait = [];
@@ -362,6 +367,13 @@ export class Pool {
         continue;
       }
       if (allowStaleRefresh && cached && (age < 60_000 || pinned)) {
+        // No numeric quota for free Zen in an informational snapshot.
+        // Maintenance refreshes provider inventory and stats outside the request.
+        const route = this.routeFor({ routeId: id });
+        if (pinned && route.adapter === 'opencode' && !route.api && !route.argsTemplate?.length &&
+            request.modelId.startsWith('opencode/') && candidates[0].billing === 'free' &&
+            cached.informational && ['available', 'unknown'].includes(cached.status) && !cached.windows?.length &&
+            !cached.stale && !cached.networkError && age < 600_000) continue;
         // Use valid/pinned cached quota immediately (0 ms) and refresh in background if >15s old.
         if (age >= 15_000) void this.getQuota(id).catch(() => {});
         continue;
@@ -392,13 +404,14 @@ export class Pool {
     return this.submitLive({...input,prompt:'Reply with exactly OK. Do not use tools or modify files.',workspace,kind:'text',timeoutSeconds:PROBE_TIMEOUT_SECONDS,clientLabel:'Model testi',idempotencyKey:`probe-${randomUUID()}`},true);
   }
   async submitLive(input, probe = false, options = {}) {
+    const receivedAt = new Date().toISOString();
     const request = taskSchema.parse({ ...input, idleTimeoutSeconds: input.idleTimeoutSeconds ?? this.defaultIdleTimeoutSeconds });
     if (request.profile === 'director' && !options.owner) throw new PoolError('OWNER_ONLY', 'Director tasks require the owner surface.');
     allowedWorkspace(request.workspace, probe?[path.join(this.directory,'probes')]:undefined);
     if (!request.afterTaskId && !this.store.byKey(request.idempotencyKey)) {
       await this.selectLive(request, { allowStaleRefresh: true, maxWaitMs: 2500, allowCatalog: Boolean(probe) });
     }
-    return this.submit(input,probe,options);
+    return this.submit(input, probe, { ...options, receivedAt });
   }
   priorSession(task) {
     while (task) {
@@ -437,6 +450,7 @@ export class Pool {
     return prior.billing;
   }
   submit(input, probe = false, options = {}) {
+    const receivedAt = options.receivedAt || new Date().toISOString();
     if (this.closed) throw new PoolError('SHUTTING_DOWN', 'Havuz kapanıyor. Yeniden bağlanın.');
     const request = taskSchema.parse({ ...input, idleTimeoutSeconds: input.idleTimeoutSeconds ?? this.defaultIdleTimeoutSeconds });
     const secretEnv = request.secretEnv;
@@ -476,11 +490,29 @@ export class Pool {
     const id = randomUUID();
     request.conversationId ||= id;
     request.persistSession ??= !probe && !options.preflight;
-    const row = { id, key: request.idempotencyKey, fingerprint, workspace: request.workspace, request };
+    const row = { id, receivedAt, key: request.idempotencyKey, fingerprint, workspace: request.workspace, request };
     this.store.insert(row);
     if (request.requiresSecrets) this.secrets.set(row.id, secretEnv);
     this.schedule();
     return this.get(row.id);
+  }
+  taskTimes(task) {
+    const { lastActivity, ...marks } = this.store.timing(task.id);
+    const completedAt = terminal(task.state) ? task.updated : null;
+    const delta = (from, to) => {
+      const ms = Date.parse(to) - Date.parse(from);
+      return Number.isFinite(ms) && ms >= 0 ? ms : null;
+    };
+    return { completedAt, lastActivity: lastActivity || task.created, timing: {
+      ...marks,
+      admissionMs: delta(marks.receivedAt, task.created),
+      queueMs: delta(task.created, marks.startingAt),
+      setupMs: delta(marks.startingAt, marks.runningAt),
+      firstOutputMs: delta(marks.runningAt, marks.firstOutputAt),
+      runMs: delta(marks.runningAt, completedAt),
+      ...(!completedAt ? { elapsedMs: delta(marks.receivedAt || task.created, new Date().toISOString()) } : {}),
+      totalMs: delta(marks.receivedAt || task.created, completedAt),
+    } };
   }
   get(id, after = 0) {
     const task = this.store.get(id);
@@ -491,11 +523,11 @@ export class Pool {
     const sessionId = this.store.sessionId(id) || request.sessionId || null;
     const report = request.mode === 'execute' && task.result ? parseExecutionReport(task.result) : null;
     const originalError = this.store.originalError(id);
-    const lastActivity = this.store.lastActivity(id) || task.created;
+    const times = this.taskTimes(task);
     const handle = this.active.get(id);
     const queue = this.queueWait.get(id);
     const settled = terminal(task.state);
-    return { notifications: this.store.notifications(task.id), profile: request.profile || 'worker', parentTaskId: request.parentTaskId || null, preflight: request.preflight ? this.store.preflightForTask(task.id) : undefined, id: task.id, conversationId: request.conversationId || task.id, afterTaskId: request.afterTaskId || null, state: task.state, mode: request.mode || null, report, routeId: request.routeId, ...(request.routeId ? { accountLabel: this.accountLabel(request.routeId) } : {}), modelId: request.modelId, reportedModel, sessionId, queueReason: queue?.reason || null, blockedBy: queue?.taskId || null, group: request.group, effort: request.effort || null, clientLabel: request.clientLabel || null, submitterDescription: request.submitterDescription || null, historyExpired:Boolean(request.historyExpired), kind: request.kind, workspace: request.workspace, prompt: request.prompt || null, created: task.created, updated: task.updated, completedAt: settled ? task.updated : null, lastActivity, idleTimeoutSeconds: request.idleTimeoutSeconds ?? this.defaultIdleTimeoutSeconds, result: task.result, error: task.error, ...(originalError ? { originalError } : {}), errorDetail: this.store.errorDetail(id), events, processState: handle?.run ? 'supervised' : handle ? 'starting' : 'none', outcomeVerified: settled && !['INTERRUPTED', 'INVALID_RESULT', 'PROTOCOL_ERROR'].includes(task.error), progressUnknown: task.state === 'running' && this.watchdog.now() - Date.parse(lastActivity) >= 300_000 };
+    return { notifications: this.store.notifications(task.id), profile: request.profile || 'worker', parentTaskId: request.parentTaskId || null, preflight: request.preflight ? this.store.preflightForTask(task.id) : undefined, id: task.id, conversationId: request.conversationId || task.id, afterTaskId: request.afterTaskId || null, state: task.state, mode: request.mode || null, report, billing: request.billing, routeId: request.routeId, ...(request.routeId ? { accountLabel: this.accountLabel(request.routeId) } : {}), modelId: request.modelId, reportedModel, sessionId, queueReason: queue?.reason || null, blockedBy: queue?.taskId || null, group: request.group, effort: request.effort || null, clientLabel: request.clientLabel || null, submitterDescription: request.submitterDescription || null, historyExpired:Boolean(request.historyExpired), kind: request.kind, workspace: request.workspace, prompt: request.prompt || null, created: task.created, updated: task.updated, ...times, idleTimeoutSeconds: request.idleTimeoutSeconds ?? this.defaultIdleTimeoutSeconds, result: task.result, error: task.error, ...(originalError ? { originalError } : {}), errorDetail: this.store.errorDetail(id), events, processState: handle?.run ? 'supervised' : handle ? 'starting' : 'none', outcomeVerified: settled && !['INTERRUPTED', 'INVALID_RESULT', 'PROTOCOL_ERROR'].includes(task.error), progressUnknown: task.state === 'running' && this.watchdog.now() - Date.parse(times.lastActivity) >= 300_000 };
   }
   findByKey(key) {
     const task = this.store.byKey(key);
@@ -533,7 +565,7 @@ export class Pool {
     return readWorkspaceArtifact(task.workspace, file, this.directory);
   }
   list(limit = 50, offset = 0, activeFirst = false) {
-    return this.store.list(limit, offset, activeFirst).map(task => ({ ...task,
+    return this.store.list(limit, offset, activeFirst).map(task => ({ ...task, ...this.taskTimes(task),
       ...(task.routeId ? { accountLabel: this.accountLabel(task.routeId) } : {}),
       queueReason: this.queueWait.get(task.id)?.reason || null,
       blockedBy: this.queueWait.get(task.id)?.taskId || null,
@@ -657,7 +689,8 @@ export class Pool {
       if (request.requiresSecrets && !this.secrets.has(task.id)) throw new PoolError('SECRET_LOST', 'Task secrets were lost on service restart.');
       context.onActivity = () => {
         handle.activity = this.watchdog.now();
-        if (!handle.lastActivityWrite || handle.activity - handle.lastActivityWrite >= 1000) {
+        handle.lastOutput = handle.activity;
+        if (handle.lastActivityWrite == null || handle.activity - handle.lastActivityWrite >= 1000) {
           this.store.recordActivity(task.id, new Date(handle.activity).toISOString());
           handle.lastActivityWrite = handle.activity;
         }
@@ -687,6 +720,9 @@ export class Pool {
         if (events++ < 400) this.store.event(task.id, 'progress', handle.redact ? handle.redact(detail) : detail);
       }, this.directory, context);
       const outcome = await handle.run.done;
+      // Flush the last line even when it arrived within the same throttling window.
+      if (handle.lastOutput != null && handle.lastOutput !== handle.lastActivityWrite)
+        this.store.recordActivity(task.id, new Date(handle.lastOutput).toISOString());
       if (handle.redact) { if (outcome.result) outcome.result = handle.redact(outcome.result); if (outcome.detail) outcome.detail = handle.redact(outcome.detail); }
       if (outcome.detail) this.store.event(task.id, 'error_detail', outcome.detail);
       if (outcome.error === 'QUOTA_EXHAUSTED') {

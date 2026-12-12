@@ -217,6 +217,8 @@ test('CLI submits an unregistered project without changing owner configuration',
   const project = mkdtempSync(path.join(tmpdir(), 'pool-unregistered-'));
   t.after(() => rm(project, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const before = JSON.stringify(pool.config);
+  await assert.rejects(runTaskFromCli(root, { workspace: project, prompt: 'Read only', kind: 'read', freeOnly: true }), { code: 'NO_ROUTE' });
+  assert.equal(pool.list().length, 0);
   const result = await runTaskFromCli(root, { workspace: project, prompt: 'Read only', kind: 'read', idempotencyKey: 'unregistered-cli-123' });
   assert.equal(result.state, 'succeeded');
   assert.equal(result.workspace, project);

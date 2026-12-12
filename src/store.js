@@ -34,6 +34,16 @@ export class Store {
       this.db.prepare("UPDATE tasks SET state='failed', error='INTERRUPTED', updated=? WHERE state IN ('starting','running','cancelling')").run(interruptedAt);
       this.db.prepare("UPDATE tasks SET state='failed', error=COALESCE(NULLIF(error,''), 'MANUALLY_RESOLVED'), updated=? WHERE state='needs_review'").run(interruptedAt);
       this.recoverHooks();
+      // Independent of the paged event tail. A state change is not CLI output.
+      this.readTiming = this.db.prepare(`SELECT
+        MIN(time) FILTER (WHERE kind='received') AS receivedAt,
+        MIN(time) FILTER (WHERE kind='state' AND detail='starting') AS startingAt,
+        MIN(time) FILTER (WHERE kind='state' AND detail='running') AS runningAt,
+        MIN(time) FILTER (WHERE kind='first_output') AS firstOutputAt,
+        MIN(time) FILTER (WHERE kind IN ('session','progress')) AS firstEventAt,
+        MAX(time) FILTER (WHERE kind='activity') AS lastOutputAt,
+        MAX(time) FILTER (WHERE kind IN ('activity','session','progress') OR (kind='state' AND detail='running')) AS lastActivity
+        FROM events WHERE task_id=? AND kind IN ('received','state','first_output','session','progress','activity')`);
     } catch (error) {
       try { this.db?.close(); } catch { /* ignore */ }
       try { this.owner.close(); } catch { /* ignore */ }
@@ -46,12 +56,10 @@ export class Store {
   touch(id, time = new Date().toISOString()) { this.db.prepare('UPDATE tasks SET updated=? WHERE id=?').run(time, id); }
   recordActivity(id, time) {
     const changed = this.db.prepare("UPDATE events SET time=? WHERE task_id=? AND kind='activity'").run(time, id).changes;
-    if (!changed) this.db.prepare("INSERT INTO events(task_id,time,kind,detail) VALUES(?,?,'activity','CLI output')").run(id, time);
+    if (!changed) this.db.prepare("INSERT INTO events(task_id,time,kind,detail) VALUES(?,?,'first_output','CLI'),(?,?,'activity','CLI output')").run(id, time, id, time);
     this.touch(id, time);
   }
-  lastActivity(id) {
-    return this.db.prepare("SELECT MAX(time) AS time FROM events WHERE task_id=? AND (kind IN ('activity','progress','session') OR (kind='state' AND detail='running'))").get(id)?.time;
-  }
+  timing(id) { return this.readTiming.get(id); }
   queued() { return this.db.prepare("SELECT * FROM tasks WHERE state='queued' ORDER BY created, rowid").all(); }
   resourceUsage() {
     const pageSize = this.db.prepare('PRAGMA page_size').get().page_size;
@@ -70,17 +78,18 @@ export class Store {
     try {
       this.db.prepare('INSERT INTO tasks(id,key,fingerprint,state,workspace,request,created,updated) VALUES(?,?,?,?,?,?,?,?)')
         .run(task.id, task.key, task.fingerprint, 'queued', task.workspace, JSON.stringify(task.request), now, now);
+      if (task.receivedAt) this.db.prepare("INSERT INTO events(task_id,time,kind,detail) VALUES(?,?,'received','Pool')").run(task.id, task.receivedAt);
       if (task.request.onExit) this.db.prepare('INSERT INTO exit_hooks(task_id) VALUES(?)').run(task.id);
       this.db.exec('RELEASE insert_task');
     } catch (error) { this.db.exec('ROLLBACK TO insert_task; RELEASE insert_task'); throw error; }
   }
 
   update(id, state, result = null, error = null) {
-    this.db.prepare('UPDATE tasks SET state=?,result=?,error=?,updated=? WHERE id=?').run(state, result, error, new Date().toISOString(), id);
-    this.event(id, 'state', state);
-  }
-  event(id, kind, detail) {
     const time = new Date().toISOString();
+    this.db.prepare('UPDATE tasks SET state=?,result=?,error=?,updated=? WHERE id=?').run(state, result, error, time, id);
+    this.event(id, 'state', state, time);
+  }
+  event(id, kind, detail, time = new Date().toISOString()) {
     this.db.prepare('INSERT INTO events(task_id,time,kind,detail) VALUES(?,?,?,?)').run(id, time, kind, detail);
     if (kind === 'progress' || kind === 'activity') this.touch(id, time);
   }

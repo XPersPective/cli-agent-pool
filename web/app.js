@@ -1,5 +1,6 @@
 import { categoriesOf, isCategoryId, removeCategory } from '/categories.js';
 import {
+  timingCard, timingSummary,
   memberships,
   visibleRoutes,
   mergeScanDraft,
@@ -154,8 +155,6 @@ const selectedHiddenItems = new Set();
 let categoryEditorStamp = '';
 let dragPayload = null;
 let refreshTimerId = null;
-let quotaIntervalId = null;
-let catalogIntervalId = null;
 let catalogSyncing = false;
 const routeModelsSearch = new Map();
 
@@ -327,7 +326,6 @@ const activeRoutesForDisplay = () => {
 function billingMatches(route, model, filter) {
   if (!filter || filter === 'all') return true;
   const billing = model.billing || route.billing;
-  if (filter === 'free') return billing === 'free' || billing === 'free_credits';
   if (filter === 'paid') return billing === 'paid_api';
   return billing === filter;
 }
@@ -542,6 +540,7 @@ async function autoSyncCatalogs({ showErrors = false, refreshAfter = true, ignor
     if (!$('settings').hidden) renderSettings();
     if (res.addedModels > 0 || res.addedRoutes > 0 || res.refreshedModels > 0) {
       const parts = [];
+      if (res.addedRoutes > 0) parts.push(`${res.addedRoutes} yeni bağlantı`);
       if (res.addedModels > 0) parts.push(`${res.addedModels} yeni model`);
       if (res.refreshedModels > 0) parts.push(`${res.refreshedModels} model güncellendi`);
       notice(`${parts.join(' · ')} otomatik çekildi.${showErrors && res.catalogErrors?.length ? ` (${res.catalogErrors.length} bağlantı hata verdi)` : ''}`);
@@ -549,11 +548,13 @@ async function autoSyncCatalogs({ showErrors = false, refreshAfter = true, ignor
         await refresh();
         void refreshQuotas();
       }
-    } else if (refreshAfter) {
-      await refresh();
+    } else {
+      if (showErrors && res.catalogErrors?.length) notice(`${res.catalogErrors.length} bağlantının kataloğu yenilenemedi.`, true);
+      if (refreshAfter) await refresh();
     }
     return res;
-  } catch {
+  } catch (error) {
+    if (showErrors) throw error;
     return null;
   } finally {
     catalogSyncing = false;
@@ -708,10 +709,6 @@ async function checkForUpdates(force = false) {
 function stopPolling() {
   clearTimeout(refreshTimerId);
   refreshTimerId = null;
-  clearInterval(quotaIntervalId);
-  quotaIntervalId = null;
-  clearInterval(catalogIntervalId);
-  catalogIntervalId = null;
   clearInterval(updateIntervalId);
   updateIntervalId = null;
 }
@@ -729,16 +726,7 @@ function scheduleNextRefresh() {
 
 function startPolling() {
   scheduleNextRefresh();
-  if (!quotaIntervalId) {
-    quotaIntervalId = setInterval(() => {
-      if (!document.hidden && snapshot && !busy && !serviceStopped && !sessionExpired) void refreshQuotas(undefined, { background: true });
-    }, 120_000);
-  }
-  if (!catalogIntervalId) {
-    catalogIntervalId = setInterval(() => {
-      if (!document.hidden && snapshot && !busy && !poolDirty && !serviceStopped && !sessionExpired) void autoSyncCatalogs();
-    }, 600_000);
-  }
+  // Quota and catalog schedules belong to the service, shared by all tabs.
   if (!updateIntervalId) {
     updateIntervalId = setInterval(() => {
       if (!document.hidden && snapshot && !serviceStopped && !sessionExpired) void checkForUpdates(false);
@@ -2107,15 +2095,15 @@ function renderHierarchyNav(container, entries, navState, onChange, extraTopRow 
     rows.push(makeHierarchyLevel(extraTopRow.label, extraTopRow.items, extraTopRow.value, extraTopRow.onSelect, 'flat'));
   }
   if (entries.length) {
-    rows.push(makeHierarchyLevel('Araçlar', result.tools, result.tool, toolId => {
+    if (result.tools.length > 2 || result.tool !== '__all__') rows.push(makeHierarchyLevel('Araçlar', result.tools, result.tool, toolId => {
       onChange({ tool: toolId, routeId: '__all__', family: '__all__' });
     }, 'tool'));
-    if (result.subscriptions.length > 1) {
+    if (result.subscriptions.length > 2 || result.routeId !== '__all__') {
       rows.push(makeHierarchyLevel('Abonelikler', result.subscriptions, result.routeId, subId => {
         onChange({ tool: result.tool, routeId: subId, family: '__all__' });
       }, 'flat'));
     }
-    if (result.families.length > 1) {
+    if (result.families.length > 2 || result.family !== '__all__') {
       rows.push(makeHierarchyLevel('Model aileleri', result.families, result.family, famId => {
         onChange({ tool: result.tool, routeId: result.routeId, family: famId });
       }, 'flat'));
@@ -3584,9 +3572,13 @@ function taskDetails(task) {
     ['Model', task.modelId],
     ['Havuz', groupLabel(task.group)],
     ['Efor', effortLabel(task.effort)],
-    ['Gönderildi', new Date(task.created).toLocaleString('tr-TR')],
-    ['Tamamlandı', task.completedAt && new Date(task.completedAt).toLocaleString('tr-TR')],
-    ['Son CLI çıktısı', new Date(task.lastActivity || task.updated || task.created).toLocaleString('tr-TR')],
+    ['Pool aldı', task.timing?.receivedAt && new Date(task.timing.receivedAt).toLocaleString('tr-TR')],
+    ['Kuyruğa girdi', new Date(task.created).toLocaleString('tr-TR')],
+    ['CLI başlatma', task.timing?.runningAt && new Date(task.timing.runningAt).toLocaleString('tr-TR')],
+    ['İlk CLI çıktısı', task.timing?.firstOutputAt && new Date(task.timing.firstOutputAt).toLocaleString('tr-TR')],
+    ['İlk işlem olayı', task.timing?.firstEventAt && new Date(task.timing.firstEventAt).toLocaleString('tr-TR')],
+    ['Son CLI çıktısı', task.timing?.lastOutputAt && new Date(task.timing.lastOutputAt).toLocaleString('tr-TR')],
+    ['Bitiş', task.completedAt && new Date(task.completedAt).toLocaleString('tr-TR')],
     ['Çalışma klasörü', task.workspace],
     ['CLI’ın bildirdiği model', task.reportedModel],
   ]) {
@@ -3605,7 +3597,11 @@ function taskDetails(task) {
   const result = task.historyExpired
     ? 'Bu çağrının ayrıntıları saklama süresi dolduğu için temizlendi.'
     : task.result || errors[task.error] || task.error || (task.queueReason === 'WORKSPACE_REVIEW_REQUIRED' ? 'İşçi başlamadı: önceki yazma görevinin dosya incelemesi bekleniyor.' : activeStates.has(task.state) ? 'Çağrı devam ediyor; sonuç burada güncellenecek.' : 'Bu çağrı sonuç metni bildirmedi.');
-  const nodes = [metadata, element('h3', 'İstek'), element('div', task.prompt || 'İstek metni bulunmuyor.', 'call-text'), element('h3', 'Yanıt'), element('div', result, `call-text${task.error ? ' call-error' : ''}`)];
+  const summary = element('details', null, 'call-events');
+  summary.append(element('summary', 'Görev bilgileri ve saatler'), metadata);
+  const nodes = [summary, element('h3', 'İstek'), element('div', task.prompt || 'İstek metni bulunmuyor.', 'call-text'), element('h3', 'Yanıt'), element('div', result, `call-text${task.error ? ' call-error' : ''}`)];
+  const timing = timingCard(task);
+  if (timing) nodes.unshift(timing);
   if (task.report) {
     nodes.splice(-2);
     const report = task.report;
@@ -3664,38 +3660,69 @@ function taskDetails(task) {
   if (task.events?.length) {
     const events = element('details', null, 'call-events');
     events.append(element('summary', 'İşlem adımları'));
-    for (const event of task.events) events.append(element('p', `${event.created ? `${new Date(event.created).toLocaleTimeString('tr-TR')} · ` : ''}${labels[event.state] || event.state || event.type || 'Bilgi'}${event.detail ? ` · ${event.detail}` : ''}`));
+    const types = { received: 'Pool aldı', first_output: 'İlk CLI çıktısı', activity: 'Son CLI çıktısı', session: 'Oturum', progress: 'İlerleme', error_detail: 'Hata' };
+    for (const event of [...task.events].sort((a, b) => Date.parse(a.time) - Date.parse(b.time))) {
+      const title = event.kind === 'state' ? labels[event.detail] || event.detail : types[event.kind] || event.kind;
+      const detail = ['state', 'received', 'first_output', 'activity'].includes(event.kind) ? '' : event.detail;
+      events.append(element('p', [new Date(event.time).toLocaleTimeString('tr-TR'), title, detail].filter(Boolean).join(' · ')));
+    }
     nodes.push(events);
   }
   return nodes;
 }
 
 async function openTask(id, force = true) {
-  const summary = snapshot?.tasks.find(task => task.id === id), stamp = `${id}:${summary?.updated}`;
-  if (!force && stamp === selectedTaskStamp) return;
+  const summary = snapshot?.tasks.find(task => task.id === id);
+  const stamp = `${id}:${summary?.updated}:${summary?.queueReason || ''}:${summary?.timing?.elapsedMs ?? ''}`;
+  const editing = () => $('detail-content').contains(document.activeElement) && document.activeElement.matches('input, textarea, button');
+  if (!force && (stamp === selectedTaskStamp || editing())) return;
   const task = await call('task', { taskId: id });
+  if (!force && (id !== selectedTask || !$('detail').open || editing())) return;
   selectedTask = id;
   selectedTaskStamp = stamp;
-  showDetail(task);
+  if (force) showDetail(task);
+  else {
+    const content = $('detail-content');
+    const top = $('detail').scrollTop;
+    const summaries = [...content.querySelectorAll('summary')];
+    const focused = summaries.indexOf(document.activeElement);
+    const opened = [...content.querySelectorAll('details')].map(node => node.open);
+    content.replaceChildren(...taskDetails(task));
+    content.querySelectorAll('details').forEach((node, i) => { node.open = !!opened[i]; });
+    if (focused >= 0) content.querySelectorAll('summary')[focused]?.focus({ preventScroll: true });
+    $('detail').scrollTop = top;
+  }
 }
 
+let recentLimit = 50;
+let olderCalls = [];
+let historyAnchor = null;
+let historyEnd = false;
 let lastCallsSignature = '';
 function renderCalls(force = false) {
   if ($('calls-panel')?.hidden) return;
   const focusedId = document.activeElement?.id;
-  const allTasks = snapshot?.tasks || [];
+  const head = snapshot?.tasks || [];
+  const anchor = head.map(t => t.id).join('|');
+  if (anchor !== historyAnchor) {
+    historyAnchor = anchor;
+    olderCalls = [];
+    historyEnd = head.length < 160;
+  }
+  const allTasks = [...head, ...olderCalls];
   const callSearch = ($('calls-search')?.value || '').trim().toLocaleLowerCase('tr');
   const stateFilter = $('calls-state-filter')?.value || 'all';
-  const signature = `${callSearch}\0${stateFilter}\0${allTasks.map(t => `${t.id}:${t.state}:${t.updated}:${t.error || ''}`).join('|')}`;
+  const signature = `${callSearch}\0${stateFilter}\0${allTasks.map(t => `${t.id}:${t.state}:${t.updated}:${t.error || ''}:${t.queueReason || ''}:${t.timing?.elapsedMs ?? ''}`).join('|')}`;
   if (!force && signature === lastCallsSignature) return;
   lastCallsSignature = signature;
 
   if ($('calls-kpi')) {
     const kpiCounts = [
-      ['Toplam', allTasks.length, 'subtle'],
-      ['Çalışan', allTasks.filter(t => activeStates.has(t.state)).length, 'info'],
+      ['Yüklenen', allTasks.length, 'subtle'],
+      ['Etkin', allTasks.filter(t => activeStates.has(t.state)).length, 'info'],
       ['Tamamlanan', allTasks.filter(t => t.state === 'succeeded').length, 'ok'],
-      ['Başarısız', allTasks.filter(t => ['failed', 'timed_out', 'cancelled'].includes(t.state)).length, 'error'],
+      ['Başarısız', allTasks.filter(t => ['failed', 'timed_out'].includes(t.state)).length, 'error'],
+      ['Durdurulan', allTasks.filter(t => t.state === 'cancelled').length, 'subtle'],
       ['İnceleme', allTasks.filter(t => t.state === 'needs_review').length, 'warn'],
     ];
     $('calls-kpi').replaceChildren(...kpiCounts.map(([label, count, tone]) => element('span', `${label}: ${count}`, `badge ${tone}`)));
@@ -3704,7 +3731,8 @@ function renderCalls(force = false) {
   const tasks = allTasks.filter(task => {
     if (stateFilter === 'active' && !activeStates.has(task.state)) return false;
     if (stateFilter === 'succeeded' && task.state !== 'succeeded') return false;
-    if (stateFilter === 'failed' && !['failed', 'timed_out', 'cancelled'].includes(task.state)) return false;
+    if (stateFilter === 'failed' && !['failed', 'timed_out'].includes(task.state)) return false;
+    if (stateFilter === 'cancelled' && task.state !== 'cancelled') return false;
     if (stateFilter === 'needs_review' && task.state !== 'needs_review') return false;
     if (!callSearch) return true;
     const hay = `${task.modelId} ${task.clientLabel || ''} ${task.routeId} ${groupLabel(task.group)} ${task.prompt || ''}`.toLocaleLowerCase('tr');
@@ -3712,7 +3740,11 @@ function renderCalls(force = false) {
   });
 
   const active = tasks.filter(task => activeStates.has(task.state));
-  const recent = tasks.filter(task => !activeStates.has(task.state)).slice(0, 50);
+  const finished = tasks.filter(task => !activeStates.has(task.state));
+  const recent = finished.slice(0, recentLimit);
+  $('more-calls').dataset.loadPage = String(recent.length >= finished.length);
+  $('more-calls').hidden = recent.length >= finished.length && historyEnd;
+  $('more-calls').textContent = recent.length < finished.length ? `Daha fazla göster (${finished.length - recent.length} kaldı)` : 'Daha eski kayıtları yükle';
   $('active-call-count').textContent = active.length;
   $('recent-call-count').textContent = recent.length;
 
@@ -3721,6 +3753,7 @@ function renderCalls(force = false) {
       const row = element('article', null, `call-row${activeStates.has(task.state) ? ' is-active' : ''}`), title = element('div', null, 'task-title');
       const stateTone = task.state === 'succeeded' ? 'ok' : ['running', 'starting', 'cancelling'].includes(task.state) ? 'info' : task.state === 'needs_review' ? 'warn' : ['failed', 'timed_out'].includes(task.state) ? 'error' : 'subtle';
       title.append(element('strong', task.modelId), element('span', labels[task.state] || task.state, `badge ${stateTone}`));
+      if (task.timing) title.append(element('span', timingSummary(task), 'call-duration'));
       const info = element('div');
       info.append(
         title,
@@ -3731,7 +3764,7 @@ function renderCalls(force = false) {
       const idleMs = Number.isFinite(lastActivity) ? Date.now() - lastActivity : 0;
       if (['running', 'starting'].includes(task.state) && idleMs >= 5 * 60_000) {
         const minutes = Math.floor(idleMs / 60_000);
-        const idleLimit = task.idleTimeoutSeconds ?? 1800;
+        const idleLimit = task.idleTimeoutSeconds ?? 0;
         info.append(element('small', `${minutes} dakikadır CLI çıktısı yok · ${idleLimit === 0 ? 'sessiz çalışma olabilir; otomatik iptal kapalı.' : `sessizlik sınırı ${Math.ceil(idleLimit / 60)} dakika.`}`, 'call-error'));
       }
       const actions = element('div', null, 'actions'), inspect = button('Ayrıntılar', async () => { await openTask(task.id); });
@@ -3749,7 +3782,10 @@ function renderCalls(force = false) {
         actions.append(resolveBtn, deleteReviewBtn);
       } else if (!activeStates.has(task.state)) {
         const delBtn = button('Sil', async () => {
-          await call('delete_task', { taskId: task.id });
+          if (!await askConfirm({ title: 'Çağrıyı sil', message: `${task.modelId} çağrısı ve kayıtlı yanıtı silinsin mi?`, confirmLabel: 'Sil', danger: true })) return;
+          const deleted = await call('delete_task', { taskId: task.id });
+          if (!deleted.removed) throw new Error('Çağrı hâlâ kullanımda. Silinemedi.');
+          olderCalls = olderCalls.filter(t => t.id !== task.id);
           if (selectedTask === task.id) { $('detail').close(); $('detail').hidden = true; selectedTask = null; }
           await refresh();
           notice('Çağrı silindi.');
@@ -3764,6 +3800,16 @@ function renderCalls(force = false) {
   if (focusedId?.startsWith('result-') || focusedId?.startsWith('cancel-')) $(focusedId)?.focus({ preventScroll: true });
 }
 
+$('more-calls').addEventListener('click', () => void action(async () => {
+  if ($('more-calls').dataset.loadPage === 'true' && !historyEnd) {
+    const page = await call('history_page', { offset: snapshot.tasks.length + olderCalls.length });
+    const known = new Set([...snapshot.tasks, ...olderCalls].map(task => task.id));
+    olderCalls.push(...page.tasks.filter(task => !known.has(task.id)));
+    historyEnd = !page.hasMore;
+  }
+  recentLimit += 50;
+  renderCalls(true);
+}));
 $('calls-search')?.addEventListener('input', () => renderCalls());
 $('calls-state-filter')?.addEventListener('change', () => renderCalls());
 
@@ -3788,13 +3834,14 @@ $('clear-history').addEventListener('click', () => void (async () => {
   const choice = $('clear-history-category');
   const confirmed = await askConfirm({
     title: 'Çağrı geçmişini temizle',
-    message: `${choice.selectedOptions[0].textContent} silinsin mi?`,
+    message: `${choice.selectedOptions[0].textContent} tüm geçmişten silinsin mi? Ekran filtresi bu işlemi sınırlamaz.`,
     confirmLabel: 'Temizle',
     danger: true,
   });
   if (!confirmed) return;
   await action(async () => {
     const result = await call('clear_history', { category: choice.value });
+    historyAnchor = null;
     if ($('detail').open) $('detail').close();
     $('detail').hidden = true;
     selectedTask = null;
@@ -3813,6 +3860,7 @@ $('clear-all-history')?.addEventListener('click', () => void (async () => {
   if (!confirmed) return;
   await action(async () => {
     const result = await call('clear_history', { includeReview: true });
+    historyAnchor = null;
     if ($('detail').open) $('detail').close();
     $('detail').hidden = true;
     selectedTask = null;
@@ -3846,8 +3894,6 @@ void refresh().then(() => {
   fillOriginPlaceholders();
   startPolling();
   if (snapshot) {
-    void refreshQuotas();
-    void autoSyncCatalogs();
     void checkForUpdates();
   }
 });

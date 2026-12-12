@@ -1,9 +1,21 @@
+import { skillTargets } from '../src/daemon.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setup } from '../scripts/setup.js';
+
+test('skill updates discover new installations, respect disabled integrations and deduplicate targets', () => {
+  const agents = [
+    { key: 'old', installed: true, enabled: false },
+    { key: 'absent', installed: false, enabled: true },
+    { key: 'new', installed: true, enabled: true },
+  ];
+  assert.deepEqual(skillTargets([...agents, agents[2]], ['old']), ['new']);
+  assert.deepEqual(skillTargets([], ['old']), []);
+  assert.deepEqual(skillTargets(undefined, ['known']), ['known']);
+});
 
 test('Windows setup runs npm through Node and installs the package before desktop/skills', async () => {
   const calls = [];

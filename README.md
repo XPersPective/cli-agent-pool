@@ -32,7 +32,7 @@ npm run setup
 1. Paketi global npm dizinine (`%APPDATA%\npm\node_modules\cli-agent-pool`) kurar; böylece uygulama kaynak kod klasöründen bağımsız çalışır ve `cli-agent-pool` komutu her yerden çağrılabilir.
 2. `%LOCALAPPDATA%\cli-agent-pool` (veya `~/.local/share/cli-agent-pool`) veri dizinini oluşturur ve bilgisayardaki tüm kurulu AI CLI'ları ile modellerini (`discover` + `scan-import`) havuza aktarır.
 3. **Masaüstüne (`Desktop`) ve Başlat Menüsüne `CLI Agent Pool` kısayolunu ekler.** Kısayola çift tıkladığınızda siyah terminal penceresi açmadan arka plan servisini otomatik ayağa kaldırır ve **CLI Agent Pool** yönetim ekranını bağımsız bir uygulama penceresi olarak açar (`cli-agent-pool open`).
-4. Bilgisayarınızda **Skills Manager** kuruluysa `skills/cli-agent-pool/SKILL.md` yeteneğini (`cli-agent-pool`) merkezi kütüphaneye kaydeder ve tüm kodlama ajanlarına (`antigravity`, `claude_code`, `codex`, `zcode`, `qwen_code`, `opencode`, `kimi` vb.) otomatik dağıtır.
+4. Bilgisayarınızda **Skills Manager** kuruluysa `skills/cli-agent-pool/SKILL.md` yeteneğini (`cli-agent-pool`) merkezi kütüphaneye kaydeder ve kurulu, etkin kodlama ajanlarına (`antigravity`, `claude_code`, `codex`, `zcode`, `qwen_code`, `opencode`, `kimi` vb.) otomatik dağıtır.
 
 ### Servis Kapalıyken Bile Otomatik Ayağa Kalkma (Auto-Start)
 
@@ -89,6 +89,7 @@ Ajanlar MCP handshake yükü olmadan doğrudan yerel HTTP API'yi (`http://127.0.
 `GET /api/catalog`, `GET /api/pools`, `GET /api/quotas`, `GET /api/model?route=R&model=M`, `GET /api/select`, `GET /api/help`.
 CLI'da `cli-agent-pool quotas`, `cli-agent-pool model`, `cli-agent-pool api` komutları aynı hızlı uç noktaları kullanır.
 Seçim, kota kontrolü ve native araç kapsamı havuz tarafından uygulanır.
+Sadece ücretsiz model kullanmak için `cli-agent-pool select --kind text --free-only` ile kontrol edin ve `run` komutuna da `--free-only` ekleyin. Kategori adı bu garantiyi vermez.
 Ücretsiz/hesap kredili modeller yalnız hesabın gerçek erişimi ve native billing
 kurallarıyla çalışır; desktop girişi tek başına CLI oturumu değildir.
 Ayrıntılar: [Ajan API rehberi](docs/agent-api.md).
@@ -347,13 +348,15 @@ tüm kayıtlı ve yeni çekilen modelleri bir listede görünür; işaretlenen m
 Model kataloğuna ve havuzlara girmez, **Gizlenenler → Ayarlarda filtrelenenler**
 altından geri alınabilir.
 
+**Çağrı süresi** satırında sunucuda geçen süre görünür. Ayrıntılar kabul, kuyruk, hazırlık ve CLI çalışmasını ayırır. İlk CLI satırı bir oturum bildirimi olabilir. Bu süre CLI çalışmasının içindedir. Eski kayıtlarda ölçülmeyen bilgiler boş kalır.
+
 **Çağrılar** ekranı çalışan işleri ve son tamamlanan istekleri okunabilir biçimde
 izletir; aktif işler her zaman en üstte görünür. Model kartındaki **Test et**, izole çalışma
 klasöründe kısa metin testi başlatır; kota, plan, etkinlik ve manuel havuz kuralları geçerlidir.
 İstemci adı bildirilmediyse tahmin edilmez.
 
 Tamamlanan çağrıların çıktıları siz veya yetkili çağıran silene kadar tutulur.
-Çağrılar ekranındaki temizleme düğmesi yalnız seçilen bitmiş çağrıları siler; aktif işler korunur.
+Çağrılar → Geçmişi yönet, seçilen durumdaki bitmiş çağrıları tüm geçmişten siler. Arama ve ekran filtresi silme kapsamını daraltmaz. Aktif işler korunur.
 
 **Kaydet** yalnızca değişiklik olduğunda etkinleşir; **Vazgeç** kaydedilmemiş
 havuz/ayar değişikliklerini geri alır. Aynı üyeliği tekrar eklemek çoğaltmaz ve

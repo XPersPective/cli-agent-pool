@@ -1032,3 +1032,51 @@ export function filterHierarchy(entries = [], selection = {}, emails = {}, adapt
 
   return { tool, routeId, family, tools, subscriptions, families, filtered };
 }
+// Shared by the local calls monitor and Remote. All elapsed values come from
+// the service so a mobile device's clock cannot change measured durations.
+export function durationLabel(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return '—';
+  if (ms < 1000) return `${ms} ms`;
+  if (ms < 60000) return `${(ms / 1000).toLocaleString('tr-TR', { maximumFractionDigits: 2 })} sn`;
+  return `${Math.floor(ms / 60000)} dk ${Math.floor(ms / 1000) % 60} sn`;
+}
+
+export function timingSummary(task) {
+  const t = task.timing;
+  if (!t) return '';
+  if (Number.isFinite(t.totalMs)) return `${t.receivedAt ? 'Toplam' : 'Kayıttan sonra'} ${durationLabel(t.totalMs)}`;
+  if (TERMINAL_STATES.has(task.state)) return 'Süre bilinmiyor';
+  const phase = task.state === 'queued' ? 'Kuyrukta' : task.state === 'starting' ? 'Hazırlanıyor'
+    : task.state === 'cancelling' ? 'Durduruluyor' : t.lastOutputAt ? 'CLI çıktı verdi' : 'İlk CLI çıktısı bekleniyor';
+  return [phase, Number.isFinite(t.elapsedMs) ? durationLabel(t.elapsedMs) : ''].filter(Boolean).join(' · ');
+}
+
+export function timingCard(task) {
+  const t = task.timing;
+  if (!t) return null;
+  const card = document.createElement('section');
+  card.className = 'task-timing';
+  card.setAttribute('aria-label', 'Çağrı süreleri');
+  const heading = document.createElement('strong');
+  heading.textContent = timingSummary(task);
+  const grid = document.createElement('dl');
+  for (const [label, ms] of [
+    ['Kabul', t.admissionMs], ['Kuyruk', t.queueMs], ['Hazırlık', t.setupMs],
+    ['CLI çalışması', t.runMs], ['İlk çıktıya kadar', t.firstOutputMs],
+  ]) {
+    if (!Number.isFinite(ms)) continue;
+    const item = document.createElement('div');
+    const term = document.createElement('dt');
+    const value = document.createElement('dd');
+    term.textContent = label;
+    value.textContent = durationLabel(ms);
+    item.append(term, value);
+    grid.append(item);
+  }
+  const note = document.createElement('small');
+  note.textContent = !t.receivedAt ? 'Eski kayıt. Kabul ve ilk çıktı süreleri ölçülmedi.'
+    : t.firstOutputAt ? 'İlk çıktı, CLI süresine dahildir. Bir oturum bildirimi de olabilir.'
+    : TERMINAL_STATES.has(task.state) ? 'CLI çıktısı kaydedilmedi.' : 'Süreler sunucuda ölçülür.';
+  card.append(heading, grid, note);
+  return card;
+}

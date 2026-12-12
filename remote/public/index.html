@@ -230,14 +230,16 @@
         <div class="section-header">
           <div>
             <h2>Çağrılar</h2>
-            <p class="muted">Canlı ve geçmiş tüm görevler; tamamlananları tek tek veya toplu temizleyebilirsiniz.</p>
+            <p class="muted">Etkin çağrılar önce gösterilir. Liste en fazla 60 kayıt içerir.</p>
           </div>
+          <button id="refresh-calls-btn" type="button" class="btn btn-secondary btn-sm">Yenile</button>
+        </div>
+        <details class="history-actions"><summary>Geçmişi yönet</summary>
           <div class="inline-btn-group">
             <select id="clear-calls-category" aria-label="Silinecek çağrılar"><option value="all">Bitmiş çağrılar</option><option value="succeeded">Başarılı çağrılar</option><option value="failed">Başarısız ve iptal edilen çağrılar</option></select>
             <button id="clear-calls-btn" type="button" class="btn btn-danger btn-sm">Geçmişi Temizle</button>
-            <button id="refresh-calls-btn" type="button" class="btn btn-secondary btn-sm">Yenile</button>
           </div>
-        </div>
+        </details>
         <div id="calls-list" class="card-stack"></div>
       </section>
 

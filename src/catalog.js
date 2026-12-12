@@ -11,7 +11,7 @@ export const catalogSchema = z.object({
   query: z.string().trim().max(100).optional(), ...page,
 }).strict();
 export const categoryQuerySchema = z.object({ group: z.string().min(1).max(64).optional(), kind, ...page }).strict();
-export const quotaOverviewSchema = z.object({ routeId: z.string().max(100).optional() }).strict();
+export const quotaOverviewSchema = z.object({ includeWindows: z.boolean().optional(), routeId: z.string().max(100).optional() }).strict();
 
 // Cached per-connection status for quick agent checks; never invokes a CLI.
 export function quotaOverview(pool, input = {}) {
@@ -37,7 +37,7 @@ export function quotaOverview(pool, input = {}) {
       ...(q?.scope ? { scope: q.scope } : {}),
       ...(tightest ? { remainingPercent: tightest.remainingPercent, resetsAt: tightest.resetsAt ?? null } : {}),
       ...(q ? { observedAt: q.observedAt, stale: Date.now() - Date.parse(q.observedAt) >= 60000 } : {}),
-      ...(request.routeId ? { windows: windows.map(w => ({ name: w.name, remainingPercent: w.remainingPercent, resetsAt: w.resetsAt ?? null, ...(w.models?.length ? { models: w.models } : {}) })) } : {}) };
+      ...(request.routeId || request.includeWindows ? { windows: windows.map(w => ({ name: w.name, remainingPercent: w.remainingPercent, resetsAt: w.resetsAt ?? null, ...(w.models?.length ? { models: w.models } : {}) })) } : {}) };
   });
   return { total: connections.length, connections, live: 'pool_get_quotas {routeId} or GET /api/quotas/<routeId>?live=1' };
 }

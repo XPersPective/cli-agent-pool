@@ -12,7 +12,7 @@ export const publicTools = new Set(['pool_help', 'pool_get_policy', 'pool_catalo
   'pool_quota_overview', 'pool_capabilities', 'pool_select', 'pool_list_connections', 'pool_web_providers']);
 
 const numeric = new Set(['limit', 'offset', 'after', 'minRemainingPercent', 'timeoutSeconds']);
-const booleans = new Set(['compact', 'force', 'activeFirst']);
+const booleans = new Set(['compact', 'force', 'activeFirst', 'freeOnly', 'includeWindows']);
 const arrays = new Set(['readPaths', 'capabilities']);
 const aliases = Object.assign(Object.create(null), { route: 'routeId', model: 'modelId', category: 'group', q: 'query' });
 const ignored = new Set(['pretty', 'live']);
@@ -89,7 +89,7 @@ function route(method, segments, url) {
   if (head === 'model' && get && !id) return { model: args };
   if (head === 'quotas' && get && !action) {
     if (id && url.searchParams.get('live') === '1') return { tool: 'pool_get_quotas', args: { routeId: id }, token: true };
-    return { tool: 'pool_quota_overview', args: id ? { routeId: id } : {} };
+    return { tool: 'pool_quota_overview', args: id ? { routeId: id } : { includeWindows: args.includeWindows } };
   }
   if (head === 'select' && get && !id) return { tool: 'pool_select', args: { kind: 'read', ...args } };
   if (head === 'help' && get && !action) return { tool: 'pool_help', args: id ? { code: id } : args };

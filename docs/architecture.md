@@ -196,7 +196,7 @@ instructions through every native prompt transport (stdin, JSON stdin or argv).
 Claude exposes Bash and ZCode stops imposing the Pool Bash deny list in this mode;
 native permission policies still apply. Other verified tool-capable adapters keep
 their write sandbox/mode. Catalog executionModes uses effective native kinds; configured policy retains explicit model limits.
-Compact retrieval omits prompt/events and explicitly marks bounded report truncation.
+Compact retrieval omits prompt/events and preserves complete reports and server timings.
 Reports remain untrusted and require the caller to inspect artifacts.
 
 Parallel writes are not blocked by Pool workspace locks; callers coordinate
@@ -248,7 +248,7 @@ CLI must still provision that account. Credentials remain in the official store.
 Independent submissions run concurrently without workspace locks. Callers coordinate
 parallel writes. The queue accepts work when the host reaches its running-process
 or memory budget. The older concurrency/maxConcurrent inputs migrate away.
-Tasks run without a wall-clock cutoff by default. Director tasks can opt into idle cancellation. The service records last CLI activity separately from completion time. After five silent minutes `progressUnknown` indicates that an active process has produced no recent evidence. `outcomeVerified` distinguishes terminal outcomes from interruptions and invalid provider results. Callers recover submissions by idempotency key and poll the task ID.
+Tasks run without a wall-clock cutoff by default. Director tasks can opt into idle cancellation. The service records last CLI activity separately from completion time. Admission and first stdout are immutable SQLite events. The latest stdout timestamp is coalesced during execution and flushed at exit. A prepared query derives the same timing fields for list, compact and full task reads independently of event paging. Missing legacy measurements are nullable. Maintenance belongs to the daemon. Pinned native OpenCode free models can reuse a healthy informational snapshot without numeric windows for up to ten minutes. Blocked snapshots retain normal checks. After five silent minutes `progressUnknown` indicates that an active process has produced no recent evidence. `outcomeVerified` distinguishes terminal outcomes from interruptions and invalid provider results. Callers recover submissions by idempotency key and poll the task ID.
 
 A follow-up is a cancellable durable task linked to an earlier task ID. Pool waits until the prior process has closed and resolves the saved native session against the same route, model, project and task kind before starting it. A missing session fails explicitly. All clients use the same queue. Completed tasks leave their reports and project artifacts accessible from history. History deletion is explicit and independent from closing processes. The configurable `maxActiveTasks`, `minFreeMemoryMiB` and `estimatedTaskMemoryMiB` settings control host admission.
 

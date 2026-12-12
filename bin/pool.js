@@ -21,7 +21,7 @@ import { ensureInitialized, ensureDaemon, ensureRemoteDaemon, stopRemoteDaemon, 
 import { createRemoteServer } from '../remote/server.js';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const booleanFlags = new Set(['detach', 'live', 'force', 'status', 'open', 'fix-console']);
+const booleanFlags = new Set(['detach', 'live', 'force', 'status', 'open', 'fix-console', 'free-only']);
 
 function parseFlags(args) {
   const flags = {};
@@ -110,6 +110,7 @@ export async function main(args = process.argv.slice(2)) {
       '  catalog                 Catalog sources or model page (--billing free --query name --view models)',
       '  rpc                     Call one agent MCP tool using a JSON request on stdin (auto-starts service)',
       '  mcp-config              Print credential-free stdio configuration for editors and Freebuff',
+      '  --free-only             Require billing=free for select, run and run --after',
       '  select                  Select best available model (--kind read|write|text --group <g>)',
       '  run                     Run a task (--client <name> --description <text> --prompt <text>; --after <task-id> continues a session)',
       '  task                    Read or cancel a task, or remove a completed output (--key <request-key> to recover)',
@@ -428,11 +429,13 @@ export async function main(args = process.argv.slice(2)) {
     const { flags } = parseFlags(rest);
     const kind = flags.kind || (flags.mode === 'execute' ? 'write' : flags.mode === 'response' ? 'text' : 'read');
     const query = new URLSearchParams({ kind });
+    if (flags['free-only'] !== undefined) query.set('freeOnly', 'true');
     for (const [flag, key] of [['mode', 'mode'], ['route', 'routeId'], ['model', 'modelId'], ['group', 'group'], ['effort', 'effort']]) {
       if (flags[flag] !== undefined && flags[flag] !== true) query.set(key, String(flags[flag]));
     }
     print(await apiOrMcp(`/api/select?${query.toString()}`, 'pool_select', {
       kind,
+      ...(flags['free-only'] !== undefined ? { freeOnly: true } : {}),
       ...(flags.mode ? { mode: flags.mode } : {}),
       ...(flags.route ? { routeId: flags.route } : {}),
       ...(flags.model ? { modelId: flags.model } : {}),
@@ -469,6 +472,7 @@ export async function main(args = process.argv.slice(2)) {
       clientLabel,
       submitterDescription,
       afterTaskId: flags.after,
+      freeOnly: flags['free-only'] !== undefined,
       workspace: typeof flags.workspace === 'string' ? flags.workspace : process.cwd(),
       kind: (typeof flags.kind === 'string' ? flags.kind : '') || (flags.mode === 'execute' ? 'write' : flags.mode === 'response' ? 'text' : 'read'),
       routeId: typeof flags.route === 'string' ? flags.route : undefined,

@@ -303,6 +303,25 @@ async function readJsonBody(req, limitBytes = Infinity) {
   try { return JSON.parse(text); } catch { throw new PoolError('INVALID_JSON', 'Geçerli JSON gövdesi gerekli.'); }
 }
 
+// Shared by category, member and legacy catalog discovery. Keep the same
+// page size as the public API and stop at the configuration's hard limits.
+export async function readPoolPages(field, fetchPage) {
+  const rows = [];
+  const capacity = field === 'categories' ? 64 : 50 * 300;
+  let offset = 0;
+  for (;;) {
+    const page = await fetchPage(offset);
+    const items = page[field];
+    if (!Array.isArray(items) || items.length > 40 || rows.length + items.length > capacity)
+      throw new PoolError('INVALID_RESULT', 'Geçersiz havuz sayfası.');
+    rows.push(...items);
+    if (page.nextOffset == null) return { ...page, [field]: rows };
+    if (!items.length || page.nextOffset !== offset + items.length || page.nextOffset >= capacity)
+      throw new PoolError('INVALID_RESULT', 'Havuz sayfalaması ilerlemedi.');
+    offset = page.nextOffset;
+  }
+}
+
 function createPoolBridge(directory, customFetch = fetch) {
   const getConfig = () => {
     try { return configView(directory).config; } catch { return ensureInitialized(directory, false); }
@@ -337,37 +356,19 @@ function createPoolBridge(directory, customFetch = fetch) {
       try { return await requestPool('/api/health', { auth: false, timeoutMs: 2500 }); }
       catch { return { status: 'stopped', version: null, connections: 0, models: 0, active: 0 }; }
     },
-    pools: () => requestPool('/api/pools?limit=40', { auth: true }),
-    poolModels: async group => {
-      const models = [];
-      let offset = 0;
-      let last = null;
-      for (let page = 0; page < 15; page++) {
-        const res = await requestPool(`/api/pools/${encodeURIComponent(group)}?limit=40&offset=${offset}`, { auth: true });
-        last = res;
-        if (Array.isArray(res.models)) models.push(...res.models);
-        if (res.nextOffset == null || !res.models?.length) break;
-        offset = res.nextOffset;
-      }
-      return { ...(last || {}), models };
-    },
+    pools: () => readPoolPages('categories', offset => requestPool(`/api/pools?limit=40&offset=${offset}`)),
+    poolModels: group => readPoolPages('models', offset =>
+      requestPool(`/api/pools/${encodeURIComponent(group)}?limit=40&offset=${offset}`)),
     catalogModels: async () => {
       try {
         return await managementRequest(directory, getConfig(), { operation: 'catalog_models' }, { timeoutMs: 10_000 });
       } catch (error) {
         if (!(error instanceof PoolError) || error.code !== 'INVALID_OPERATION') throw error;
       }
-      const all = [];
-      let offset = 0;
-      for (let page = 0; page < 15; page++) {
-        const res = await requestPool(`/api/catalog?view=models&limit=40&offset=${offset}`, { auth: true });
-        if (Array.isArray(res.models)) all.push(...res.models);
-        if (res.nextOffset == null || !res.models?.length) break;
-        offset = res.nextOffset;
-      }
-      return all;
+      return (await readPoolPages('models', offset =>
+        requestPool(`/api/catalog?view=models&limit=40&offset=${offset}`))).models;
     },
-    quotas: () => requestPool('/api/quotas', { auth: true }),
+    quotas: () => requestPool('/api/quotas?includeWindows=1', { auth: true }),
     routeQuota: routeId => requestPool(`/api/quotas/${encodeURIComponent(routeId)}`, { auth: true }),
     liveQuota: routeId => requestPool(`/api/quotas/${encodeURIComponent(routeId)}?live=1`, { auth: true }),
     connections: () => requestPool('/api/connections', { auth: true }),
@@ -547,6 +548,7 @@ export function createRemoteServer({
       reportedModel: task.reportedModel || null,
       conversationId: task.conversationId || null,
       lastActivity: task.lastActivity || null,
+      timing: task.timing || null,
       completedAt: task.completedAt || null,
       processState: task.processState || null,
       outcomeVerified: task.outcomeVerified ?? null,
@@ -859,19 +861,22 @@ export function createRemoteServer({
             routeMetaCache.set(k, { ...v, toolLabel: toolLabelFor(v.adapter) });
           }
 
-          // Fetch cached per-route quota windows so every model displays 5s / 7g inline badges
+          // Older Pool versions omit windows in the overview.
           const routeWindowsByRoute = new Map();
-          if (quotas.length && typeof pool.routeQuota === 'function') {
-            const detailRes = await Promise.allSettled(quotas.map(q => pool.routeQuota(q.routeId)));
-            quotas = quotas.map((q, idx) => {
-              const wins = detailRes[idx]?.status === 'fulfilled'
-                ? (detailRes[idx].value?.connections?.[0]?.windows || detailRes[idx].value?.windows || [])
-                : [];
-              if (wins.length) routeWindowsByRoute.set(q.routeId, wins);
-              const meta = routeMetaByRoute.get(q.routeId) || {};
-              return { ...q, toolLabel: toolLabelFor(q.adapter || meta.adapter), email: q.email || meta.email || '', accountLabel: q.accountLabel || meta.accountLabel || '', windows: wins };
+          const missing = quotas.filter(q => !Array.isArray(q.windows));
+          if (missing.length && typeof pool.routeQuota === 'function') {
+            const details = await Promise.allSettled(missing.map(q => pool.routeQuota(q.routeId)));
+            missing.forEach((q, i) => {
+              const detail = details[i].value;
+              routeWindowsByRoute.set(q.routeId, detail?.connections?.[0]?.windows || detail?.windows || []);
             });
           }
+          quotas = quotas.map(q => {
+            const windows = q.windows || routeWindowsByRoute.get(q.routeId) || [];
+            routeWindowsByRoute.set(q.routeId, windows);
+            const meta = routeMetaByRoute.get(q.routeId) || {};
+            return { ...q, toolLabel: toolLabelFor(q.adapter || meta.adapter), email: q.email || meta.email || '', accountLabel: q.accountLabel || meta.accountLabel || '', windows };
+          });
 
           models = sortModelsAlpha(models.map(m => enrichModel(m, routeWindowsByRoute, routeMetaByRoute)));
           if (pools.length && typeof pool.poolModels === 'function') {
@@ -903,6 +908,7 @@ export function createRemoteServer({
             const extra = activeDetails.get(t.id);
             return {
               ...t,
+              timing: extra?.timing ?? t.timing,
               queueReason: extra?.queueReason ?? t.queueReason ?? null,
               blockedBy: extra?.blockedBy ?? t.blockedBy ?? null,
               events: extra?.events ? extra.events.slice(-15) : (t.events || []),
@@ -1247,7 +1253,8 @@ export function createRemoteServer({
             workspace: canonicalWorkspace,
             kind: anchored ? (previousTurn.kind || kind) : kind,
             ...((anchored ? previousTurn.mode : mode) ? { mode: anchored ? previousTurn.mode : mode } : {}),
-            ...(reqGroup ? { group: reqGroup } : {}),
+            ...(body.freeOnly === true ? { freeOnly: true } : {}),
+            ...(reqGroup || (anchored && previousTurn.group) ? { group: reqGroup || previousTurn.group } : {}),
             ...(anchored ? { afterTaskId: previousTurn.taskId, routeId: previousTurn.routeId, modelId: previousTurn.modelId }
               : resumeSession ? { routeId: resumeSession.routeId, modelId: resumeSession.modelId } : {
               ...(reqRouteId ? { routeId: reqRouteId } : {}),
@@ -1311,7 +1318,8 @@ export function createRemoteServer({
             email: routeMeta.email,
             account: routeMeta.account,
             accountLabel: routeMeta.accountLabel || submitted.accountLabel || '',
-            billing: routeMeta.billing,
+            billing: submitted.billing || routeMeta.billing,
+            timing: submitted.timing || null,
             workspace: hasProject ? canonicalWorkspace : '',
             group: submitted.group || reqGroup || null,
             effort: (submitted.effort && submitted.effort !== 'default') ? submitted.effort : (cleanEffort || null),

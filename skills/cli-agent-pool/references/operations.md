@@ -15,6 +15,8 @@ can use pool_submit over RPC without entering command arguments. mcp-config prin
 credential-free stdio settings. Runtime state is in the installed runtime locator,
 not the repository; desktop and CLI share it. Do not copy provider credentials.
 
+For slow tasks, compare server timings on the same pinned route, model, kind and workspace. Use `--free-only` for free runs. Distinguish cold CLI startup from an already open editor. Inspect `timing.totalMs` only after completion. Historical records without `receivedAt` start at queue insertion. Preserve the task ID and do not resend work to measure it.
+
 Native tools follow kind:text/read/write; mode:execute implements/checks files and
 returns a structured report. Native/model support is reported as kinds. A text
 reply alone does not certify tools. Native permission denial, unsupported model,

@@ -69,7 +69,8 @@
               <option value="all">Tüm ödeme türleri</option>
               <option value="subscription">Abonelik</option>
               <option value="token_plan">Token planı</option>
-              <option value="free">Ücretsiz / Kredi</option>
+              <option value="free">Yalnız ücretsiz</option>
+              <option value="free_credits">Hesap kredisi</option>
               <option value="paid">Ücretli API</option>
             </select>
             <select id="member-sort" aria-label="Havuz sıralaması">
@@ -116,7 +117,8 @@
               <option value="all">Tüm ödeme türleri</option>
               <option value="subscription">Abonelik</option>
               <option value="token_plan">Token planı</option>
-              <option value="free">Ücretsiz modeller</option>
+              <option value="free">Yalnız ücretsiz</option>
+              <option value="free_credits">Hesap kredisi</option>
               <option value="paid">Ücretli API modelleri</option>
             </select>
             <select id="catalog-sort" aria-label="Model sıralaması">
@@ -178,22 +180,23 @@
       </section>
     </section>
     <section id="calls-panel" class="calls-page" aria-labelledby="calls-heading" hidden>
-      <div class="section-heading"><h2 id="calls-heading">Model çağrıları</h2><span class="hint">Her 5 saniyede güncellenir</span></div>
+      <div class="section-heading"><h2 id="calls-heading">Model çağrıları</h2><span class="hint">Etkin çağrılarda 2 sn, diğer zamanlarda 5 sn arayla yenilenir</span></div>
       <div class="calls-toolbar">
         <div id="calls-kpi" class="calls-kpi" aria-label="Çağrı özeti"></div>
         <div class="calls-filters">
           <input id="calls-search" type="search" aria-label="Çağrılarda ara" placeholder="Model, istemci veya araç ara…">
           <select id="calls-state-filter" aria-label="Çağrı durumu filtresi">
             <option value="all">Tüm durumlar</option>
-            <option value="active">Çalışanlar</option>
+            <option value="active">Etkin çağrılar</option>
             <option value="succeeded">Tamamlananlar</option>
             <option value="failed">Başarısız / Zaman aşımı</option>
+            <option value="cancelled">Durdurulanlar</option>
             <option value="needs_review">İnceleme bekleyenler</option>
           </select>
         </div>
       </div>
-      <section class="calls-section" aria-labelledby="active-heading"><div class="section-heading"><h3 id="active-heading">Çalışan çağrılar</h3><span id="active-call-count" class="badge subtle">0</span></div><div id="active-calls"></div></section>
-      <section class="calls-section" aria-labelledby="recent-heading"><div class="section-heading"><h3 id="recent-heading">Son çağrılar</h3><span id="recent-call-count" class="badge subtle">0</span><div class="actions"><select id="clear-history-category" aria-label="Silinecek çağrılar"><option value="all">Bitmiş çağrılar</option><option value="succeeded">Başarılı çağrılar</option><option value="failed">Başarısız ve iptal edilen çağrılar</option></select><button id="clear-history" type="button">Geçmişi temizle</button><button id="clear-all-history" type="button" class="danger-soft">İnceleme bekleyenler dahil tümünü temizle</button></div></div><div id="recent-calls"></div></section>
+      <section class="calls-section" aria-labelledby="active-heading"><div class="section-heading"><h3 id="active-heading">Etkin çağrılar</h3><span id="active-call-count" class="badge subtle">0</span></div><div id="active-calls"></div></section>
+      <section class="calls-section" aria-labelledby="recent-heading"><div class="section-heading"><h3 id="recent-heading">Son çağrılar</h3><span id="recent-call-count" class="badge subtle">0</span><details class="history-actions"><summary>Geçmişi yönet</summary><div class="actions"><select id="clear-history-category" aria-label="Silinecek çağrılar"><option value="all">Bitmiş çağrılar</option><option value="succeeded">Başarılı çağrılar</option><option value="failed">Başarısız ve iptal edilen çağrılar</option></select><button id="clear-history" type="button">Geçmişi temizle</button><button id="clear-all-history" type="button" class="danger-soft">İnceleme bekleyenler dahil tümünü temizle</button></div></details></div><div id="recent-calls"></div><button id="more-calls" type="button" hidden>Daha fazla göster</button></section>
     </section>
     <section id="settings" class="settings-page" aria-labelledby="settings-heading" hidden>
       <div class="section-heading"><h2 id="settings-heading">Ayarlar</h2><label class="theme-field" for="theme"><span>Tema</span><select id="theme" aria-label="Tema"><option value="system">Sistem</option><option value="light">Açık</option><option value="dark" selected>Koyu</option></select></label></div>
@@ -239,12 +242,13 @@
         </ul>
         <h4>Görev uçları <span class="badge subtle">Bearer token</span></h4>
         <ul class="guide-list">
-          <li><code>POST <span data-origin></span>/api/tasks</code> — gövde: <code>{prompt, workspace, kind, idempotencyKey, mode?, routeId?, modelId?, group?, effort?}</code></li>
+          <li><code>POST <span data-origin></span>/api/tasks</code> — gövde: <code>{prompt, workspace, kind, clientLabel, submitterDescription, idempotencyKey, mode?, routeId?, modelId?, group?, effort?, freeOnly?}</code></li>
           <li><code>GET <span data-origin></span>/api/tasks/&lt;id&gt;</code> — görev durumu/sonucu, <code>POST <span data-origin></span>/api/tasks/&lt;id&gt;/cancel</code></li>
           <li><code>POST <span data-origin></span>/api/tools/&lt;tool&gt;</code> — herhangi bir havuz aracı (gövde = argümanlar)</li>
         </ul>
         <h4>CLI <span class="badge subtle">tokenu kendi yönetir</span></h4>
         <ul class="guide-list">
+          <li><code>cli-agent-pool select --kind text --free-only</code> — yalnız ücretsiz modeller. Aynı seçenek <code>run</code> için de geçerlidir.</li>
           <li><code>cli-agent-pool status</code> — bağlantılar, kotalar, havuzlar, katalog</li>
           <li><code>cli-agent-pool quotas [--route &lt;id&gt;] [--live]</code> — tek bağlantının kotası</li>
           <li><code>cli-agent-pool pools --group &lt;id&gt;</code> · <code>cli-agent-pool catalog --view models</code></li>

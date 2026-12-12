@@ -326,14 +326,13 @@ export async function runTaskFromCli(directory, options) {
   if (!Number.isInteger(waitSeconds) || waitSeconds < 0 || waitSeconds > Math.floor(2147483647 / 1000))
     throw new PoolError('INVALID_REQUEST', '--wait 0 (süresiz) veya pozitif saniye olmalı ve native timer aralığında kalmalı.');
   const workspace = allowedWorkspace(options.workspace || process.cwd());
-  const config = ensureInitialized(directory, !existsSync(path.join(directory, 'config.json')));
-  await ensureDaemon(directory, config);
-
+  // withMcpClient already ensures the service. Avoid a second owner handshake.
   return withMcpClient(directory, async (client, cfg) => {
     const request = {
       prompt: options.prompt,
       clientLabel: options.clientLabel || 'CLI',
       submitterDescription: options.submitterDescription || 'Yerel CLI istemcisi',
+      ...(options.freeOnly ? { freeOnly: true } : {}),
       idempotencyKey: options.idempotencyKey || `cli-${randomUUID()}`,
     };
     let submitted;
@@ -457,6 +456,14 @@ export function scheduleServiceRestart(directory, targetPoolBin = poolBinPath, p
   return { scheduled: true };
 }
 
+export function skillTargets(inventory, previous = []) {
+  // A valid inventory is authoritative. Never reactivate disabled integrations.
+  const keys = Array.isArray(inventory)
+    ? inventory.filter(agent => agent?.installed === true && agent.enabled === true).map(agent => agent.key)
+    : previous;
+  return [...new Set(keys.filter(key => typeof key === 'string' && /^[a-zA-Z0-9_.-]+$/.test(key)))];
+}
+
 export async function installDesktopAndSkills(directory, installedRoot = null, { fixConsole = false } = {}) {
   const config = ensureInitialized(directory, true);
   const daemonInfo = await ensureDaemon(directory, config);
@@ -563,27 +570,28 @@ export async function installDesktopAndSkills(directory, installedRoot = null, {
   const smCli = path.join(homedir(), '.skills-manager', 'bin', process.platform === 'win32' ? 'skills-manager-cli.exe' : 'skills-manager-cli');
   if (existsSync(skillFolder) && existsSync(smCli)) {
     const listRes = await capture([smCli, '--json', 'skills', 'list'], activeRoot, config.python);
-    let agents = ['antigravity', 'claude_code', 'codex', 'opencode', 'qwen_code', 'zcode', 'kimi'];
-    let alreadyInstalled = false;
+    if (listRes.code !== 0) throw new PoolError('SKILL_LIST_FAILED', 'Skills Manager kütüphanesi okunamadı.');
+    const existing = JSON.parse(listRes.output).find(skill => skill.name === 'cli-agent-pool');
+    let inventory;
     try {
-      const skills = JSON.parse(listRes.output);
-      alreadyInstalled = skills.some(s => s.name === 'cli-agent-pool');
-      const existing = skills.find(s => s.name === 'cli-agent-pool' && Array.isArray(s.deployed_to) && s.deployed_to.length > 0);
-      if (existing) agents = existing.deployed_to;
-    } catch { /* use default agent list */ }
-
-    const installRes = alreadyInstalled
-      ? await capture([smCli, '--json', 'skills', 'update', 'cli-agent-pool'], activeRoot, config.python)
-      : await capture([smCli, '--json', 'skills', 'install', skillFolder, '--local'], activeRoot, config.python);
-    await capture([smCli, '--json', 'presets', 'add-skill', 'Default', 'cli-agent-pool'], activeRoot, config.python);
-    const deployArgs = [smCli, '--json', 'skills', 'deploy', 'cli-agent-pool'];
-    for (const agent of agents) deployArgs.push('--agent', agent);
-    const deployRes = await capture(deployArgs, activeRoot, config.python);
-    results.skillsManager = {
-      installed: installRes.code === 0 || alreadyInstalled,
-      deployed: deployRes.code === 0,
-      agentsCount: agents.length,
-    };
+      const result = await capture([smCli, '--json', 'agents', 'list'], activeRoot, config.python);
+      if (result.code === 0) inventory = JSON.parse(result.output);
+    } catch { /* Older Skills Manager versions may only expose previous deployments. */ }
+    const agents = skillTargets(inventory, existing?.deployed_to);
+    const installRes = existing
+      ? await capture([smCli, '--json', 'skills', 'update', 'cli-agent-pool'], activeRoot, config.python, {}, 60_000)
+      : await capture([smCli, '--json', 'skills', 'install', skillFolder, '--local'], activeRoot, config.python, {}, 60_000);
+    const installed = installRes.code === 0;
+    let deployed = false;
+    if (installed) {
+      await capture([smCli, '--json', 'presets', 'add-skill', 'Default', 'cli-agent-pool'], activeRoot, config.python);
+      if (agents.length) {
+        const deployArgs = [smCli, '--json', 'skills', 'deploy', 'cli-agent-pool'];
+        for (const agent of agents) deployArgs.push('--agent', agent);
+        deployed = (await capture(deployArgs, activeRoot, config.python, {}, 90_000)).code === 0;
+      }
+    }
+    results.skillsManager = { installed, deployed, agentsCount: agents.length, inventoryAvailable: Array.isArray(inventory) };
   }
 
   return results;

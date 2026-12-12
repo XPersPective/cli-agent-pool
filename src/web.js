@@ -192,7 +192,6 @@ export function browserUI(pool, management, { openLogin = openCliLogin, refreshI
       try {
         const snapshot = await quota(route, management.directory, pool.config.python, management.directory);
         if (snapshot?.email) {
-          try { pool.store.saveQuota(route.id, snapshot); } catch {}
           return snapshot.email;
         }
       } catch {}
@@ -395,6 +394,11 @@ export function browserUI(pool, management, { openLogin = openCliLogin, refreshI
       const { operation, payload = {} } = body;
       if (operation === 'web_providers') return webBrowserInfo();
       if (operation === 'web_profile_open') return openWebBrowser(payload, { directory: management.directory, python: pool.config.python });
+      if (operation === 'history_page') {
+        const { offset } = z.object({ offset: z.number().int().min(0).max(1_000_000) }).strict().parse(payload);
+        const rows = pool.list(101, offset, true);
+        return { tasks: rows.slice(0, 100), hasMore: rows.length > 100 };
+      }
       if (operation === 'snapshot') {
         const resolvedEmails = new Map();
         const quotas = Object.fromEntries(pool.config.routes.map(route => {
