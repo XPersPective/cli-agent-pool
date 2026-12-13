@@ -727,7 +727,7 @@ export function buildArguments(route, model, task, context = null) {
     const project = route.runtime === 'wsl'
       ? agyProjectArguments(task.workspace, wslWindowsPath(route, wslProfileHome(route)), wslUriToWindows)
       : (route.profile ? agyProjectArguments(task.workspace, profileHome(route, agyDir)) : agyProjectArguments(task.workspace));
-    return [...argv, ...project, ...(sessionId ? ['--conversation', sessionId] : []), '--output-format', 'stream-json', ...promptArg, ...modeArgs, ...(task.mode === 'execute' ? ['--json-schema', JSON.stringify(executionReportJsonSchema)] : []), '--model', model.variants?.[selectedEffort] || model.id, ...(selectedEffort ? ['--effort', selectedEffort] : [])];
+    return [...argv, ...project, ...(sessionId ? ['--conversation', sessionId] : []), '--output-format', 'stream-json', ...promptArg, '--print-timeout', '0', ...modeArgs, ...(task.mode === 'execute' ? ['--json-schema', JSON.stringify(executionReportJsonSchema)] : []), '--model', model.variants?.[selectedEffort] || model.id, ...(selectedEffort ? ['--effort', selectedEffort] : [])];
   }
   if (route.adapter === 'omniroute') return [...argv, 'chat', '--stdin', '--no-history', '-m', model.id, ...(effort ? ['--reasoning-effort', effort] : [])];
   if (route.adapter === 'mmx') return [...argv, 'text', 'chat', '--model', model.id, '--messages-file', '-', '--output', 'json'];
@@ -956,10 +956,10 @@ export function summarizeEventStep(adapter, event) {
       return { summary: redact(label).slice(0, 180), key: `agy:${step.step_index ?? ''}:${toolName}`, emit: isStart };
     }
     if (step.step_type === 'thinking' || step.step_type === 'planner') {
-      return { summary: `${idx}düşünüyor…`, key: `agy:${step.step_index ?? ''}:think`, emit: false };
+      return { summary: `${idx}düşünüyor…`, key: `agy:${step.step_index ?? ''}:think`, emit: true };
     }
     if (step.step_type === 'agent_response') {
-      return { summary: `${idx}yanıt hazırlanıyor…`, key: `agy:${step.step_index ?? ''}:resp`, emit: false };
+      return { summary: `${idx}yanıt hazırlanıyor…`, key: `agy:${step.step_index ?? ''}:resp`, emit: true };
     }
     return null;
   }
@@ -976,19 +976,31 @@ export function summarizeEventStep(adapter, event) {
     if (item.type === 'mcp_tool_call' && item.tool) {
       return { summary: redact(`Araç: ${item.tool}`).slice(0, 180), key: `codex:${item.id || item.tool}`, emit: event.type === 'item.started' };
     }
+    if (item.type === 'reasoning') {
+      return { summary: 'Düşünüyor…', key: `codex:${item.id || 'reasoning'}:think`, emit: true };
+    }
     return null;
   }
   if ((adapter === 'claude' || adapter === 'qoder' || adapter === 'qwen') && event.type === 'assistant' && Array.isArray(event.message?.content)) {
     const toolBlock = event.message.content.find(block => block?.type === 'tool_use' && block.name);
-    if (!toolBlock) return null;
-    const target = summarizeToolTarget(toolBlock.input);
-    const label = `${toolBlock.name}${target ? `: ${target}` : ''}`;
-    return { summary: redact(label).slice(0, 180), key: `${adapter}:${toolBlock.id || label}`, emit: true };
+    if (toolBlock) {
+      const target = summarizeToolTarget(toolBlock.input);
+      const label = `${toolBlock.name}${target ? `: ${target}` : ''}`;
+      return { summary: redact(label).slice(0, 180), key: `${adapter}:${toolBlock.id || label}`, emit: true };
+    }
+    const thinkingBlock = event.message.content.find(block => block?.type === 'thinking');
+    if (thinkingBlock) {
+      return { summary: 'Düşünüyor…', key: `${adapter}:${event.message?.id || 'thinking'}:think`, emit: true };
+    }
+    return null;
   }
   if ((adapter === 'opencode' || adapter === 'mimo') && event.part?.type === 'tool' && event.part.tool) {
     const target = summarizeToolTarget(event.part.state?.input);
     const label = `${event.part.tool}${target ? `: ${target}` : ''}`;
     return { summary: redact(label).slice(0, 180), key: `${adapter}:${event.part.callID || label}`, emit: true };
+  }
+  if ((adapter === 'opencode' || adapter === 'mimo') && event.part?.type === 'reasoning') {
+    return { summary: 'Düşünüyor…', key: `${adapter}:${event.part.id || 'reasoning'}:think`, emit: true };
   }
   return null;
 }

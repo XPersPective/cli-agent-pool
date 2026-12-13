@@ -798,8 +798,12 @@ export function createRemoteServer({
               if (chatId) syncTaskIntoChat(chatId, taskId, task);
               push('update', { task });
             } else if (Date.now() - lastWriteAt >= 15_000 && !streamClosed && !res.writableEnded) {
-              // Keep Tailscale HTTPS proxy & mobile carrier NAT alive during long silent tool steps.
-              try { res.write(': keepalive\n\n'); lastWriteAt = Date.now(); } catch { closeStream(); break; }
+              // Keep Tailscale HTTPS proxy & mobile carrier NAT alive and refresh live elapsed/liveness telemetry during silent thinking.
+              if (!TERMINAL_STATES.has(task.state)) {
+                push('update', { task });
+              } else {
+                try { res.write(': keepalive\n\n'); lastWriteAt = Date.now(); } catch { closeStream(); break; }
+              }
             }
             if (TERMINAL_STATES.has(task.state)) {
               push('done', { task });

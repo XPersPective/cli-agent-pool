@@ -760,6 +760,7 @@ export function browserUI(pool, management, { openLogin = openCliLogin, refreshI
       if (operation === 'submit') return pool.submitLive(payload);
       if (operation === 'follow_up') {
         const { taskId, ...input } = z.object({ taskId: z.string().uuid(), prompt: z.string().trim().min(1),
+          timeoutSeconds: z.number().int().min(0).max(Math.floor(2147483647 / 1000)).optional(),
           clientLabel: z.string().trim().min(1).max(100), submitterDescription: z.string().trim().min(1).max(300),
           idempotencyKey: z.string().min(8).max(128),
         }).strict().parse(payload);

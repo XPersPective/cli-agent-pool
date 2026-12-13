@@ -57,7 +57,7 @@ Desteklenen bir `request.effort` kategori varsayılanını geçersiz kılar.
 
 Kota pencerelerini tek seferde almak için `GET /api/quotas?includeWindows=1` veya `pool_quota_overview {includeWindows:true}` kullanın. Varsayılan liste kısa kalır. Canlı sorgu gerektirmez.
 
-Görev listesi ve ayrıntısındaki `timing` alanı sunucu ölçümüdür. `receivedAt` görev kabulünün başlangıcı, `created` kuyruk kaydıdır. `admissionMs` seçimi, `queueMs` kuyrukta geçen süreyi, `setupMs` izin ve çalıştırma hazırlığını, `runMs` ise adaptörün çalışmasından son duruma kadar geçen süreyi gösterir. `totalMs` bu dört aşamayı kapsar. Etkin görevde `elapsedMs` bulunur. Ağ ve arayüz yenilemesi dışarıda kalır.
+Görev listesi ve ayrıntısındaki `timing` alanı sunucu ölçümüdür. `receivedAt` görev kabulünün başlangıcı, `created` kuyruk kaydıdır. `admissionMs` seçimi, `queueMs` kuyrukta geçen süreyi, `setupMs` izin ve çalıştırma hazırlığını, `runMs` ise adaptörün çalışmasından son duruma kadar geçen süreyi gösterir. `totalMs` bu dört aşamayı kapsar. Etkin görevde `elapsedMs` ve son etkinlikten bu yana geçen `silentMs` bulunur; `timeoutSeconds` `0` ise görev süresiz çalışır. Ağ ve arayüz yenilemesi dışarıda kalır.
 
 `firstOutputMs` çalıştırmadan ilk boş olmayan CLI stdout satırına kadar geçen süredir ve `runMs` içindedir. Bir oturum olayı da bu ölçümü başlatabilir. İlk metin ya da token gecikmesi çıkarılamaz. `firstOutputAt`, `lastOutputAt` ve `firstEventAt` ayrı zamanlardır. `lastActivity` sessizlik denetiminde çalıştırma başlangıcını da kabul eder. Eksik ölçüm `null` döner. Eski görevde `receivedAt` yoksa toplam kuyruk kaydından başlar. Kesintide bitiş, kesintinin saptandığı an olabilir.
 

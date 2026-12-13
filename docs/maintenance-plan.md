@@ -2,6 +2,15 @@
 
 Bu dosya projenin **tek gerçek kaynağıdır** (Project Brain kullanılmaz). Her anlamlı adımdan sonra güncellenir; ilgili kod değişikliğiyle aynı commit'te taşınır.
 
+## 14 Aralık 2026 • Uzun süren görev dayanıklılığı, canlılık ve temiz iptal (2.40.2)
+
+Harici istemcilerden (`POST /api/tasks`, takip uçları ve MCP) başlatılan uzun süren metin/sohbet/tasarım görevleri için gizli zaman aşımı taraması, canlı `agy` (`gemini-4-hydrogen-medium`, `kind: "text"`, `mode: "response"`) sessiz bekleme incelemesi ve temiz iptal denetimi tamamlandı.
+
+- [x] L1 • Sınırsız çalışma ve takip sözleşmesi: `taskSchema`, `Pool`, `execute`, `runProcess`, HTTP (`requestTimeout = 0`), MCP stdio (`CALL_TOOL_TIMEOUT_MS`) ve Remote SSE katmanlarında gizli 90/120/300/600 sn varsayılanı veya üst kırpma bulunmadı (`timeoutSeconds` varsayılanı `0`, üst sınır `2_147_483` sn). Eksik kalan `pool_follow_up` (`POST /api/conversations/:id/follow-up`, `POST /api/tasks/:id/follow-up`, MCP ve CLI `--conversation`/`--after`) ile panel `follow_up` şemasına isteğe bağlı `timeoutSeconds` eklendi; `agy` komut satırına açık `--print-timeout 0` eklendi; `pool.get()` ve `pool.list()` artık `timeoutSeconds` alanını bildiriyor.
+- [x] L2 • Canlı `agy` sessizlik/canlılık incelemesi: Kurulu `agy.exe` üzerinde yapılan canlı ölçümlerde stdin'in `supervisor.py` tarafından hemen kapatıldığı, `ask_question` çağrısının takılmadan atlandığı ve `text_delta` yanıt satırlarının ~25 ms aralıklarla aktığı doğrulandı; 82 saniyelik sessizliğin nedeni `agy.exe`'nin modelin düşünme (`thinking_tokens`) aşamasında stdout satırı üretmemesi ve istemcinin 90 sn `timeoutSeconds` göndermesiydi. `summarizeEventStep` içinde `agy` (`thinking`/`planner`/`agent_response`), `codex` (`reasoning`), `claude`/`qoder`/`qwen` (`thinking`) ve `opencode`/`mimo` (`reasoning`) için adım başına tekilleştirilmiş ilerleme olayları açıldı; `taskTimes` aktif görevde bellekteki son çıktı zamanını anlık yansıtıp `timing.silentMs` ekledi; Remote SSE sessiz düşünme sırasında 15 sn'de bir güncel `update` olayı gönderiyor; yerel panel ayrıntısında `Süreç durumu`, `Zaman aşımı` (`Sınırsız`) ve `Son çıktıdan beri` gösteriliyor; `durationLabel` saatlik süreleri (`sa dk sn`) biçimlendiriyor.
+- [x] L3 • Temiz iptal ve uzun oturum dayanıklılığı: `starting` aşamasındaki (`checkAuth` bekleyen) görevler `AbortController` ile anında `cancelled` durumuna geçer; aktif handle'ı olmayan yetim `cancelling` kayıtları takılı kalmaz; `processState` iptal sırasında `cancelling` bildirir. `runProcess` içindeki `trimTail` artımlı `outputBytes`/`stderrBytes` takibine alınarak uzun akan oturumlarda her küçük parça için tüm 2 MiB tamponun UTF-8 uzunluk taraması (O(N²) CPU takılması) kaldırıldı.
+- [x] L4 • Doğrulama: Yeni [long-running-liveness.test.js](../test/long-running-liveness.test.js) (5 test: HTTP/MCP/follow-up sınırsız + 86400 sn tavan yok, `agy` stdin EOF + canlılık/tekilleştirilmiş ilerleme, gerçek alt+torun süreç ağacı iptali, `starting`/yetim iptal, 3 MiB yüksek akış + hızlı `/api/tasks/:id` ve `by-key` sorguları) eklendi. Tam `npm test` **329/329** (0 başarısız, 0 atlanan), `npm run check`, `npm run secrets` (128 dosya) ve `npm audit --audit-level=moderate` (0 açık) geçti.
+
 ## 12 Aralık 2026 • Sohbet sürekliliği (2.40.1)
 
 Aynı istemci ve çalışma klasöründen gelen iki bağımsız HY4 çağrısı farklı oturum açtı. Remote üzerinden önceki bir takip mesajında ise native kimlik aynı kaldı. Klasör veya istemci adından sohbet tahmin etmek farklı kullanıcı işlerini karıştırabilir. Çözüm, tek sohbet kimliğiyle sıralı devam ve açık durum bildirimi.
@@ -71,8 +80,8 @@ Yayın kapısı §2'deki dört komut, hızlı sentetik sınamalar, ücretsiz sab
 ## 1. Özet
 
 - **Ürün:** Yerel, kimliği doğrulanmış AI CLI'larını (Codex, Claude, Antigravity, Qoder, Qwen, ZCode, MiniMax, Kimi, OpenCode vb.) tek görev havuzunda toplayan bağımsız yerel servis; HTTP API + MCP (stdio), masaüstü panel (`web/`), mobil/masaüstü Remote PWA (`remote/`), web sohbet/tarayıcı aktarımı, ajan/director yönlendirmesi.
-- **Sürüm:** 2.40.1.
-- **Sürüm kapsamı:** Sabit sohbet kimliği, takip sırası ve oturum doğrulaması. Önceki sürümün süre ölçümleri korunur.
+- **Sürüm:** 2.40.2.
+- **Sürüm kapsamı:** Sınırsız görev / takip zaman aşımı sözleşmesi (`agy --print-timeout 0`, `pool_follow_up` `timeoutSeconds`), canlılık ve düşünme/yanıt ilerleme telemetrisi (`timing.silentMs`, SSE 15 sn güncellemesi, panel süreç/zaman aşımı bilgisi), anında `starting` iptali ve artımlı akış tamponu.
 - **Tek cümlelik hedef:** Servis 7/24 kesintisiz ve sağlıklı çalışsın; verilen görevler gerçekten ve güvenilir şekilde tamamlansın; hesap/giriş kalıcılığı sağlam olsun; panel/remote/web/API/MCP/dokümanlar tek gerçek kaynağa hizalı ve tekrarsız olsun.
 
 ## 2. Kalıcı Mimari Kurallar (Değişmezler)

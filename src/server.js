@@ -65,7 +65,7 @@ export function poolTools(pool, caller = {}) {
   register('pool_cancel_task', 'Request cancellation and wait for subsequent task state to confirm it.', { taskId: z.string().uuid() }, ({ taskId }) => pool.cancel(taskId), false);
   register('pool_find_task', 'Recover a submitted task by its original idempotency key.', { idempotencyKey: taskSchema.shape.idempotencyKey }, ({ idempotencyKey }) => compactTask(pool.findByKey(idempotencyKey)));
   register('pool_follow_up', 'Send only the new message. Use conversationId to follow the latest turn, or taskId for a specific turn. Returns a new cancellable task ID.', {
-    taskId: z.string().uuid().optional(), conversationId: taskSchema.shape.conversationId, freeOnly: taskSchema.shape.freeOnly, prompt: taskSchema.shape.prompt, idempotencyKey: taskSchema.shape.idempotencyKey,
+    taskId: z.string().uuid().optional(), conversationId: taskSchema.shape.conversationId, freeOnly: taskSchema.shape.freeOnly, prompt: taskSchema.shape.prompt, timeoutSeconds: taskSchema.shape.timeoutSeconds.optional(), idempotencyKey: taskSchema.shape.idempotencyKey,
     clientLabel: taskSchema.shape.clientLabel.unwrap(), submitterDescription: taskSchema.shape.submitterDescription.unwrap(),
   }, async ({ taskId, ...input }) => compactTask(await pool.followUp(taskId, input, { taskToken: caller.taskToken })), false);
   register('pool_delete_task', 'Remove a task and its output. Pool closes the task process first. Project files stay on disk.', { taskId: z.string().uuid() }, ({ taskId }) => {

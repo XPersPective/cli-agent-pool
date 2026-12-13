@@ -109,19 +109,22 @@ export function childEnvironment(extraEnv = {}) {
 export function runProcess({ argv, cwd, input = '', relay = false, extraEnv = {}, python = process.platform === 'win32' ? 'python' : 'python3', timeoutMs = 30_000, onLine = () => {}, onStderr, maxBytes = 1_048_576, retainBytes = maxBytes, windowsHide = true }) {
   let stopReason = null;
   let bytes = 0;
+  let outputBytes = 0;
+  let stderrBytes = 0;
   let output = '';
   let stderr = '';
   let settled = false;
   let lineFailure = false;
   const trimTail = (text, limit) => {
     const byteLen = Buffer.byteLength(text);
-    if (byteLen <= limit) return text;
+    if (byteLen <= limit) return { text, byteLen };
     const buf = Buffer.from(text, 'utf8');
     const target = Math.max(1024, Math.floor(limit * 0.75));
     let start = Math.max(0, buf.length - target);
     // Advance past any UTF-8 continuation bytes (10xxxxxx) to avoid splitting characters.
     while (start < buf.length && (buf[start] & 0xc0) === 0x80) start++;
-    return buf.subarray(start).toString('utf8');
+    const slice = buf.subarray(start);
+    return { text: slice.toString('utf8'), byteLen: slice.length };
   };
   const pythonBin = resolveWindowsPython(python, { preferWindowless: windowsHide !== false });
   const child = spawn(pythonBin, ['-u', supervisor], { cwd, env: childEnvironment(extraEnv), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
@@ -152,15 +155,31 @@ export function runProcess({ argv, cwd, input = '', relay = false, extraEnv = {}
   child.stdout.setEncoding('utf8');
   child.stderr.setEncoding('utf8');
   child.stdout.on('data', chunk => {
-    bytes += Buffer.byteLength(chunk);
-    if (bytes > maxBytes) cancel('OUTPUT_LIMIT');
-    else output = retainBytes < maxBytes ? trimTail(output + chunk, retainBytes) : output + chunk;
-  });
-  child.stderr.on('data', chunk => {
-    bytes += Buffer.byteLength(chunk);
+    const chunkBytes = Buffer.byteLength(chunk);
+    bytes += chunkBytes;
     if (bytes > maxBytes) cancel('OUTPUT_LIMIT');
     else {
-      stderr = retainBytes < maxBytes ? trimTail(stderr + chunk, retainBytes) : stderr + chunk;
+      output += chunk;
+      outputBytes += chunkBytes;
+      if (retainBytes < maxBytes && outputBytes > retainBytes) {
+        const trimmed = trimTail(output, retainBytes);
+        output = trimmed.text;
+        outputBytes = trimmed.byteLen;
+      }
+    }
+  });
+  child.stderr.on('data', chunk => {
+    const chunkBytes = Buffer.byteLength(chunk);
+    bytes += chunkBytes;
+    if (bytes > maxBytes) cancel('OUTPUT_LIMIT');
+    else {
+      stderr += chunk;
+      stderrBytes += chunkBytes;
+      if (retainBytes < maxBytes && stderrBytes > retainBytes) {
+        const trimmed = trimTail(stderr, retainBytes);
+        stderr = trimmed.text;
+        stderrBytes = trimmed.byteLen;
+      }
       if (onStderr) {
         try { onStderr(chunk); } catch { lineFailure = true; cancel('PROTOCOL_ERROR'); }
       }

@@ -535,18 +535,24 @@ export class Pool {
   taskTimes(task) {
     const { lastActivity, ...marks } = this.store.timing(task.id);
     const completedAt = terminal(task.state) ? task.updated : null;
+    const handle = !completedAt ? this.active.get(task.id) : null;
+    const liveOutputAt = handle?.lastOutput != null ? new Date(handle.lastOutput).toISOString() : null;
+    const lastOutputAt = liveOutputAt && (!marks.lastOutputAt || liveOutputAt > marks.lastOutputAt) ? liveOutputAt : marks.lastOutputAt;
+    const effectiveLastActivity = liveOutputAt && (!lastActivity || liveOutputAt > lastActivity) ? liveOutputAt : (lastActivity || task.created);
+    const nowIso = !completedAt ? new Date().toISOString() : null;
     const delta = (from, to) => {
       const ms = Date.parse(to) - Date.parse(from);
       return Number.isFinite(ms) && ms >= 0 ? ms : null;
     };
-    return { completedAt, lastActivity: lastActivity || task.created, timing: {
+    return { completedAt, lastActivity: effectiveLastActivity, timing: {
       ...marks,
+      lastOutputAt,
       admissionMs: delta(marks.receivedAt, task.created),
       queueMs: delta(task.created, marks.startingAt),
       setupMs: delta(marks.startingAt, marks.runningAt),
       firstOutputMs: delta(marks.runningAt, marks.firstOutputAt),
       runMs: delta(marks.runningAt, completedAt),
-      ...(!completedAt ? { elapsedMs: delta(marks.receivedAt || task.created, new Date().toISOString()) } : {}),
+      ...(!completedAt ? { elapsedMs: delta(marks.receivedAt || task.created, nowIso), silentMs: delta(effectiveLastActivity, nowIso) } : {}),
       totalMs: delta(marks.receivedAt || task.created, completedAt),
     } };
   }
@@ -566,7 +572,7 @@ export class Pool {
     const handle = this.active.get(id);
     const queue = this.queueWait.get(id);
     const settled = terminal(task.state);
-    return { notifications: this.store.notifications(task.id), profile: request.profile || 'worker', parentTaskId: request.parentTaskId || null, preflight: request.preflight ? this.store.preflightForTask(task.id) : undefined, id: task.id, conversationId: request.conversationId || task.id, afterTaskId: request.afterTaskId || null, state: task.state, mode: request.mode || null, report, billing: request.billing, routeId: request.routeId, ...(request.routeId ? { accountLabel: this.accountLabel(request.routeId) } : {}), modelId: request.modelId, reportedModel, sessionId, sessionStatus, queueReason: queue?.reason || null, blockedBy: queue?.taskId || null, group: request.group, effort: request.effort || null, clientLabel: request.clientLabel || null, submitterDescription: request.submitterDescription || null, historyExpired:Boolean(request.historyExpired), kind: request.kind, workspace: request.workspace, prompt: request.prompt || null, created: task.created, updated: task.updated, ...times, idleTimeoutSeconds: request.idleTimeoutSeconds ?? this.defaultIdleTimeoutSeconds, result: task.result, error: task.error, ...(originalError ? { originalError } : {}), errorDetail, events, processState: handle?.run ? 'supervised' : handle ? 'starting' : 'none', outcomeVerified: settled && !['INTERRUPTED', 'INVALID_RESULT', 'PROTOCOL_ERROR'].includes(task.error), progressUnknown: task.state === 'running' && this.watchdog.now() - Date.parse(times.lastActivity) >= 300_000 };
+    return { notifications: this.store.notifications(task.id), profile: request.profile || 'worker', parentTaskId: request.parentTaskId || null, preflight: request.preflight ? this.store.preflightForTask(task.id) : undefined, id: task.id, conversationId: request.conversationId || task.id, afterTaskId: request.afterTaskId || null, state: task.state, mode: request.mode || null, report, billing: request.billing, routeId: request.routeId, ...(request.routeId ? { accountLabel: this.accountLabel(request.routeId) } : {}), modelId: request.modelId, reportedModel, sessionId, sessionStatus, queueReason: queue?.reason || null, blockedBy: queue?.taskId || null, group: request.group, effort: request.effort || null, clientLabel: request.clientLabel || null, submitterDescription: request.submitterDescription || null, historyExpired:Boolean(request.historyExpired), kind: request.kind, workspace: request.workspace, prompt: request.prompt || null, created: task.created, updated: task.updated, ...times, timeoutSeconds: request.timeoutSeconds ?? 0, idleTimeoutSeconds: request.idleTimeoutSeconds ?? this.defaultIdleTimeoutSeconds, result: task.result, error: task.error, ...(originalError ? { originalError } : {}), errorDetail, events, processState: handle?.run ? (handle.cancelled ? 'cancelling' : 'supervised') : handle ? 'starting' : 'none', outcomeVerified: settled && !['INTERRUPTED', 'INVALID_RESULT', 'PROTOCOL_ERROR'].includes(task.error), progressUnknown: task.state === 'running' && this.watchdog.now() - Date.parse(times.lastActivity) >= 300_000 };
   }
   findByKey(key) {
     const task = this.store.byKey(key);
@@ -617,10 +623,22 @@ export class Pool {
     const task = this.store.get(id);
     if (!task) throw new PoolError('NOT_FOUND', 'Görev bulunamadı.');
     if (task.state === 'queued') { director.failQueuedPreflight(this, id, reason); this.store.update(id, 'cancelled', null, reason); this.queueWait.delete(id); this.secrets.delete(id); void this.watchdog.tick().catch(() => {}); this.schedule(); }
-    else if (['starting', 'running'].includes(task.state)) {
-      this.store.update(id, 'cancelling');
+    else if (['starting', 'running', 'cancelling'].includes(task.state)) {
       const handle = this.active.get(id);
-      if (handle) { handle.cancelled = true; handle.cancelReason = reason; handle.run?.cancel(reason); }
+      if (!handle) {
+        director.failQueuedPreflight(this, id, reason);
+        this.store.update(id, 'cancelled', null, reason);
+        this.queueWait.delete(id);
+        this.secrets.delete(id);
+        void this.watchdog.tick().catch(() => {});
+        this.schedule();
+      } else {
+        if (task.state !== 'cancelling') this.store.update(id, 'cancelling');
+        handle.cancelled = true;
+        handle.cancelReason ||= reason;
+        handle.abort?.abort();
+        handle.run?.cancel(handle.cancelReason);
+      }
     }
     return this.get(id);
   }
@@ -690,7 +708,7 @@ export class Pool {
           if (request.requiresSecrets && !this.secrets.has(task.id)) { this.store.update(task.id, 'failed', null, 'SECRET_LOST'); void this.watchdog.tick().catch(() => {}); continue; }
           if (request.afterTaskId) this.store.bindSession(task.id, request);
           this.store.update(task.id, 'starting');
-          const handle = { routeId: route.id, conversationId, sessionKey: key, cancelled: false, run: null };
+          const handle = { routeId: route.id, conversationId, sessionKey: key, cancelled: false, run: null, abort: new AbortController() };
           this.active.set(task.id, handle);
           handle.done = this.run(task, request, route, handle);
         } catch {
@@ -724,7 +742,24 @@ export class Pool {
       if (model.billing === 'paid_api' && request.billing !== 'paid_api') {
         throw new PoolError('PAID_ROUTE_DENIED', 'Bekleyen görev ücretli API rotasına kendiliğinden geçemez.');
       }
-      await this.verifyRouteAuth(route, request.workspace, model);
+      const authCheck = this.verifyRouteAuth(route, request.workspace, model);
+      if (handle.abort && !handle.cancelled) {
+        let onAbort;
+        try {
+          await Promise.race([
+            authCheck,
+            new Promise(resolve => {
+              onAbort = resolve;
+              handle.abort.signal.addEventListener('abort', onAbort, { once: true });
+            }),
+          ]);
+        } finally {
+          if (onAbort) handle.abort.signal.removeEventListener('abort', onAbort);
+          if (handle.cancelled) void authCheck.catch(() => {});
+        }
+      } else if (!handle.cancelled) {
+        await authCheck;
+      }
       if (handle.cancelled || this.closed) { director.failQueuedPreflight(this, task.id, handle.cancelReason || 'CANCELLED'); this.store.update(task.id, 'cancelled', null, handle.cancelReason || 'CANCELLED'); return; }
       const context = this.taskContext(request) || { directory: this.directory };
       context.secretEnv = this.secrets.get(task.id) || {};
@@ -962,7 +997,7 @@ export class Pool {
     clearTimeout(this.capacityTimer);
     await this.watchdog.close();
     const pending = [...this.active.values()];
-    for (const handle of pending) { handle.cancelled = true; handle.cancelReason = 'CANCELLED'; handle.run?.cancel('CANCELLED'); }
+    for (const handle of pending) { handle.cancelled = true; handle.cancelReason = 'CANCELLED'; handle.abort?.abort(); handle.run?.cancel('CANCELLED'); }
     await Promise.allSettled(pending.map(handle => handle.done));
     await Promise.allSettled(this.quotaRequests.values());
   }

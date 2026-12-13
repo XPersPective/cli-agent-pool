@@ -338,7 +338,7 @@ export async function runTaskFromCli(directory, options) {
     let submitted;
     try {
       submitted = options.afterTaskId || options.conversationId
-        ? await callPoolTool(client, 'pool_follow_up', { ...request, ...(options.afterTaskId ? { taskId: options.afterTaskId } : {}), ...(options.conversationId ? { conversationId: options.conversationId } : {}) }, { timeout: 15000 })
+        ? await callPoolTool(client, 'pool_follow_up', { ...request, ...(options.afterTaskId ? { taskId: options.afterTaskId } : {}), ...(options.conversationId ? { conversationId: options.conversationId } : {}), ...(options.timeoutSeconds !== undefined ? { timeoutSeconds: Number(options.timeoutSeconds) } : {}) }, { timeout: 15000 })
         : await callPoolTool(client, 'pool_submit', {
           ...request,
           workspace,

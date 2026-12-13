@@ -1061,7 +1061,11 @@ export function durationLabel(ms) {
   if (!Number.isFinite(ms) || ms < 0) return '—';
   if (ms < 1000) return `${ms} ms`;
   if (ms < 60000) return `${(ms / 1000).toLocaleString('tr-TR', { maximumFractionDigits: 2 })} sn`;
-  return `${Math.floor(ms / 60000)} dk ${Math.floor(ms / 1000) % 60} sn`;
+  if (ms < 3600000) return `${Math.floor(ms / 60000)} dk ${Math.floor(ms / 1000) % 60} sn`;
+  const hrs = Math.floor(ms / 3600000);
+  const mins = Math.floor((ms % 3600000) / 60000);
+  const secs = Math.floor((ms % 60000) / 1000);
+  return `${hrs} sa ${mins} dk ${secs} sn`;
 }
 
 export function timingSummary(task) {

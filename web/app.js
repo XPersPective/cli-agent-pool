@@ -3559,8 +3559,12 @@ const followUpDrafts = new Map();
 function taskDetails(task) {
   const metadata = element('dl', null, 'call-metadata');
   metadata.append(element('dt', 'Çalışma modu'), element('dd', taskModeLabel(task)));
+  const processStateLabels = { supervised: 'Canlı (denetimli alt süreç)', starting: 'Başlatılıyor', cancelling: 'Durduruluyor', none: 'Kapalı' };
   for (const [label, value] of [
     ['Durum', labels[task.state] || task.state],
+    ['Süreç durumu', task.processState && (processStateLabels[task.processState] || task.processState)],
+    ['Zaman aşımı', task.timeoutSeconds > 0 ? durationLabel(task.timeoutSeconds * 1000) : 'Sınırsız'],
+    ['Son çıktıdan beri', Number.isFinite(task.timing?.silentMs) ? durationLabel(task.timing.silentMs) : null],
     ['Bekleme nedeni', ({ SESSION_BUSY: 'Önceki oturum turu kapanıyor', MEMORY_PRESSURE: 'Yeterli boş bellek bekleniyor', CAPACITY_LIMIT: 'Boş çalışma kapasitesi bekleniyor' })[task.queueReason]],
     ['Engelleyen görev', task.blockedBy],
     ['İstemci', task.clientLabel || 'Bilinmeyen istemci'],
