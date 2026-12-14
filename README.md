@@ -121,27 +121,6 @@ Gemini için faturalandırması kapalı bir AI Studio projesinin anahtarını ku
 DeepSeek için ayrı Platform API bakiyesi gerekir. İki bağlantı da modele havuz
 üyeliği verilmesini ve bağlantının açıkça seçilmesini ister. Bu API'ler OpenCode'un
 yerel dosya araçlarıyla çalışır. Dosya kapsamını görev türü ve CLI izinleri belirler.
-Web sohbeti kotası bu API'lere aktarılmaz.
-
-**Ayarlar → Hesap planları ve web sohbetleri** altında Codex, Claude Code ve
-Antigravity kullanım hakları ayrı gösterilir. Aynı anda farklı hesaplarla
-çalışmak için her hesabı kendi resmî CLI oturumunda yetkilendirin.
-
-## Web sohbeti ve medya çıktıları
-
-Yerel panelde veya Remote'da **Ayarlar → Web çıktısı aktarımı** bölümünü açın. ChatGPT, Gemini, Claude, DeepSeek, Qwen ve Kimi için kendi tarayıcı hesabınızda istemi gönderin. Google Flow ve Google Flow Music'te ürettiğiniz dosyayı indirin. Diğer web araçlarından gelen dosyaları da aktarabilirsiniz.
-
-Metni yapıştırın veya indirdiğiniz dosyayı seçin. Pool, çıktıyı seçtiğiniz proje altında yeni bir `web-output-…` klasörüne kaydeder. Remote yalnızca paylaşılan ya da izin listesine alınan klasörlere yazabilir. Bir CLI ajanına dönen dosya yolunu vererek aynı projede devam edebilirsiniz.
-
-Bu akış sağlayıcının kendi web kullanım hakkıyla çalışır. Ücretsiz hak hesabınıza ve bölgenize bağlıdır. Pool'da bir API anahtarı veya sağlayıcı bağlantısı açmanız gerekmez. İstem gönderimi ve sonuç seçimi tarayıcıda kullanıcı tarafından yapılır. [Google Flow kullanım hakları](https://support.google.com/flow/answer/16353333) · [Flow çıktısını indirme](https://support.google.com/flow/answer/16935308) · [Flow Music çıktısını indirme](https://support.google.com/flow/answer/17084348)
-
-```powershell
-cli-agent-pool web providers
-cli-agent-pool web open --provider deepseek --profile default
-cli-agent-pool web import --provider flow --workspace "D:\projeler\ornek" --file "C:\Users\ben\Downloads\video.mp4"
-```
-
-`web open` Windows'ta DeepSeek'i ayrı bir Edge veya Chrome profiliyle açar. Giriş ve istem gönderimi tarayıcıda yapılır.
 
 ## Sağlayıcı Kapsamı ve CLI Giriş Yönlendirmesi
 

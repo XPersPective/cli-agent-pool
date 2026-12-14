@@ -16,7 +16,6 @@ import { childEnvironment, resolveWindowsPython, runProcess } from './process.js
 import { installDesktopAndSkills, performSelfUpdate, scheduleServiceRestart, checkUpdateStatus, readInstalledVersion, updateNeedsRestart, ensureRemoteDaemon, openRemoteWindow, windowsConsoleHostStatus, applyWindowsConsoleHostFix } from './daemon.js';
 import { compactModel } from './catalog.js';
 import { z } from 'zod';
-import { openWebBrowser, webBrowserInfo } from './web-browser.js';
 
 const winLoginScript = fileURLToPath(new URL('./winlogin.py', import.meta.url));
 
@@ -281,7 +280,6 @@ export function browserUI(pool, management, { openLogin = openCliLogin, refreshI
     ['/', ['text/html; charset=utf-8', readFileSync(new URL('../web/index.html', import.meta.url))]],
     ['/pool-state.js', ['text/javascript; charset=utf-8', readFileSync(new URL('../web/pool-state.js', import.meta.url))]],
     ['/app.js', ['text/javascript; charset=utf-8', readFileSync(new URL('../web/app.js', import.meta.url))]],
-    ['/web-transfer.js', ['text/javascript; charset=utf-8', readFileSync(new URL('../web/web-transfer.js', import.meta.url))]],
     ['/style.css', ['text/css; charset=utf-8', readFileSync(new URL('../web/style.css', import.meta.url))]],
   ]);
   const equal = (a, b) => typeof a === 'string' && typeof b === 'string' && Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b));
@@ -401,8 +399,6 @@ export function browserUI(pool, management, { openLogin = openCliLogin, refreshI
     },
     async operation(body) {
       const { operation, payload = {} } = body;
-      if (operation === 'web_providers') return webBrowserInfo();
-      if (operation === 'web_profile_open') return openWebBrowser(payload, { directory: management.directory, python: pool.config.python });
       if (operation === 'history_page') {
         const { offset } = z.object({ offset: z.number().int().min(0).max(1_000_000) }).strict().parse(payload);
         const rows = pool.list(101, offset, true);

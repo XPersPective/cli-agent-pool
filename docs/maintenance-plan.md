@@ -2,6 +2,13 @@
 
 Bu dosya projenin **tek gerçek kaynağıdır** (Project Brain kullanılmaz). Her anlamlı adımdan sonra güncellenir; ilgili kod değişikliğiyle aynı commit'te taşınır.
 
+## 14 Aralık 2026 • Kullanılmayan web çıktısı aktarımı / tarayıcı elden teslim yüzeyinin tamamen kaldırılması (2.41.2)
+
+Ayarlar'dan kaldırılan "Web çıktısı aktarımı" ve "Hesap planları ve web sohbetleri" özelliğinin arka uç, CLI, MCP, Remote ve skill kalıntıları sistemde hiçbir işleve hizmet etmediği için tamamen temizlendi.
+
+- [x] W1 • `src/web-transfer.js`, `src/web-browser.js`, `web/web-transfer.js` ve `test/web-transfer.test.js` silindi; [http-api.js](../src/http-api.js), [server.js](../src/server.js), [web.js](../src/web.js), [pool.js](../bin/pool.js) ve [remote/server.js](../remote/server.js) içinden `/api/web/*`, `/ui/web-import`, `/r/web/*`, `pool_web_providers` ve `cli-agent-pool web` komutları kaldırıldı; [SKILL.md](../skills/cli-agent-pool/SKILL.md), [agent-api.md](../docs/agent-api.md) ve [README.md](../README.md) güncellendi.
+- [x] W2 • `npm run check`, `npm run secrets`, `npm audit --audit-level=moderate` ve tam `npm test` (API/doküman uyumu dahil) geçirildi.
+
 ## 14 Aralık 2026 • Kapsamlı UI/UX, kota kapsamı, efor bütünlüğü ve erişilebilirlik denetimi (2.41.1)
 
 Web arayüzü (koyu/açık tema, `1440×900` masaüstü ve `390×844` mobil, dolu + boş ilk kurulum durumları), HTTP API, CLI, MCP ve güvenlik sınırları baştan sona denetlendi; bulunan P0/P1/P2 kusurları kök nedeninden giderildi ve bağımsız tarayıcı müfettişiyle yeniden doğrulandı.
