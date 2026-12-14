@@ -2,6 +2,26 @@
 
 Bu dosya projenin **tek gerçek kaynağıdır** (Project Brain kullanılmaz). Her anlamlı adımdan sonra güncellenir; ilgili kod değişikliğiyle aynı commit'te taşınır.
 
+## Bekleyen Kuyruk Görevleri (Sırası Geldiğinde Uygulanacak)
+
+> Bu bölümdeki görevler henüz başlatılmamıştır; mevcut aktif işlerin öncelik sırasını bozmadan kuyruğa alınmıştır. Sırası gelen ajan ilgili görevi buradaki zorunlu kurallar ve doğrulama kapılarıyla eksiksiz uygular.
+
+### [BEKLİYOR] UI Kalitesi, Nizam, Görsel Tutarlılık ve `DESIGN.md` Standardizasyonu
+
+**Amaç:** CLI Agent Pool arayüzündeki (`web/` yerel panel ve `remote/public/` Remote PWA) dağınıklığı, eksik durumları, tema/ruh tutarsızlıklarını ve göz yoran kısımları sistematik biçimde düzeltip tüm arayüzü tek bir yüksek tasarım standardına ("beautiful", nizamlı ve tutarlı bir ürüne) dönüştürmek.
+
+**Zorunlu Skill ve Tasarım Sözleşmesi:**
+- Makinede kurulu `impeccable` skill'i (`C:\Users\rubicon\.gemini\config\skills\impeccable\SKILL.md`) ve alt referansları (`reference/craft-floor.md` dahil) bu görev boyunca **zorunlu** kılınır.
+- Projenin mevcut arayüzünden ve kimliğinden (`impeccable` → `init` ve `document` / `extract` ile) repo kökünde tek bir `DESIGN.md` + tasarım token sözleşmesi oluşturulur; varsa mevcut tasarım kuralları bu dosyada birleştirilir.
+- `DESIGN.md` dışına çıkan tüm stil, boşluk, kenarlık, tipografi, renk ve bileşen farklılıkları yasaktır; Pool ve Remote'taki her sayfa/panel aynı görsel dili ve ruhu taşımalıdır.
+
+**Uygulanacak Sıralı Akış (Ekran & Bileşen Bazında):**
+- [ ] Q1 • **Tam envanter + ön denetim (`critique`, `audit`):** Pool (`web/`) ve Remote (`remote/public/`) içindeki tüm sayfa, sekme, panel, tablo, kart, diyalog ve boş durumların eksiksiz envanterini çıkar; `impeccable` → `critique` + `audit` ile tarayıp öncelikli sorun listesini oluştur.
+- [ ] Q2 • **Tek tasarım sözleşmesi ve temel sistem (`init`, `document`/`extract`, `layout`, `typeset`, `colorize`):** Kökte `DESIGN.md` + ortak tasarım token sözleşmesini oluştur; hizalamayı, boşluk ritmini, tipografi hiyerarşisini ve renk paletini tek elden sabitleyip sözleşme dışı stilleri temizle.
+- [ ] Q3 • **Eksik durumlar ve dayanıklılık (`onboard`, `harden`):** Eksik kalan boş durumları (empty state), yükleniyor/hata/kota durumlarını ve kenar senaryolarını (0 kayıt, uzun model/hata metinleri, çevrimdışı servis, çoklu kayıt) tamamla.
+- [ ] Q4 • **Yüzey bazlı son cila (`polish`, `distill`):** Tüm ekranları, çekmeceleri ve modalları tek tek `polish` ve `distill` ile sadeleştirip rafine et.
+- [ ] Q5 • **Görsel doğrulama kapısı (Körleme CSS yazma yasağı):** Her görsel düzenleme sonrası tarayıcıda masaüstü (`1440×900`) ve mobil (`390×844`) boyutlarında (mevcut tüm temalarda: Koyu / Açık / Sistem) gerçek ekran görüntüsü al (`impeccable` `shot` veya canlı e2e/browser doğrulaması ile); görselleri bizzat incelemeden ve `[visual]`, `[interaction]`, `[accessibility]` kanıtlarını (0 konsol/ağ hatası, 0 yatay taşma, kontrast ve klavye/odak kontrolü dahil) bu dosyaya işlemeden görevi kapatma.
+
 ## 14 Aralık 2026 • Kullanılmayan web çıktısı aktarımı / tarayıcı elden teslim yüzeyinin tamamen kaldırılması (2.41.2)
 
 Ayarlar'dan kaldırılan "Web çıktısı aktarımı" ve "Hesap planları ve web sohbetleri" özelliğinin arka uç, CLI, MCP, Remote ve skill kalıntıları sistemde hiçbir işleve hizmet etmediği için tamamen temizlendi.
