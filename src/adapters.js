@@ -1496,7 +1496,7 @@ export async function routeCatalog(route, cwd, python, directory = dataDirectory
     const models = result.output.split(/\r?\n/).flatMap(line => {
       const match = line.match(/^([a-zA-Z0-9][a-zA-Z0-9._:/-]{0,99})\t+(.+)$/);
       if (!match) return [];
-      const effort = match[1].match(/-(low|medium|high|xhigh|max)$/)?.[1];
+      const effort = match[1].match(/-(none|minimal|low|medium|high|xhigh|max|ultra)$/)?.[1];
       return [{ id: match[1], name: match[2].trim().slice(0,100), efforts: effort ? [effort] : [], free: false }];
     });
     if (!models.length) throw new PoolError('DISCOVERY_FAILED', 'Antigravity model listesi boş veya biçimi tanınmadı.');

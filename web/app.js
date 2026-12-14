@@ -1,6 +1,6 @@
 import { categoriesOf, isCategoryId, removeCategory } from '/categories.js';
 import {
-  timingCard, timingSummary, sessionLabel,
+  timingCard, timingSummary, durationLabel, sessionLabel,
   memberships,
   visibleRoutes,
   mergeScanDraft,
@@ -42,7 +42,6 @@ import {
 } from '/pool-state.js';
 import { dismissOnBackdrop } from '/dialogs.js';
 import { capabilityLabel } from '/capabilities.js';
-import { mountWebTransfer } from '/web-transfer.js';
 
 const $ = id => document.getElementById(id);
 document.querySelectorAll('dialog').forEach(dismissOnBackdrop);
@@ -449,9 +448,12 @@ async function call(operation, payload = {}) {
   }
 }
 
+let lastActionTrigger = null;
+
 async function action(operation) {
   if (busy) return;
   busy = true;
+  lastActionTrigger = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
   document.querySelectorAll('input,select,textarea,button').forEach(node => {
     if (!node.closest('#confirm-dialog')) node.disabled = true;
   });
@@ -465,9 +467,14 @@ async function action(operation) {
 }
 
 let detailOpener = null;
+let detailOpenerId = '';
 let switchingPage = false;
-function showDetail(value) {
-  if (!$('detail').open) detailOpener = document.activeElement;
+function showDetail(value, opener = null) {
+  if (!$('detail').open) {
+    const trigger = opener || lastActionTrigger || (document.activeElement !== document.body ? document.activeElement : null);
+    detailOpener = trigger;
+    detailOpenerId = trigger?.id || '';
+  }
   $('detail-heading').textContent = value.windows ? 'Kota bilgisi' : 'Çağrı bilgisi';
   $('detail-content').replaceChildren(...(value.windows ? [quotaBody(value)] : taskDetails(value)));
   $('detail').hidden = false;
@@ -1556,10 +1563,6 @@ function renderSettingsBody() {
   if (!settings || !snapshot) return;
   fillOriginPlaceholders();
   renderSettingsUpdates();
-  const previousAdapter = $('new-adapter').value;
-  const adapters = snapshot.installed.filter(cli => cli.status === 'installed');
-  $('new-adapter').replaceChildren(new Option('CLI seçin', ''), ...adapters.map(cli => new Option(`${cli.label || cli.adapter} (${cli.discoveredModels?.length || 0} model)`, cli.adapter)));
-  if (adapters.some(cli => cli.adapter === previousAdapter)) $('new-adapter').value = previousAdapter;
 
   const routeSearch = ($('routes-search')?.value || '').trim().toLocaleLowerCase('tr');
   const routeFilter = $('routes-filter')?.value || 'all';
@@ -1636,11 +1639,16 @@ function renderSettingsBody() {
   }
 
   const toolSections = visibleTools.map(tool => {
+    const wrap = element('div', null, 'settings-tool-wrap');
     const details = document.createElement('details');
     details.className = 'settings-tool-card';
     details.open = !collapsedSettingsTools.has(tool.adapter);
 
-    const summary = element('summary', null, 'settings-tool-header');
+    const baseAccountRoute = settings.config.routes.find(r => r.adapter === tool.adapter && !r.api && !r.profile)
+      || tool.routes.find(sub => !sub.isApi)?.route;
+    const canAddAccount = Boolean(baseAccountRoute && accountAdapters.has(tool.adapter));
+
+    const summary = element('summary', null, `settings-tool-header${canAddAccount ? ' has-add-account' : ''}`);
     const toolTitle = element('div', null, 'settings-tool-title');
     const enabledCount = tool.routes.filter(sub => sub.enabled).length;
     toolTitle.append(
@@ -1649,16 +1657,7 @@ function renderSettingsBody() {
       element('h4', tool.label),
       element('span', `${enabledCount}/${tool.routes.length} etkin`, 'badge subtle'),
     );
-    const toolActions = element('div', null, 'actions');
-    const baseAccountRoute = settings.config.routes.find(r => r.adapter === tool.adapter && !r.api && !r.profile)
-      || tool.routes.find(sub => !sub.isApi)?.route;
-    if (baseAccountRoute && accountAdapters.has(tool.adapter)) {
-      const addAccBtn = button('+ Hesap ekle', () => addAccount(baseAccountRoute.id));
-      addAccBtn.classList.add('primary');
-      addAccBtn.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); });
-      toolActions.append(addAccBtn);
-    }
-    summary.append(toolTitle, toolActions);
+    summary.append(toolTitle);
     details.append(summary);
 
     details.addEventListener('toggle', () => {
@@ -1711,7 +1710,15 @@ function renderSettingsBody() {
       bodyWrap.append(renderSettingsSubscriptionPane(activeSub.route, activeSub, email, issue));
     }
     details.append(bodyWrap);
-    return details;
+    wrap.append(details);
+    // Keep + Hesap ekle outside <summary> so interactive controls are never nested.
+    if (canAddAccount) {
+      const addAccBtn = button('+ Hesap ekle', () => addAccount(baseAccountRoute.id));
+      addAccBtn.classList.add('primary', 'settings-tool-add');
+      addAccBtn.setAttribute('aria-label', `${tool.label} için yeni hesap ekle`);
+      wrap.append(addAccBtn);
+    }
+    return wrap;
   });
 
   $('settings-routes').replaceChildren(toolsNav, ...toolSections);
@@ -1725,12 +1732,6 @@ function loginCommandsLabel(adapter) {
   const found = snapshot?.installed?.find(cli => cli.adapter === adapter);
   return found?.loginCommand || adapter;
 }
-
-$('new-adapter').addEventListener('change', () => {
-  const adapter = $('new-adapter').value;
-  const cli = snapshot?.installed?.find(item => item.adapter === adapter);
-  if (cli?.defaultBilling) $('new-billing').value = cli.defaultBilling;
-});
 
 $('refresh').addEventListener('click', () => void action(async () => {
   await autoSyncCatalogs({ showErrors: true, refreshAfter: false, ignoreBusy: true });
@@ -1747,10 +1748,17 @@ $('detail').addEventListener('close', () => {
   $('detail').hidden = true;
   selectedTask = null;
   selectedTaskStamp = '';
-  const target = detailOpener;
+  const opener = detailOpener;
+  const openerId = detailOpenerId;
   detailOpener = null;
-  if (!switchingPage && target && target.isConnected && !target.closest('[hidden]')) {
-    target.focus?.();
+  detailOpenerId = '';
+  if (!switchingPage) {
+    const target = (opener && opener.isConnected && !opener.closest('[hidden]'))
+      ? opener
+      : (openerId ? $(openerId) : null);
+    if (target && !target.closest('[hidden]')) {
+      target.focus?.();
+    }
   }
 });
 $('open-settings').addEventListener('click', () => switchPage('settings'));
@@ -1813,58 +1821,11 @@ async function saveModelsBatch(targets, enableRoutes = false, message = 'Seçile
 
 $('save-pool').addEventListener('click', () => void action(saveSettings));
 
-$('add-route').addEventListener('click', () => void action(async () => {
-  const adapter = $('new-adapter').value;
-  const billing = $('new-billing').value;
-  const cli = snapshot.installed.find(cli => cli.adapter === adapter && cli.executable);
-  if (!cli) throw new Error('Kurulu bir CLI seçin.');
-  if (!$('subscription-confirmed').checked) throw new Error('Önce CLI’ın seçtiğiniz ödeme/plan türüyle yapılandırıldığını onaylayın.');
-  const modelId = $('new-model').value.trim();
-  const before = structuredClone(baseConfig);
-  const draft = poolDirty ? structuredClone(settings.config) : null;
-  let id = `${adapter}-local`;
-  let suffix = 2;
-  while (before.routes.some(route => route.id === id) || settings.config.routes.some(route => route.id === id)) id = `${adapter}-local-${suffix++}`;
-  const kinds = ['mmx', 'ollama', 'lmstudio', 'omniroute'].includes(adapter) ? ['text'] : ['text', 'read', 'write'];
-  const initialModels = modelId
-    ? [{ id: modelId, alias: modelId, group: billing === 'free' ? 'free' : 'unassigned', enabled: true, efforts: [], kinds }]
-    : (cli.discoveredModels || []).map(({ free, ...m }) => ({ ...m, ...(free === true ? { billing: 'free' } : {}) }));
-  const route = { id, adapter, executable: cli.executable, enabled: false, billing, trustedSettings: true, priority: 100, models: initialModels };
-  const candidate = structuredClone(before);
-  candidate.routes.push(route);
-  let saved = await call('save', { ...settings, config: candidate });
-  let finalCount = initialModels.length;
-  if (!modelId && ['codex', 'opencode', 'mimo'].includes(adapter)) {
-    try {
-      const catalog = await call('catalog', { routeId: id });
-      const withCatalog = structuredClone(saved.config);
-      const addedRoute = withCatalog.routes.find(connection => connection.id === id);
-      if (addedRoute) {
-        addedRoute.models = catalog.models.map(model => ({
-          id: model.id, alias: model.name, group: model.free ? 'free' : 'unassigned', enabled: true, efforts: model.efforts, ...(model.free ? { billing: 'free' } : {}), kinds,
-        }));
-        finalCount = addedRoute.models.length;
-        saved = await call('save', { ...saved, config: withCatalog });
-      }
-    } catch {}
-  }
-  settings = { ...saved, config: draft ? mergeScanDraft(saved.config, before, draft) : saved.config };
-  baseConfig = structuredClone(saved.config);
-  poolDirty = Boolean(draft && JSON.stringify(settings.config) !== JSON.stringify(saved.config));
-  updateSave();
-  $('new-model').value = '';
-  $('subscription-confirmed').checked = false;
-  renderSettings(true);
-  renderPool();
-  await refresh();
-  notice(`${id} bağlantısı (${finalCount} model) eklendi.`);
-}));
-
 const apiProviderPresets = Object.freeze({
   gemini: {
     id: 'gemini-api-free', url: 'https://generativelanguage.googleapis.com/v1beta/openai',
     billing: 'free', model: 'gemini-3.5-flash-lite',
-    note: 'Google AI Studio’dan ücretsiz bir proje anahtarı alın. Bu bağlantı Gemini web sohbeti hakkını kullanmaz.',
+    note: 'Google AI Studio ücretsiz proje API anahtarı gerektirir.',
     confirmation: 'Anahtarın faturalandırması açılmamış bir Google AI Studio projesine ait olduğunu doğruladım.',
   },
   deepseek: {
@@ -3561,12 +3522,14 @@ function loginNotice(route, compact = false) {
     : q?.status === 'available' && q?.note ? q.note
     : configured ? 'Kimlik bilgisi kayıtlı' : 'Oturum doğrulanmadı';
   box.append(element('span', statusLine));
-  if (native) box.append(button(configured ? 'Yeniden giriş yap' : 'Giriş yap', triggerLogin));
-  if (route.api || (route.adapter !== 'codex' && !route.trustedSettings)) box.append(button('Ayarlar', async () => routeSettings(route)));
+  const actionGroup = element('span', null, 'model-connection-actions');
+  if (native) actionGroup.append(button(configured ? 'Yeniden giriş yap' : 'Giriş yap', triggerLogin));
+  if (route.api || (route.adapter !== 'codex' && !route.trustedSettings)) actionGroup.append(button('Ayarlar', async () => routeSettings(route)));
   const check = button(compact ? '↻' : 'Kontrol et', async () => { await refreshQuotas(route.id); await refresh(); renderPool(); if (!$('settings').hidden) renderSettings(); });
   check.setAttribute('aria-label', `${route.id} giriş durumunu kontrol et`);
   check.title = 'Giriş durumunu kontrol et';
-  box.append(check);
+  actionGroup.append(check);
+  box.append(actionGroup);
   return box;
 }
 
@@ -3755,6 +3718,24 @@ function taskDetails(task) {
   const summary = element('details', null, 'call-events');
   summary.append(element('summary', 'Görev bilgileri ve saatler'), metadata);
   const nodes = [summary, element('h3', 'İstek'), element('div', task.prompt || 'İstek metni bulunmuyor.', 'call-text'), element('h3', 'Yanıt'), element('div', result, `call-text${task.error ? ' call-error' : ''}`)];
+  const accountRecoveryErrors = new Set(['AUTH_REQUIRED', 'VERIFICATION_REQUIRED', 'QUOTA_EXHAUSTED', 'RATE_LIMITED', 'SUBSCRIPTION_REQUIRED', 'MODEL_UNAVAILABLE', 'SETTINGS_NOT_TRUSTED', 'PERMISSION_REQUIRED']);
+  const linkedRoute = task.routeId ? settings?.config?.routes?.find(r => r.id === task.routeId) : null;
+  if (linkedRoute && task.error && accountRecoveryErrors.has(task.error)) {
+    const recovery = element('div', null, 'actions detail-recovery-actions');
+    const goSettings = plainButton('Hesap ayarlarına git', () => {
+      $('detail').close();
+      routeSettings(linkedRoute);
+    });
+    goSettings.classList.add('primary');
+    recovery.append(goSettings);
+    if (task.error === 'AUTH_REQUIRED' && !linkedRoute.api && !['custom', 'lmstudio', 'ollama', 'omniroute'].includes(linkedRoute.adapter)) {
+      recovery.append(button('Yeniden giriş yap', async () => {
+        const res = await call('login', { routeId: linkedRoute.id });
+        notice(res.message);
+      }));
+    }
+    nodes.push(recovery);
+  }
   const timing = timingCard(task);
   if (timing) nodes.unshift(timing);
   if (task.report) {
@@ -3827,7 +3808,7 @@ function taskDetails(task) {
   return nodes;
 }
 
-async function openTask(id, force = true) {
+async function openTask(id, force = true, opener = null) {
   const summary = snapshot?.tasks.find(task => task.id === id);
   const stamp = `${id}:${summary?.updated}:${summary?.queueReason || ''}:${summary?.timing?.elapsedMs ?? ''}`;
   const editing = () => $('detail-content').contains(document.activeElement) && document.activeElement.matches('input, textarea, button');
@@ -3836,7 +3817,7 @@ async function openTask(id, force = true) {
   if (!force && (id !== selectedTask || !$('detail').open || editing())) return;
   selectedTask = id;
   selectedTaskStamp = stamp;
-  if (force) showDetail(task);
+  if (force) showDetail(task, opener);
   else {
     const content = $('detail-content');
     const top = $('detail').scrollTop;
@@ -3911,9 +3892,16 @@ function renderCalls(force = false) {
       title.append(element('strong', task.modelId), element('span', labels[task.state] || task.state, `badge ${stateTone}`));
       if (task.timing) title.append(element('span', timingSummary(task), 'call-duration'));
       const info = element('div');
+      const metaParts = [
+        taskModeLabel(task),
+        task.clientLabel || 'Bilinmeyen istemci',
+        task.routeId,
+        task.group ? `Havuz: ${groupLabel(task.group)}` : null,
+        task.effort ? `Efor: ${effortLabel(task.effort)}` : null,
+      ].filter(Boolean);
       info.append(
         title,
-        element('small', `${taskModeLabel(task)} · ${task.clientLabel || 'Bilinmeyen istemci'} · ${task.routeId} · ${groupLabel(task.group)} · ${effortLabel(task.effort)}`),
+        element('small', metaParts.join(' · ')),
         element('small', new Date(task.created).toLocaleString('tr-TR')),
       );
       const lastActivity = Date.parse(task.lastActivity || task.updated || task.created);
@@ -3923,7 +3911,8 @@ function renderCalls(force = false) {
         const idleLimit = task.idleTimeoutSeconds ?? 0;
         info.append(element('small', `${minutes} dakikadır CLI çıktısı yok · ${idleLimit === 0 ? 'sessiz çalışma olabilir; otomatik iptal kapalı.' : `sessizlik sınırı ${Math.ceil(idleLimit / 60)} dakika.`}`, 'call-error'));
       }
-      const actions = element('div', null, 'actions'), inspect = button('Ayrıntılar', async () => { await openTask(task.id); });
+      const actions = element('div', null, 'actions');
+      const inspect = button('Ayrıntılar', async () => { await openTask(task.id, true, inspect); });
       inspect.id = `result-${task.id}`;
       actions.append(inspect);
       if (['queued', 'starting', 'running'].includes(task.state)) {
@@ -4028,17 +4017,6 @@ $('clear-all-history')?.addEventListener('click', () => void (async () => {
 
 window.addEventListener('beforeunload', event => {
   if (poolDirty) { event.preventDefault(); event.returnValue = ''; }
-});
-
-void mountWebTransfer($('web-transfer'), {
-  getInfo: () => call('web_providers'),
-  save: async payload => {
-    const response = await fetch('/ui/web-import', { method: 'POST', credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error?.message || 'Web çıktısı aktarılamadı.');
-    return result;
-  },
 });
 
 function fillOriginPlaceholders() {

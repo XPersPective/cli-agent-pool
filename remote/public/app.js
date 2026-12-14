@@ -1,4 +1,4 @@
-import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatAccountQuotaGroups, formatObservedAgo, timingCard, timingSummary, lastChatTurn, chatSelection, sessionLabel } from '/pool-state.js';
+import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatAccountQuotaGroups, formatObservedAgo, timingCard, timingSummary, durationLabel, lastChatTurn, chatSelection, sessionLabel } from '/pool-state.js';
 
 (() => {
   'use strict';
@@ -1494,6 +1494,10 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
       ...state.quotas.map(q => q.toolLabel || q.adapter),
     ].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'tr'));
     if (tools.length) {
+      if (state.poolsToolFilter !== 'all' && !tools.includes(state.poolsToolFilter)) {
+        state.poolsToolFilter = 'all';
+        try { localStorage.setItem(POOLS_TOOL_KEY, 'all'); } catch { /* ignore */ }
+      }
       toolBar.hidden = false;
       for (const t of ['all', ...tools]) {
         toolBar.appendChild(el('button', {
@@ -1657,16 +1661,18 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
         el('div', { className: 'pool-mgmt-actions' }, [
           renderInlineQuotaTags(m),
           addSelect,
-          el('button', {
-            type: 'button',
-            className: 'mini-action-btn',
-            text: selected ? '✓ Seçili' : 'Seç',
-            onClick: () => {
-              if (!chooseModel({ ...m, name: displayName, efforts: sortedEff, group: [...memberGroups][0] || '' })) return;
-              switchView('chat');
-              toast(`${displayName} seçildi.`);
-            },
-          }),
+          memberGroups.size > 0
+            ? el('button', {
+                type: 'button',
+                className: 'mini-action-btn',
+                text: selected ? '✓ Seçili' : 'Seç',
+                onClick: () => {
+                  if (!chooseModel({ ...m, name: displayName, efforts: sortedEff, group: [...memberGroups][0] || '' })) return;
+                  switchView('chat');
+                  toast(`${displayName} seçildi.`);
+                },
+              })
+            : null,
         ]),
       ]));
     }
@@ -2145,15 +2151,22 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
   // --- Task Inspector Dialog ---
   let inspectorRequest = 0;
   let inspectorTimer;
+  let inspectorOpener = null;
   $('task-dialog').addEventListener('close', () => {
     inspectorRequest++;
     clearTimeout(inspectorTimer);
+    const target = inspectorOpener;
+    inspectorOpener = null;
+    if (target && target.isConnected && !target.closest('[hidden]')) target.focus?.();
   });
   async function openTaskInspector(taskId, polling = false) {
     const request = ++inspectorRequest;
     clearTimeout(inspectorTimer);
     const dlg = $('task-dialog');
     const body = $('task-dialog-body');
+    if (!polling && !dlg.open) {
+      inspectorOpener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+    }
     if (!polling) body.replaceChildren(el('p', { className: 'muted', text: 'Görev yükleniyor…' }));
     if (!dlg.open) dlg.showModal();
     try {
@@ -2163,6 +2176,8 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
       const [label, cls] = STATE_LABELS[task.state] || [task.state || '?', 'badge'];
       const meta = findRouteMeta(task.routeId);
       const eventLines = [...(task.events || [])].sort((a, b) => Date.parse(a.time) - Date.parse(b.time)).map(formatEventLine).filter(Boolean);
+      const timeoutText = task.timeoutSeconds > 0 ? durationLabel(task.timeoutSeconds * 1000) : 'Sınırsız';
+      const silentText = Number.isFinite(task.timing?.silentMs) ? ` · Son çıktıdan beri: ${durationLabel(task.timing.silentMs)}` : '';
       body.replaceChildren(...[
         el('div', { className: 'card-row' }, [
           el('div', { className: 'msg-model-stack' }, [
@@ -2173,6 +2188,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
           el('span', { className: `badge ${cls}`, text: label }),
         ]),
         timingCard(task),
+        el('div', { className: 'muted', text: `Zaman aşımı: ${timeoutText}${silentText}` }),
         el('div', { className: 'muted mono', text: `ID: ${task.id}` }),
         task.workspace ? el('div', { className: 'muted mono', text: `Klasör: ${task.workspace}` }) : null,
         task.error ? el('div', { className: 'error-box', text: cleanErrorMessage(task.errorDetail || task.error, task.error) }) : null,
@@ -2609,12 +2625,20 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
   // --- Main State Refresh ---
   let stateRequest = 0;
   let initialChatPending = false;
+  let loadedRemoteVersion = '';
   async function refreshState(openInitialChat = false) {
     const request = ++stateRequest;
     initialChatPending ||= openInitialChat;
     try {
       const data = await api('/r/state');
       if (request !== stateRequest) return;
+      if (data.remoteVersion) {
+        if (!loadedRemoteVersion) loadedRemoteVersion = data.remoteVersion;
+        else if (data.remoteVersion !== loadedRemoteVersion && !state.sending && !$('prompt-input')?.value.trim()) {
+          location.reload();
+          return;
+        }
+      }
       state.remoteVersion = data.remoteVersion || '';
       state.device = data.device || null;
       state.poolHealth = data.poolHealth || state.poolHealth;
@@ -2628,6 +2652,26 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
       state.favoriteFolders = data.favoriteFolders || [];
       state.recentFolders = data.recentFolders || [];
       state.workspaceRoots = data.workspaceRoots || [];
+      // Clear stale saved model/group for new chats when a route/model was disabled or removed from pools.
+      if (state.poolHealth?.status === 'ok' && !lastChatTurn(state.activeChat)) {
+        const sel = state.selection;
+        let changed = false;
+        if (sel.modelId) {
+          const stillPooled = state.pools.some(p => (p.models || []).some(m => m.modelId === sel.modelId && (!sel.routeId || m.routeId === sel.routeId)));
+          if (!stillPooled) {
+            sel.routeId = '';
+            sel.modelId = '';
+            sel.modelName = '';
+            sel.effort = '';
+            changed = true;
+          }
+        }
+        if (sel.group && !state.pools.some(p => p.id === sel.group)) {
+          sel.group = '';
+          changed = true;
+        }
+        if (changed) saveSelection();
+      }
       state.canPickNativeFolder = Boolean(data.canPickNativeFolder);
       state.devices = data.devices || [];
       state.tailscaleIp = data.tailscaleIp || null;
@@ -2918,11 +2962,6 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
   initMobileBackNavigation();
   bindEvents();
   updateSendButton();
-  void import('/web-transfer.js').then(({ mountWebTransfer }) => mountWebTransfer($('web-transfer'), {
-    getInfo: () => api('/r/web/providers'),
-    save: body => api('/r/web/import', { method: 'POST', body }),
-    currentWorkspace: () => state.activeChat?.workspace || '',
-  })).catch(error => { $('web-transfer').textContent = error.message; });
   void refreshState(true);
   const wakeSync = () => {
     if (document.hidden) return;

@@ -127,7 +127,7 @@ export function preferenceSaveConfig(base, draft, key) {
   return next;
 }
 
-const EFFORT_SUFFIX_RE = /-(?:low|medium|high|xhigh|max)$/i;
+const EFFORT_SUFFIX_RE = /-(?:none|minimal|low|medium|high|xhigh|max|ultra)$/i;
 const TR_SHORT_MONTHS = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
 
 // One display name per adapter for every surface (Settings, model cards, filters, notices, Remote).
@@ -683,7 +683,7 @@ export function effortShortLabel(value) {
   return ({ minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'XHigh', max: 'Max', ultra: 'Ultra', none: 'None' })[key] || (key && key !== 'default' ? key[0].toUpperCase() + key.slice(1) : '');
 }
 
-const EFFORT_ORDER = { minimal: 0, low: 1, medium: 2, high: 3, xhigh: 4, max: 5, ultra: 6 };
+const EFFORT_ORDER = { none: 0, minimal: 1, low: 2, medium: 3, high: 4, xhigh: 5, max: 6, ultra: 7 };
 export function sortEfforts(efforts = []) {
   const seen = new Set();
   const clean = [];
@@ -737,7 +737,7 @@ export function cleanModelDisplayName(modelId = '', rawName = '') {
   // Strip stacked trailing parenthetical effort/free tags: "(High)", "(Medium)", "(free)", "(Ücretsiz)".
   for (let i = 0; i < 4; i++) {
     const next = text
-      .replace(/\s*\((?:low|medium|high|xhigh|max|ultra|minimal|default|free|ücretsiz)\)\s*$/i, '')
+      .replace(/\s*\((?:none|minimal|low|medium|high|xhigh|max|ultra|default|free|ücretsiz)\)\s*$/i, '')
       .trim();
     if (next === text) break;
     text = next;
@@ -793,7 +793,7 @@ export function cleanModelDisplayName(modelId = '', rawName = '') {
 
 // Family names are navigation hints, not capability scores. Exact identities keep versions distinct.
 export function modelIdentity(id) {
-  return id.split('/').at(-1).toLowerCase().replace(/-(low|medium|high|xhigh|max)$/, '').replace(/(\d)[.](?=\d)/g, '$1-');
+  return id.split('/').at(-1).toLowerCase().replace(/-(none|minimal|low|medium|high|xhigh|max|ultra)$/, '').replace(/(\d)[.](?=\d)/g, '$1-');
 }
 export function modelFamily(id) {
   const key = modelIdentity(id);

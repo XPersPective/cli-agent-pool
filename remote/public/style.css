@@ -209,7 +209,23 @@
   .history-actions { margin: 0 0 12px; font-size: 13px; color: var(--text-muted); }
   .history-actions summary { padding: 10px 0; cursor: pointer; }
   .history-actions .inline-btn-group { display: flex; flex-wrap: wrap; }
-  .history-actions select { background: var(--bg-surface); color: var(--text); max-width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 6px; }
+  .history-actions select {
+    background-color: var(--bg-surface);
+    color: var(--text);
+    max-width: 100%;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 32px 6px 10px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    -webkit-appearance: none;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%238893a6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 5 3 3 3-3'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+  }
+  select::picker-icon { display: none; }
   #calls-list .call-duration { margin: 6px 0; }
   /* Sidebar */
   .sidebar-head {
@@ -976,11 +992,6 @@
     box-shadow: var(--shadow-sm);
   }
   .panel-card h3 { margin: 0 0 3px; font-size: 14.5px; }
-  #web-transfer { display: grid; gap: 12px; margin-top: 12px; }
-  #web-transfer .setting-field { display: grid; gap: 6px; min-width: 0; }
-  #web-transfer :is(input, select, textarea) { min-width: 0; width: 100%; padding: 8px; }
-  #web-transfer :is(a, button) { justify-self: start; }
-  #web-transfer p { margin: 0; overflow-wrap: anywhere; }
   .card-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   .muted { margin: 0; color: var(--text-muted); font-size: 12.5px; }
   .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
@@ -1497,10 +1508,18 @@
   .pool-mgmt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
   .pool-add-select {
     min-height: 28px;
-    padding: 0 8px;
+    padding: 0 28px 0 8px;
     border-radius: 7px;
     border: 1px solid var(--border-strong);
-    background: var(--bg-elevated);
+    background-color: var(--bg-elevated);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    -webkit-appearance: none;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%238893a6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 5 3 3 3-3'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 8px center;
     color: var(--text);
     font-size: 11.5px;
   }

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { PoolError } from './config.js';
-import { accountQuotaState, matchingQuotaWindows, cleanModelDisplayName, sortEfforts } from '../web/pool-state.js';
+import { accountQuotaState, activeQuotaWindows, matchingQuotaWindows, cleanModelDisplayName, sortEfforts } from '../web/pool-state.js';
 
 const page = { limit: z.number().int().min(1).max(40).default(12), offset: z.number().int().min(0).max(100000).default(0) };
 const kind = z.enum(['text', 'read', 'write']).optional();
@@ -13,6 +13,11 @@ export const catalogSchema = z.object({
 export const categoryQuerySchema = z.object({ group: z.string().min(1).max(64).optional(), kind, ...page }).strict();
 export const quotaOverviewSchema = z.object({ includeWindows: z.boolean().optional(), routeId: z.string().max(100).optional() }).strict();
 
+function windowResetMs(resetsAt) {
+  if (resetsAt == null || resetsAt === '') return NaN;
+  return typeof resetsAt === 'number' ? (resetsAt < 1e12 ? resetsAt * 1000 : resetsAt) : Date.parse(resetsAt);
+}
+
 // Cached per-connection status for quick agent checks; never invokes a CLI.
 export function quotaOverview(pool, input = {}) {
   const request = quotaOverviewSchema.parse(input);
@@ -20,14 +25,17 @@ export function quotaOverview(pool, input = {}) {
   if (request.routeId && !routes.length) throw new PoolError('NOT_FOUND', 'Bağlantı bulunamadı veya kapalı.');
   const models = pool.pooledModels().filter(m => m.enabled);
   const duplicateRoutes = typeof pool.duplicateRouteMap === 'function' ? pool.duplicateRouteMap() : new Map();
+  const now = Date.now();
   const connections = routes.map(route => {
     const q = pool.store.quota(route.id);
     const duplicateOf = duplicateRoutes.get(route.id) || null;
-    const windows = (q?.windows || []).filter(w => Number.isFinite(w.remainingPercent));
-    const tightest = [...windows].sort((a, b) => a.remainingPercent - b.remainingPercent)[0];
+    const windows = activeQuotaWindows(q?.windows, now).filter(w => Number.isFinite(w.remainingPercent));
+    // Never misrepresent a single model's depleted window (e.g. Argon 0%) as the whole account's balance.
+    const accountLevelWindows = q?.scope === 'model' ? windows.filter(w => !w.models?.length) : windows;
+    const tightest = [...accountLevelWindows].sort((a, b) => a.remainingPercent - b.remainingPercent)[0];
     let status = duplicateOf ? 'duplicate_account' : (q?.status || 'unknown');
     if (!duplicateOf && q?.scope === 'model' && ['available', 'rate_limited'].includes(status) && windows.length) {
-      status = accountQuotaState(windows) === 'quota_exhausted' ? 'rate_limited' : 'available';
+      status = accountQuotaState(windows, now) === 'quota_exhausted' ? 'rate_limited' : 'available';
     }
     return { routeId: route.id, accountLabel: accountLabelOf(pool, route.id), adapter: route.adapter, billing: route.billing,
       ...(route.profile ? { account: route.profile } : {}), ...(q?.email || route.email ? { email: q?.email || route.email } : {}),
@@ -36,7 +44,7 @@ export function quotaOverview(pool, input = {}) {
       status,
       ...(q?.scope ? { scope: q.scope } : {}),
       ...(tightest ? { remainingPercent: tightest.remainingPercent, resetsAt: tightest.resetsAt ?? null } : {}),
-      ...(q ? { observedAt: q.observedAt, stale: Date.now() - Date.parse(q.observedAt) >= 60000 } : {}),
+      ...(q ? { observedAt: q.observedAt, stale: Boolean(q.stale) || (now - Date.parse(q.observedAt) >= 60000) } : {}),
       ...(request.routeId || request.includeWindows ? { windows: windows.map(w => ({ name: w.name, remainingPercent: w.remainingPercent, resetsAt: w.resetsAt ?? null, ...(w.models?.length ? { models: w.models } : {}) })) } : {}) };
   });
   return { total: connections.length, connections, live: 'pool_get_quotas {routeId} or GET /api/quotas/<routeId>?live=1' };
@@ -45,14 +53,21 @@ export function quotaOverview(pool, input = {}) {
 function quotaSummary(pool, model) {
   const q = pool.store.quota(model.routeId);
   if (!q) return { status: 'unknown' };
-  const applicable = matchingQuotaWindows(q, model.id).filter(w => Number.isFinite(w.remainingPercent));
+  const now = Date.now();
+  const applicable = matchingQuotaWindows(q, model.id, now)
+    .filter(w => Number.isFinite(w.remainingPercent))
+    .filter(w => {
+      if (w.remainingPercent > 0) return true;
+      const reset = windowResetMs(w.resetsAt);
+      return !(Number.isFinite(reset) && reset <= now);
+    });
   const tightest = applicable.sort((a, b) => a.remainingPercent - b.remainingPercent)[0];
   let status = q.status;
   if (q.scope === 'model' && ['available', 'rate_limited'].includes(status)) {
     status = !tightest ? 'unknown' : tightest.remainingPercent <= 0 ? 'rate_limited' : 'available';
   }
   return { status, ...(tightest ? { remainingPercent: tightest.remainingPercent, resetsAt: tightest.resetsAt ?? null } : {}),
-    observedAt: q.observedAt, stale: Date.now() - Date.parse(q.observedAt) >= 60000 };
+    observedAt: q.observedAt, stale: Boolean(q.stale) || (now - Date.parse(q.observedAt) >= 60000) };
 }
 // routeId stays the internal key; accountLabel is the identity the owner recognizes.
 export function accountLabelOf(pool, routeId) {

@@ -226,7 +226,7 @@ export function antigravityModelWindows(body) {
   for (const [name, model] of rows) {
     const fraction = model?.quotaInfo?.remainingFraction;
     if (typeof name !== 'string' || typeof fraction !== 'number' || !Number.isFinite(fraction) || /^(tab|chat)_/.test(name)) continue; // internal IDE features, not models
-    const id = name.replace(/-(low|medium|high|xhigh|max)$/, '');
+    const id = name.replace(/-(none|minimal|low|medium|high|xhigh|max|ultra)$/, '');
     const remainingPercent = percent(fraction * 100);
     if (remainingPercent == null) continue;
     const window = { name: id, remainingPercent, resetsAt: isoTime(model.quotaInfo.resetTime), models: [id] };

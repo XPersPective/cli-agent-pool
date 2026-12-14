@@ -195,12 +195,18 @@
   input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; border-color: var(--accent); box-shadow: var(--ring); background-color: var(--raised); }
   select {
     cursor: pointer;
-    padding-right: 30px;
+    height: var(--control-h);
+    padding-right: 34px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    -webkit-appearance: none;
     appearance: none;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%238893a6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 5 3 3 3-3'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: right 10px center;
   }
+  select::picker-icon { display: none; }
   select:hover, select:focus-visible {
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23c3ccdb' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 5 3 3 3-3'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
@@ -527,7 +533,7 @@
     background: color-mix(in oklab, var(--surface) 96%, transparent);
     backdrop-filter: blur(12px);
   }
-  .panel-heading select { width: auto; max-width: 200px; }
+  .panel-heading select { width: auto; max-width: 245px; }
   .pool-area > .panel-heading > select, .catalog-controls { margin-left: auto; }
   .catalog-controls { display: flex; gap: 6px; min-width: 0; flex-wrap: wrap; align-items: center; }
   #open-category-dialog { min-height: var(--control-h); padding: 0 11px; font-size: 12.5px; white-space: nowrap; background: var(--accent-softer); border-color: color-mix(in oklab, var(--accent) 30%, transparent); color: var(--accent); }
@@ -782,6 +788,7 @@
   .model-footer .setting-field { display: block; flex: 1; max-width: 190px; }
   .model-footer .setting-field > span, .membership-row .setting-field > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .model-footer select, .model-footer button { min-height: var(--control-h-sm); font-size: 12.5px; }
+  .model-footer select { height: var(--control-h-sm); }
   .model-footer .model-memberships { font-size: 11.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .model-actions { display: flex; gap: 6px; justify-content: flex-end; margin-left: auto; }
   .model-actions button { min-height: var(--control-h-sm); padding: 0 10px; font-size: 12.5px; }
@@ -799,6 +806,7 @@
   .model-card.is-active .model-call { color: var(--info) !important; }
 
   .model-connection { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; font-size: 11.5px; color: var(--muted); }
+  .model-connection-actions { display: inline-flex; align-items: center; gap: 4px; flex-wrap: nowrap; }
   .model-connection small { display: inline; }
   .model-connection button { min-height: 26px; padding: 0 8px; font-size: 11.5px; font-weight: 500; border-color: transparent; background: transparent; box-shadow: none; color: var(--accent); }
   .model-connection button:hover:not(:disabled) { border-color: var(--border); background: var(--accent-soft); }
@@ -1153,6 +1161,7 @@
   .settings-tool-tab.selected .badge { background: color-mix(in oklab, var(--accent-text) 16%, transparent); border-color: transparent; color: var(--accent-text); }
   .settings-tool-tab.has-issue:not(.selected) { border-color: color-mix(in oklab, var(--danger) 55%, var(--border)); }
 
+  .settings-tool-wrap { position: relative; }
   .settings-tool-card {
     border: 1px solid var(--border);
     border-radius: var(--r-lg);
@@ -1171,6 +1180,17 @@
     list-style: none;
     user-select: none;
   }
+  .settings-tool-header.has-add-account { padding-right: 132px; }
+  .settings-tool-add {
+    position: absolute;
+    top: 8px;
+    right: 14px;
+    min-height: 30px;
+    padding: 0 11px;
+    font-size: 12.5px;
+    z-index: 1;
+  }
+  .detail-recovery-actions { margin-top: 4px; }
   .settings-tool-header::-webkit-details-marker { display: none; }
   .settings-tool-header:hover { background: color-mix(in oklab, var(--text) 3%, transparent); }
   .settings-tool-chevron::before {
@@ -1401,15 +1421,18 @@
     main { padding: var(--s-3) var(--s-3) var(--s-2); gap: 10px; }
     .pool-area, .catalog-panel { padding: var(--s-3); border-radius: var(--r-md); }
     .catalog-panel > .panel-heading, .pool-area > .panel-heading { position: static; margin: 0; padding: 0; border-radius: 0; background: transparent; backdrop-filter: none; }
-    .panel-heading select, .catalog-controls select { max-width: 160px; }
-    .pool-view-tools { gap: 6px; }
+    .panel-heading select, .catalog-controls select { max-width: none; flex: 1 1 100%; }
+    .pool-view-tools { gap: 6px; justify-content: flex-start; }
+    .pool-view-tools > .hint { flex-basis: 100%; margin-right: 0; }
+    .pool-view-tools select { flex: 1 1 100%; max-width: none; }
     .model-card:not(.is-mini) .model-call { max-width: 100%; white-space: normal; line-height: 1.4; }
     .topbar .topbar-btn { padding-inline: 7px; }
     .topbar .header-actions { flex-basis: 100%; justify-content: space-between; }
     .group-card { min-width: 0; }
     .catalog-search-row > input[type=search] { min-width: 0; flex-basis: 100%; }
     .calls-filters, .routes-filters { width: 100%; }
-    .calls-filters input[type=search], .routes-filters input[type=search], .calls-filters select, .routes-filters select { flex: 1; width: auto; min-width: 140px; max-width: none; }
+    .calls-filters input[type=search], .routes-filters input[type=search] { flex: 1 1 100%; width: 100%; min-width: 0; max-width: none; }
+    .calls-filters select, .routes-filters select { flex: 1 1 100%; width: 100%; min-width: 0; max-width: none; }
     .batch-bar { margin-left: 0; }
     .call-row { flex-direction: column; align-items: stretch; }
     .call-row > .actions { align-self: flex-end; }
