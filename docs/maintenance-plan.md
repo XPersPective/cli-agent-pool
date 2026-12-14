@@ -2,6 +2,14 @@
 
 Bu dosya projenin **tek gerçek kaynağıdır** (Project Brain kullanılmaz). Her anlamlı adımdan sonra güncellenir; ilgili kod değişikliğiyle aynı commit'te taşınır.
 
+## 14 Aralık 2026 • OpenCode kaldırılan model emekliliği ve hata ayrıntısı temizliği (2.40.3)
+
+`opencode-local` (`billing: free_credits`) rotasında sağlayıcının kaldırdığı `opencode/minimax-m3.1-flash-free` modeli havuzda etkin kalıp çağrılarda `MODEL_UNAVAILABLE` üretiyordu ve hata ayrıntısı `.slice(-600)` yüzünden gerçek `ProviderModelNotFoundError` yerine yalnızca Bun yığın izini (`B:/~BUN/root/...`) gösteriyordu.
+
+- [x] O1 • [adapters.js](../src/adapters.js) `opencodeCatalog`/`routeCatalog` canlı liste için `authoritative` bayrağı ekler (yerel yedek düşüşte `authoritative: false`), `mergeCatalogModelsInto` özel API (`route.api`) veya şablon (`argsTemplate`) olmayan tüm native `opencode` rotalarında (`free_credits`, `token_plan`, `subscription`, `free`) canlı katalogdan kaybolan modelleri `catalogAvailable: false` olarak işaretler.
+- [x] O2 • `cleanStderrDiagnostic` eklendi: OpenCode `level=ERROR ... error="..." cause="..."` kayıtlarından gerçek hata mesajını çıkarıp Bun/JS yığın izini atarak `detail` içinde `ProviderModelNotFoundError: Model not found: ... Did you mean: ...` metnini korur.
+- [x] O3 • [provider-compatibility.test.js](../test/provider-compatibility.test.js) regresyon testi eklendi; tam `npm test` **330/330**, `npm run check`, `npm run secrets` (128 dosya) ve `npm audit` (0 açık) geçti.
+
 ## 14 Aralık 2026 • Uzun süren görev dayanıklılığı, canlılık ve temiz iptal (2.40.2)
 
 Harici istemcilerden (`POST /api/tasks`, takip uçları ve MCP) başlatılan uzun süren metin/sohbet/tasarım görevleri için gizli zaman aşımı taraması, canlı `agy` (`gemini-4-hydrogen-medium`, `kind: "text"`, `mode: "response"`) sessiz bekleme incelemesi ve temiz iptal denetimi tamamlandı.
@@ -80,8 +88,8 @@ Yayın kapısı §2'deki dört komut, hızlı sentetik sınamalar, ücretsiz sab
 ## 1. Özet
 
 - **Ürün:** Yerel, kimliği doğrulanmış AI CLI'larını (Codex, Claude, Antigravity, Qoder, Qwen, ZCode, MiniMax, Kimi, OpenCode vb.) tek görev havuzunda toplayan bağımsız yerel servis; HTTP API + MCP (stdio), masaüstü panel (`web/`), mobil/masaüstü Remote PWA (`remote/`), web sohbet/tarayıcı aktarımı, ajan/director yönlendirmesi.
-- **Sürüm:** 2.40.2.
-- **Sürüm kapsamı:** Sınırsız görev / takip zaman aşımı sözleşmesi (`agy --print-timeout 0`, `pool_follow_up` `timeoutSeconds`), canlılık ve düşünme/yanıt ilerleme telemetrisi (`timing.silentMs`, SSE 15 sn güncellemesi, panel süreç/zaman aşımı bilgisi), anında `starting` iptali ve artımlı akış tamponu.
+- **Sürüm:** 2.40.3.
+- **Sürüm kapsamı:** Native OpenCode rotalarında kaldırılan modellerin katalog yenilemede otomatik `catalogAvailable: false` olarak emekliye ayrılması ve OpenCode/Bun yapısal hata ayrıntısından yığın izinin ayıklanması.
 - **Tek cümlelik hedef:** Servis 7/24 kesintisiz ve sağlıklı çalışsın; verilen görevler gerçekten ve güvenilir şekilde tamamlansın; hesap/giriş kalıcılığı sağlam olsun; panel/remote/web/API/MCP/dokümanlar tek gerçek kaynağa hizalı ve tekrarsız olsun.
 
 ## 2. Kalıcı Mimari Kurallar (Değişmezler)

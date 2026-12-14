@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { buildArguments, classifyFailure, execute, quota, checkAuth, qwenAuthStatus, qwenLiveAuth, assertZcodePlanSelection } from '../src/adapters.js';
+import { buildArguments, classifyFailure, cleanStderrDiagnostic, execute, mergeCatalogModels, quota, checkAuth, qwenAuthStatus, qwenLiveAuth, assertZcodePlanSelection } from '../src/adapters.js';
 import { redact } from '../src/config.js';
 import { taskKinds } from '../web/capabilities.js';
 
@@ -209,4 +209,57 @@ test('Qwen live auth checks the selected provider endpoint and never returns the
   let sent = false;
   const insecure = await qwenLiveAuth(home, {}, 'qwen3.8-max', home, async () => { sent = true; return { status: 200 }; });
   assert.equal(insecure.status, 'unknown'); assert.equal(insecure.auth, 'credentials_present'); assert.equal(sent, false);
+});
+
+test('OpenCode structured stderr surfaces ProviderModelNotFoundError without Bun stack frames and native non-free routes retire vanished models', async t => {
+  const bunTrace = 'timestamp=2026-12-14T00:12:08.820Z level=ERROR run=5a8e2416 message=failed ref=err_705f4219 error="ProviderModelNotFoundError: Model not found: opencode/minimax-m3.1-flash-free. Did you mean: deepseek-v4.1-flash-free, hy4-flash-free?" cause="ProviderModelNotFoundError: Model not found\\n    at SessionPrompt.getModel (B:/~BUN/root/chunk-4mj21eew.js:50:11031)\\n    at SessionPrompt.run (B:/~BUN/root/chunk-4mj21eew.js:50:14576)\\n    at SessionRunState.ensureRunning (B:/~BUN/root/chunk-4mj21eew.js:50:14545)\\n    at SessionPrompt.loop (B:/~BUN/root/chunk-4mj21eew.js:50:9849)\\n    at SessionPrompt.prompt (B:/~BUN/root/chunk-gvydxpbh.js:6:11717)\\n    at extraFrame (B:/~BUN/root/chunk-extra.js:99:12345)"';
+  const cleaned = cleanStderrDiagnostic(bunTrace);
+  assert.match(cleaned, /^ProviderModelNotFoundError: Model not found: opencode\/minimax-m3\.1-flash-free/);
+  assert.doesNotMatch(cleaned, /B:\/~BUN|SessionPrompt\.run/);
+
+  const { root, executable } = fixture(t, [
+    `console.log(JSON.stringify({ type: 'error', sessionID: 'ses_1', error: { name: 'UnknownError', data: { message: 'Unexpected server error.' } } }));`,
+    `console.error(${JSON.stringify(bunTrace)});`,
+    'process.exitCode = 1;',
+  ].join('\n'));
+  const outcome = await execute(
+    { id: 'opencode-local', adapter: 'opencode', billing: 'free_credits', executable },
+    { id: 'opencode/minimax-m3.1-flash-free', billing: 'free_credits' },
+    { kind: 'text', mode: 'response', prompt: 'hi', workspace: root, timeoutSeconds: 5 },
+    python,
+    () => {},
+    root,
+  ).done;
+  assert.equal(outcome.error, 'MODEL_UNAVAILABLE');
+  assert.match(outcome.detail, /ProviderModelNotFoundError: Model not found: opencode\/minimax-m3\.1-flash-free/);
+  assert.doesNotMatch(outcome.detail, /SessionPrompt\.run|B:\/~BUN/);
+
+  // Native OpenCode route with billing=free_credits retires disappeared models on authoritative catalog refresh.
+  const nativeRoute = {
+    id: 'opencode-local',
+    adapter: 'opencode',
+    billing: 'free_credits',
+    models: [
+      { id: 'opencode/minimax-m3.1-flash-free', alias: 'MiniMax M3.1 Flash Free', group: 'medium', memberships: [{ group: 'medium', effort: 'medium' }], efforts: ['medium'], kinds: ['text', 'read', 'write'] },
+      { id: 'opencode/hy4-flash-free', alias: 'Hy4 Flash Free', group: 'free', memberships: [{ group: 'free' }], efforts: ['high'], kinds: ['text', 'read', 'write'] },
+    ],
+  };
+  mergeCatalogModels(nativeRoute, { authoritative: false, models: [{ id: 'opencode/hy4-flash-free', name: 'Hy4 Flash Free', free: true, efforts: ['high'] }] });
+  assert.equal(nativeRoute.models.find(m => m.id === 'opencode/minimax-m3.1-flash-free').catalogAvailable, undefined, 'fallback catalog must not retire models');
+
+  mergeCatalogModels(nativeRoute, { authoritative: true, models: [{ id: 'opencode/hy4-flash-free', name: 'Hy4 Flash Free', free: true, efforts: ['high'] }] });
+  assert.equal(nativeRoute.models.find(m => m.id === 'opencode/minimax-m3.1-flash-free').catalogAvailable, false, 'authoritative native OpenCode catalog must retire vanished models even on free_credits routes');
+  assert.deepEqual(nativeRoute.models.find(m => m.id === 'opencode/minimax-m3.1-flash-free').memberships, [{ group: 'medium', effort: 'medium' }]);
+  assert.equal(nativeRoute.models.find(m => m.id === 'opencode/hy4-flash-free').catalogAvailable, undefined);
+
+  // Custom OpenAI-compatible API routes (route.api set) keep manually added models untouched.
+  const apiRoute = {
+    id: 'custom-api',
+    adapter: 'opencode',
+    billing: 'paid_api',
+    api: { protocol: 'openai', baseUrl: 'https://api.example.com/v1' },
+    models: [{ id: 'custom-model', alias: 'Custom', group: 'high', kinds: ['text'] }],
+  };
+  mergeCatalogModels(apiRoute, { authoritative: true, models: [{ id: 'other-model', name: 'Other', efforts: [] }] });
+  assert.equal(apiRoute.models.find(m => m.id === 'custom-model').catalogAvailable, undefined);
 });

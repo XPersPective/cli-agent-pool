@@ -1040,6 +1040,19 @@ export function extractSessionId(adapter, event) {
   return trimmed && SESSION_ID_PATTERN.test(trimmed) ? trimmed : '';
 }
 
+export function cleanStderrDiagnostic(stderr) {
+  const raw = String(stderr || '').trim();
+  if (!raw) return '';
+  // OpenCode structured logs place the real error before a long escaped Bun stack trace in `cause="..."`.
+  const logErrors = [...raw.matchAll(/(?:^|\s)level=ERROR\b[^\r\n]*?\berror="((?:\\.|[^"\\])+)"/g)]
+    .map(match => match[1].replace(/\\"/g, '"').replace(/\\n/g, ' ').replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  if (logErrors.length) return logErrors.at(-1);
+  // Strip trailing JS/Bun stack frames (`at fn (file:line:col)`) when a real error precedes them.
+  const withoutStack = raw.replace(/(?:\\n|\r?\n)\s*at\s+[^\r\n]+/g, '').trim();
+  return withoutStack || raw;
+}
+
 export function execute(route, model, task, python, progress, directory = dataDirectory(), context = null) {
   task = { ...task, prompt: taskPrompt(task, context) };
   let answer = '';
@@ -1252,7 +1265,9 @@ export function execute(route, model, task, python, progress, directory = dataDi
         failureText = result.output;
       }
       // Keep a short redacted vendor message so the calls screen can explain a failure.
-      let detail = redact(`${failureText} ${result.stderr} ${sawResult ? '' : rawLines.join('\n')}`.replace(/\s+/g, ' ').trim()).slice(-600);
+      const cleanedStderr = cleanStderrDiagnostic(result.stderr);
+      const combinedDetail = redact(`${cleanedStderr ? `${cleanedStderr} ${failureText}` : `${failureText} ${result.stderr}`} ${sawResult ? '' : rawLines.join('\n')}`.replace(/\s+/g, ' ').trim());
+      let detail = cleanedStderr ? combinedDetail.slice(0, 600) : combinedDetail.slice(-600);
       if (!detail && exitCode !== 0 && lastStepSummary) {
         detail = redact(`CLI beklenmedik şekilde sonlandı (çıkış kodu ${exitCode}). Son aktif adım: ${lastStepSummary}`).slice(0, 600);
       }
@@ -1321,7 +1336,7 @@ export async function opencodeCatalog(route, cwd, python, directory = dataDirect
   // route limit; otherwise free OpenRouter models near the end stay mislabeled
   // as paid_api and never become eligible for the free pool.
   const prioritized = [...models.filter(model => model.free), ...models.filter(model => !model.free)];
-  return { connection: route.id, models: prioritized.slice(0, MAX_ROUTE_MODELS), nextCursor: null };
+  return { connection: route.id, models: prioritized.slice(0, MAX_ROUTE_MODELS), authoritative: prioritized.length <= MAX_ROUTE_MODELS, nextCursor: null };
 }
 
 export async function claudeCatalog(route, cwd, python, directory = dataDirectory()) {
@@ -1389,7 +1404,7 @@ function mergeCatalogModelsInto(route, catalog, filters, options = {}) {
   }
   // Only authoritative live catalogs retire models; a disappeared model is kept (with its
   // memberships) and marked unavailable. Manually added models on API/paid routes stay usable.
-  if (catalog.models.length > 0 && (authoritativeCatalogAdapters.has(route.adapter) || (route.adapter === 'opencode' && route.billing === 'free'))) {
+  if (catalog.models.length > 0 && (authoritativeCatalogAdapters.has(route.adapter) || (route.adapter === 'opencode' && !route.api && !route.argsTemplate?.length && route.billing !== 'paid_api' && catalog.authoritative !== false))) {
     const available = new Set(catalog.models.flatMap(item => [item.id, ...(item.aliases || []), ...Object.values(item.variants || {})]));
     for (const model of route.models) {
       if (!available.has(model.id)) model.catalogAvailable = false;
@@ -1527,10 +1542,10 @@ export async function routeCatalog(route, cwd, python, directory = dataDirectory
           merged.push({ id: item.id, name: item.alias, free: Boolean(item.free), efforts: item.efforts || [], defaultEffort: null });
         }
       }
-      return { connection: route.id, models: merged.slice(0, MAX_ROUTE_MODELS), nextCursor: null };
+      return { connection: route.id, models: merged.slice(0, MAX_ROUTE_MODELS), authoritative: live.authoritative !== false && merged.length <= MAX_ROUTE_MODELS, nextCursor: null };
     } catch {
       const fallback = localModelsFor(route.adapter, profileHome(route, directory));
-      return { connection: route.id, models: fallback.map(m => ({ id: m.id, name: m.alias, free: Boolean(m.free), efforts: m.efforts || [], defaultEffort: null })), nextCursor: null };
+      return { connection: route.id, models: fallback.map(m => ({ id: m.id, name: m.alias, free: Boolean(m.free), efforts: m.efforts || [], defaultEffort: null })), authoritative: false, nextCursor: null };
     }
   }
   const routeHome = route.profile && (route.adapter === 'codex' || route.adapter === 'claude') ? profileDirectory(route, directory) : profileHome(route, directory);
