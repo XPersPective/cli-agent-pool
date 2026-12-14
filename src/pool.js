@@ -82,7 +82,7 @@ export class Pool {
     this.persistIdentity = dependencies.persistIdentity === true;
     this.defaultIdleTimeoutSeconds = dependencies.defaultIdleTimeoutSeconds ?? 0;
     if (!Number.isInteger(this.defaultIdleTimeoutSeconds) || this.defaultIdleTimeoutSeconds < 0 || this.defaultIdleTimeoutSeconds > 86400) throw new TypeError('defaultIdleTimeoutSeconds must be between 0 and 86400');
-    this.authCacheTtlMs = dependencies.authCacheTtlMs ?? (dependencies.checkAuth ? 0 : 60_000);
+    this.authCacheTtlMs = dependencies.authCacheTtlMs ?? (dependencies.checkAuth ? 0 : 300_000);
     this.verifiedAuth = new Map();
     this.active = new Map();
     this.freeMemory = dependencies.freeMemory || freemem;
@@ -220,11 +220,14 @@ export class Pool {
     };
     const rejected = new Map();
     const duplicateRoutes = this.duplicateRouteMap();
-    const sourceModels = request.group
+    const rawSourceModels = request.group
       ? this.models().filter(model => model.group === request.group)
       : options.allowCatalog
         ? this.catalogModels()
         : this.pooledModels();
+    const sourceModels = options.allowCatalog
+      ? rawSourceModels
+      : rawSourceModels.filter(model => model.enabled);
     const matches = sourceModels.filter(model => {
       if ((request.routeId && model.routeId !== request.routeId) || (request.modelId && model.id !== request.modelId) || (request.group && model.group !== request.group)) return false;
       if (!request.routeId && duplicateRoutes.has(model.routeId)) return false;
@@ -367,16 +370,22 @@ export class Pool {
         }
         continue;
       }
-      if (allowStaleRefresh && cached && (age < 60_000 || pinned)) {
-        // No numeric quota for free Zen in an informational snapshot.
-        // Maintenance refreshes provider inventory and stats outside the request.
-        const route = this.routeFor({ routeId: id });
-        if (pinned && route.adapter === 'opencode' && !route.api && !route.argsTemplate?.length &&
-            request.modelId.startsWith('opencode/') && candidates[0].billing === 'free' &&
-            cached.informational && ['available', 'unknown'].includes(cached.status) && !cached.windows?.length &&
-            !cached.stale && !cached.networkError && age < 600_000) continue;
-        // Use valid/pinned cached quota immediately (0 ms) and refresh in background if >15s old.
-        if (age >= 15_000) void this.getQuota(id).catch(() => {});
+      if (allowStaleRefresh && cached) {
+        // Free/local informational routes carry no numeric quota windows; background maintenance
+        // owns their inventory refresh so task admission never spawns extra subprocesses.
+        const isFreshInformational = Boolean(
+          cached.informational
+          && ['available', 'unknown'].includes(cached.status)
+          && !cached.windows?.length
+          && !cached.stale
+          && !cached.networkError
+          && age < 600_000,
+        );
+        // Use any non-blocked cached snapshot immediately (0 ms admission wait); refresh numeric
+        // quotas asynchronously in the background when aged >= 60s (or >= 15s for pinned routes).
+        if (!isFreshInformational && age >= (pinned ? 15_000 : 60_000)) {
+          void this.getQuota(id).catch(() => {});
+        }
         continue;
       }
       toAwait.push(this.getQuota(id));
@@ -900,6 +909,7 @@ export class Pool {
     } catch (error) {
       try {
         if (error instanceof PoolError && error.code === 'AUTH_REQUIRED') {
+          this.verifiedAuth.clear();
           const previous = this.store.quota(route.id);
           this.store.saveQuota(route.id, {
             connection: route.id, adapter: route.adapter, billing: route.billing,

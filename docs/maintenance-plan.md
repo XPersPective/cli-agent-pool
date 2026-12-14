@@ -1,19 +1,20 @@
 # CLI Agent Pool — Bakım Planı (Tek Gerçek Kaynak)
 
-Bu dosya projenin güncel durumunu ve bekleyen iş kuyruğunu tutar (Project Brain kullanılmaz). Tamamlanan eski sürüm kayıtları Git geçmişinde ve etiketlerde (`v1.0.0`–`v2.41.3`) saklanır; dosya token tasarrufu için yalnızca güncel ve eyleme dönük bilgileri içerir.
+Bu dosya projenin güncel durumunu ve bekleyen iş kuyruğunu tutar (Project Brain kullanılmaz). Tamamlanan eski sürüm kayıtları Git geçmişinde ve etiketlerde (`v1.0.0`–`v2.42.0`) saklanır; dosya token tasarrufu için yalnızca güncel ve eyleme dönük bilgileri içerir.
 
 ## Güncel Durum
 
-- **Yayınlı sürüm:** `v2.41.3` (`cd5ed9a`, 14 Aralık 2026) — yerel Pool (`127.0.0.1:43127`) ve Remote PWA (`127.0.0.1:43128`) güncel ve sağlıklı.
-- **Son doğrulama:** `npm test` **339/339** (0 başarısız, 0 atlanan), `npm run check`, `npm run secrets`, `npm audit` (0 açık), `impeccable detect --json --changed` (`[]` — 0 bulgu).
+- **Yayınlı sürüm:** `v2.42.0` (14 Aralık 2026) — yerel Pool (`127.0.0.1:43127`) ve Remote PWA (`127.0.0.1:43128`) güncel ve sağlıklı.
+- **Son doğrulama:** `npm test` **344/344** (0 başarısız, 0 atlanan), `npm run check`, `npm run secrets`, `npm audit` (0 açık), `impeccable detect --json --changed` (`[]` — 0 bulgu), tarayıcı görsel doğrulaması (`1440×900` & `390×844`, Koyu & Açık, 0 konsol/ağ hatası).
 - **Tek kaynak sözleşmeleri:**
-  - Mimari & sınırlar: [docs/architecture.md](architecture.md), [docs/agent-api.md](agent-api.md), [docs/errors.md](errors.md)
+  - Mimari & sınırlar: [docs/architecture.md](architecture.md), [docs/agent-api.md](agent-api.md), [docs/errors.md](errors.md), [skills/cli-agent-pool/SKILL.md](../skills/cli-agent-pool/SKILL.md)
   - UI tasarım sistemi: [PRODUCT.md](../PRODUCT.md), [DESIGN.md](../DESIGN.md), [web/tokens.css](../web/tokens.css) (Pool ve Remote tarafından `/tokens.css` olarak paylaşılır)
-  - Paylaşılan UI durum/efor/kota mantığı: [web/pool-state.js](../web/pool-state.js), [web/categories.js](../web/categories.js)
-- **Son teslim edilen ana yetenekler (`v2.40.1`–`v2.41.3`):**
-  - Sabit `conversationId` ile oturum sürekliliği; varsayılan sınırsız görev süresi (`timeoutSeconds: 0`), canlılık takibi ve temiz süreç-ağacı iptali.
-  - Yalnız GitHub semver etiketlerine (`vX.Y.Z`) dayalı otomatik / tek tıkla güncelleme ve kilit-güvenli yeniden başlatma.
-  - Pool-only yetki duvarı, `scope: "model"` kota doğruluğu, 8 düzeyli efor sıralaması (`none..ultra`), kullanılmayan web aktarımı yüzeyinin tam temizliği ve `DESIGN.md` + `web/tokens.css` UI standardizasyonu.
+  - Paylaşılan UI durum/efor/kota/oturum mantığı: [web/pool-state.js](../web/pool-state.js), [web/categories.js](../web/categories.js)
+- **Son teslim edilen ana yetenekler (`v2.40.1`–`v2.42.0`):**
+  - Sıfır sızıntılı devre dışı bağlantı izolasyonu (kapalı hesap/araç havuz, katalog, gizlenenler, API/MCP/Remote ve `NO_ROUTE` çıktılarından tamamen dışlanır; ayarlar ve üyelikler korunur).
+  - Harici API görev başlatma gecikmesi giderildi (`selectLive` önbellekten 0 ms kabul, bilgi amaçlı yerel rotalarda gereksiz alt süreç yok, 5 dk `authCacheTtlMs`, metin/yanıt görevlerinde 2.5 sn `postResultExitMs`).
+  - `conversationId` bazlı çok turlu oturum gruplaması (aktif ve tamamlanmış çağrılar için Pool ve Remote `Çağrılar` ekranında), kompakt token-verimli `SKILL.md` ve `API rehberi`.
+  - Sabit `conversationId` ile oturum sürekliliği; varsayılan sınırsız görev süresi (`timeoutSeconds: 0`), canlılık takibi, temiz süreç-ağacı iptali, GitHub semver etiketli otomatik güncelleme ve `DESIGN.md` UI standardizasyonu.
 
 ## Bekleyen Kuyruk Görevleri
 

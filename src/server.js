@@ -85,6 +85,8 @@ export function poolTools(pool, caller = {}) {
   }, false);
   register('pool_resolve_task', 'Owner: release an inspected stopped review lock without reverting files.', { taskId: z.string().uuid(), reviewed: z.literal(true), note: z.string().trim().min(1).max(600) }, input => { owner(); return pool.resolveInspected(input); }, false);
   register('pool_get_quotas', 'Query vendor quota through the installed CLI. Unsupported quotas remain unknown.', { routeId: z.string() }, async ({ routeId }) => {
+    const route = pool.config.routes.find(r => r.id === routeId);
+    if (!route || !route.enabled) throw new PoolError('NOT_FOUND', 'Bağlantı bulunamadı.');
     // The Google verification link is for the owner's panel only, never for agents.
     const { verificationUrl, ...snapshot } = await pool.getQuota(routeId);
     return { ...snapshot, routeId, accountLabel: accountLabelOf(pool, routeId) };

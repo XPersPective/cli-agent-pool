@@ -1,4 +1,4 @@
-import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatAccountQuotaGroups, formatObservedAgo, timingCard, timingSummary, durationLabel, lastChatTurn, chatSelection, sessionLabel } from '/pool-state.js';
+import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatAccountQuotaGroups, formatObservedAgo, timingCard, timingSummary, durationLabel, lastChatTurn, chatSelection, sessionLabel, groupTasksByConversation } from '/pool-state.js';
 
 (() => {
   'use strict';
@@ -66,6 +66,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
       includeContext: true,
     },
     collapsedPools: new Set(),
+    openCallSessions: new Map(),
     poolSubtab: 'pools', // 'pools' | 'catalog' | 'quotas'
     poolsSearch: '',
     poolsToolFilter: 'all',
@@ -1294,7 +1295,74 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
     }
   }
 
-  // --- Calls View (with Clear History + Delete Individual Call + Tool/Subscription Pills) ---
+  // --- Calls View (Grouped by Conversation Session, with Clear History + Delete + Pills) ---
+  function buildRemoteCallBody(task, { turnNumber = 0, totalTurns = 1 } = {}) {
+    const [label, cls] = STATE_LABELS[task.state] || [task.state || '?', 'badge'];
+    const active = !TERMINAL_STATES.has(task.state);
+    const subName = subscriptionText(task);
+    const convShort = (task.conversationId || '').slice(0, 8);
+    return [
+      el('div', { className: 'card-row' }, [
+        el('div', { className: 'call-item-main' }, [
+          el('div', { className: 'msg-model-stack' }, [
+            totalTurns > 1 ? el('span', { className: 'badge session-turn-badge', text: `Tur ${turnNumber}` }) : null,
+            el('strong', { text: cleanDisplayName(task.reportedModel || task.modelId || task.routeId || 'Görev', task.modelId) }),
+            task.toolLabel ? el('span', { className: 'tool-pill', text: task.toolLabel }) : null,
+            subName ? el('span', { className: 'sub-pill', text: subName }) : null,
+            totalTurns === 1 && convShort ? el('span', { className: 'badge session-id-badge', text: `Oturum ${convShort}` }) : null,
+          ]),
+          el('p', { className: 'muted', text: `${task.workspace ? folderName(task.workspace) : 'Sohbet'}${task.clientLabel ? ` · ${task.clientLabel}` : ''}` }),
+        ]),
+        el('span', { className: `badge ${cls}` }, [active ? el('span', { className: 'pulse-dot' }) : null, label]),
+      ]),
+      task.timing ? el('span', { className: 'call-duration', text: timingSummary(task) }) : null,
+      task.state === 'queued' ? el('div', { className: 'queue-box' }, [
+        el('div', { text: describeQueueReason(task.queueReason, task.workspace) }),
+      ]) : null,
+      active && latestProgressStep(task.events) ? el('p', { className: 'muted mt-sm', text: latestProgressStep(task.events) }) : null,
+      task.result ? el('p', { className: 'muted mt-sm', text: String(task.result).slice(0, 180) }) : null,
+      task.error ? el('div', { className: 'error-box mt-sm', text: cleanErrorMessage(task.errorDetail || task.error, task.error) }) : null,
+      el('div', { className: 'btn-row' }, [
+        el('button', { type: 'button', className: 'btn btn-secondary btn-sm', text: 'İncele', onClick: () => void openTaskInspector(task.id) }),
+        task.state === 'needs_review' ? el('button', {
+          type: 'button',
+          className: 'btn btn-primary btn-sm',
+          text: '✓ İncelemeyi Kapat',
+          onClick: () => void resolveReviewLock(task.id, false),
+        }) : null,
+        task.state === 'queued' && task.queueReason === 'WORKSPACE_REVIEW_REQUIRED' && task.blockedBy ? el('button', {
+          type: 'button',
+          className: 'btn btn-primary btn-sm',
+          text: '🔓 Engelleyen Kilidi Aç',
+          onClick: () => void resolveReviewLock(task.blockedBy, false),
+        }) : null,
+        active ? el('button', {
+          type: 'button',
+          className: 'btn btn-danger btn-sm',
+          text: 'İptal Et',
+          onClick: async () => {
+            try {
+              await api(`/r/tasks/${encodeURIComponent(task.id)}/cancel`, { method: 'POST', body: {} });
+              toast('Görev iptal ediliyor.');
+              await refreshState(false);
+            } catch (err) { toast(err.message, true); }
+          },
+        }) : el('button', {
+          type: 'button',
+          className: 'btn btn-ghost btn-sm',
+          text: 'Sil',
+          onClick: async () => {
+            try {
+              await api(`/r/tasks/${encodeURIComponent(task.id)}`, { method: 'DELETE' });
+              toast('Çağrı kaydı silindi.');
+              await refreshState(false);
+            } catch (err) { toast(err.message, true); }
+          },
+        }),
+      ]),
+    ];
+  }
+
   function renderCallsView() {
     const container = $('calls-list');
     container.replaceChildren();
@@ -1315,68 +1383,44 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
       ]));
       return;
     }
-    for (const task of state.tasks) {
-      const [label, cls] = STATE_LABELS[task.state] || [task.state || '?', 'badge'];
-      const active = !TERMINAL_STATES.has(task.state);
-      const subName = subscriptionText(task);
-      container.appendChild(el('div', { className: 'panel-card' }, [
-        el('div', { className: 'card-row' }, [
-          el('div', { className: 'call-item-main' }, [
-            el('div', { className: 'msg-model-stack' }, [
-              el('strong', { text: cleanDisplayName(task.reportedModel || task.modelId || task.routeId || 'Görev', task.modelId) }),
-              task.toolLabel ? el('span', { className: 'tool-pill', text: task.toolLabel }) : null,
-              subName ? el('span', { className: 'sub-pill', text: subName }) : null,
-            ]),
-            el('p', { className: 'muted', text: `${task.workspace ? folderName(task.workspace) : 'Sohbet'}${task.clientLabel ? ` · ${task.clientLabel}` : ''}` }),
+    const groups = groupTasksByConversation(state.tasks);
+    for (const group of groups) {
+      if (group.turns.length === 1) {
+        container.appendChild(el('div', { className: 'panel-card' }, buildRemoteCallBody(group.turns[0])));
+        continue;
+      }
+      const latest = group.latestTask;
+      const [label, cls] = STATE_LABELS[group.aggregateState] || [group.aggregateState || '?', 'badge'];
+      const subName = subscriptionText(latest);
+      const details = document.createElement('details');
+      details.className = `panel-card session-group${group.hasActive ? ' is-active' : ''}`;
+      details.dataset.conversationId = group.conversationId;
+      details.open = state.openCallSessions.has(group.conversationId)
+        ? state.openCallSessions.get(group.conversationId)
+        : group.hasActive;
+      details.addEventListener('toggle', () => {
+        state.openCallSessions.set(group.conversationId, details.open);
+      });
+      details.appendChild(el('summary', { className: 'session-group-summary' }, [
+        el('div', { className: 'call-item-main' }, [
+          el('div', { className: 'msg-model-stack' }, [
+            el('span', { className: 'session-chevron', 'aria-hidden': 'true' }),
+            el('strong', { text: cleanDisplayName(latest.reportedModel || latest.modelId || latest.routeId || 'Görev', latest.modelId) }),
+            el('span', { className: 'badge session-id-badge', text: `Oturum ${group.shortId}` }),
+            el('span', { className: 'badge', text: `${group.turnCount} tur` }),
+            latest.toolLabel ? el('span', { className: 'tool-pill', text: latest.toolLabel }) : null,
+            subName ? el('span', { className: 'sub-pill', text: subName }) : null,
           ]),
-          el('span', { className: `badge ${cls}` }, [active ? el('span', { className: 'pulse-dot' }) : null, label]),
+          el('p', { className: 'muted', text: `${latest.workspace ? folderName(latest.workspace) : 'Sohbet'}${latest.clientLabel ? ` · ${latest.clientLabel}` : ''}` }),
         ]),
-        task.timing ? el('span', { className: 'call-duration', text: timingSummary(task) }) : null,
-        task.state === 'queued' ? el('div', { className: 'queue-box' }, [
-          el('div', { text: describeQueueReason(task.queueReason, task.workspace) }),
-        ]) : null,
-        active && latestProgressStep(task.events) ? el('p', { className: 'muted mt-sm', text: latestProgressStep(task.events) }) : null,
-        task.result ? el('p', { className: 'muted mt-sm', text: String(task.result).slice(0, 180) }) : null,
-        task.error ? el('div', { className: 'error-box mt-sm', text: cleanErrorMessage(task.errorDetail || task.error, task.error) }) : null,
-        el('div', { className: 'btn-row' }, [
-          el('button', { type: 'button', className: 'btn btn-secondary btn-sm', text: 'İncele', onClick: () => void openTaskInspector(task.id) }),
-          task.state === 'needs_review' ? el('button', {
-            type: 'button',
-            className: 'btn btn-primary btn-sm',
-            text: '✓ İncelemeyi Kapat',
-            onClick: () => void resolveReviewLock(task.id, false),
-          }) : null,
-          task.state === 'queued' && task.queueReason === 'WORKSPACE_REVIEW_REQUIRED' && task.blockedBy ? el('button', {
-            type: 'button',
-            className: 'btn btn-primary btn-sm',
-            text: '🔓 Engelleyen Kilidi Aç',
-            onClick: () => void resolveReviewLock(task.blockedBy, false),
-          }) : null,
-          active ? el('button', {
-            type: 'button',
-            className: 'btn btn-danger btn-sm',
-            text: 'İptal Et',
-            onClick: async () => {
-              try {
-                await api(`/r/tasks/${encodeURIComponent(task.id)}/cancel`, { method: 'POST', body: {} });
-                toast('Görev iptal ediliyor.');
-                await refreshState(false);
-              } catch (err) { toast(err.message, true); }
-            },
-          }) : el('button', {
-            type: 'button',
-            className: 'btn btn-ghost btn-sm',
-            text: 'Sil',
-            onClick: async () => {
-              try {
-                await api(`/r/tasks/${encodeURIComponent(task.id)}`, { method: 'DELETE' });
-                toast('Çağrı kaydı silindi.');
-                await refreshState(false);
-              } catch (err) { toast(err.message, true); }
-            },
-          }),
-        ]),
+        el('span', { className: `badge ${cls}` }, [group.hasActive ? el('span', { className: 'pulse-dot' }) : null, label]),
       ]));
+      const turnsList = el('div', { className: 'session-group-turns' });
+      group.turns.forEach((turn, idx) => {
+        turnsList.appendChild(el('div', { className: 'session-turn-card' }, buildRemoteCallBody(turn, { turnNumber: idx + 1, totalTurns: group.turns.length })));
+      });
+      details.appendChild(turnsList);
+      container.appendChild(details);
     }
   }
 
@@ -1545,6 +1589,10 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
         }));
       }
     } else {
+      if (state.poolsToolFilter !== 'all') {
+        state.poolsToolFilter = 'all';
+        try { localStorage.setItem(POOLS_TOOL_KEY, 'all'); } catch { /* ignore */ }
+      }
       toolBar.hidden = true;
     }
 

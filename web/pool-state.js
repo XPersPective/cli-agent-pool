@@ -1046,6 +1046,59 @@ export function lastChatTurn(chat) {
   return chat?.messages?.findLast(m => m.role === 'assistant' && m.taskId);
 }
 
+const ACTIVE_STATE_PRIORITY = { running: 4, starting: 3, cancelling: 2, queued: 1 };
+
+// Group calls that share a conversationId into chronological session threads,
+// ordered newest-first by latest activity so both active and finished turns stay together.
+export function groupTasksByConversation(tasks = []) {
+  const byConversation = new Map();
+  for (const task of tasks || []) {
+    if (!task || typeof task !== 'object') continue;
+    const conversationId = (typeof task.conversationId === 'string' && task.conversationId.trim())
+      ? task.conversationId.trim()
+      : task.id;
+    if (!conversationId) continue;
+    if (!byConversation.has(conversationId)) byConversation.set(conversationId, []);
+    byConversation.get(conversationId).push(task);
+  }
+  const groups = [];
+  for (const [conversationId, list] of byConversation.entries()) {
+    const turns = [...list].sort((a, b) => {
+      const ca = Date.parse(a.created) || 0;
+      const cb = Date.parse(b.created) || 0;
+      if (ca !== cb) return ca - cb;
+      return String(a.id || '').localeCompare(String(b.id || ''));
+    });
+    const latestTask = turns[turns.length - 1];
+    const activeTurns = turns.filter(t => !TERMINAL_STATES.has(t.state));
+    const hasActive = activeTurns.length > 0;
+    const activeLead = hasActive
+      ? [...activeTurns].sort((a, b) => (ACTIVE_STATE_PRIORITY[b.state] || 0) - (ACTIVE_STATE_PRIORITY[a.state] || 0))[0]
+      : null;
+    const latestActivityMs = Math.max(
+      ...turns.map(t => Math.max(Date.parse(t.updated) || 0, Date.parse(t.created) || 0)),
+    );
+    const latestCreatedMs = Math.max(...turns.map(t => Date.parse(t.created) || 0));
+    groups.push({
+      conversationId,
+      shortId: conversationId.slice(0, 8),
+      turns,
+      turnCount: turns.length,
+      latestTask,
+      hasActive,
+      activeCount: activeTurns.length,
+      aggregateState: activeLead ? activeLead.state : latestTask.state,
+      latestActivityMs,
+      latestCreatedMs,
+    });
+  }
+  groups.sort((a, b) => {
+    if (b.latestActivityMs !== a.latestActivityMs) return b.latestActivityMs - a.latestActivityMs;
+    return b.latestCreatedMs - a.latestCreatedMs;
+  });
+  return groups;
+}
+
 // Keep the defaults for an empty chat separate from a chat's actual route.
 export function chatSelection(chat, defaults) {
   const turn = lastChatTurn(chat);

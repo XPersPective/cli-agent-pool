@@ -22,7 +22,7 @@ function windowResetMs(resetsAt) {
 export function quotaOverview(pool, input = {}) {
   const request = quotaOverviewSchema.parse(input);
   const routes = pool.config.routes.filter(r => r.enabled && (!request.routeId || r.id === request.routeId));
-  if (request.routeId && !routes.length) throw new PoolError('NOT_FOUND', 'Bağlantı bulunamadı veya kapalı.');
+  if (request.routeId && !routes.length) throw new PoolError('NOT_FOUND', 'Bağlantı bulunamadı.');
   const models = pool.pooledModels().filter(m => m.enabled);
   const duplicateRoutes = typeof pool.duplicateRouteMap === 'function' ? pool.duplicateRouteMap() : new Map();
   const now = Date.now();

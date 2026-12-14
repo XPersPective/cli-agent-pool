@@ -49,7 +49,7 @@
           <option value="enabled">Yalnızca etkin modeller</option>
           <option value="disabled">Devre dışı modeller</option>
         </select>
-        <button id="toggle-disabled-routes" type="button" aria-pressed="false" title="Devre dışı bırakılan bağlantı ve modelleri listede göster/gizle">Kapalıları da göster</button>
+        <button id="toggle-disabled-routes" type="button" aria-pressed="false" title="Etkin bağlantılardaki devre dışı bırakılmış modelleri göster/gizle">Kapalı modelleri göster</button>
         <button id="toggle-display-mode" type="button" class="display-mode-toggle" aria-pressed="false" title="Normal (açık kotalı) ve Mini kart görünümü arasında geçiş yap">
           <span class="mode-part" data-mode="detailed">Normal</span><span class="mode-sep" aria-hidden="true">/</span><span class="mode-part" data-mode="mini">Mini</span>
         </button>
@@ -234,8 +234,9 @@
         </ul>
         <h4>Görev uçları <span class="badge subtle">Bearer token</span></h4>
         <ul class="guide-list">
-          <li><code>POST <span data-origin></span>/api/tasks</code><span class="guide-desc">Gövde: <code>{prompt, workspace, kind, clientLabel, submitterDescription, idempotencyKey, mode?, routeId?, modelId?, group?, effort?, freeOnly?}</code></span></li>
+          <li><code>POST <span data-origin></span>/api/tasks</code><span class="guide-desc">Gövde: <code>{prompt, workspace, kind, clientLabel, submitterDescription, idempotencyKey, mode?, routeId?, modelId?, group?, effort?, freeOnly?}</code> (varsayılan zaman aşımı: sınırsız)</span></li>
           <li><code>GET <span data-origin></span>/api/tasks/&lt;id&gt;</code><span class="guide-desc">Görev durumu/sonucu; iptal için <code>POST /api/tasks/&lt;id&gt;/cancel</code></span></li>
+          <li><code>POST <span data-origin></span>/api/conversations/&lt;id&gt;/follow-up</code><span class="guide-desc">Aynı oturuma takip mesajı (yalnızca yeni <code>prompt</code> + yeni <code>idempotencyKey</code>)</span></li>
           <li><code>POST <span data-origin></span>/api/tools/&lt;tool&gt;</code><span class="guide-desc">Herhangi bir havuz aracı (gövde = argümanlar)</span></li>
         </ul>
         <h4>CLI <span class="badge subtle">tokenu kendi yönetir</span></h4>

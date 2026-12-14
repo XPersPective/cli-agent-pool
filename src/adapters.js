@@ -1072,7 +1072,8 @@ export function execute(route, model, task, python, progress, directory = dataDi
   const usesStdin = route.promptStdin ?? !promptArgAdapters.has(route.adapter);
   const input = !usesStdin ? '' : route.adapter === 'mmx' ? JSON.stringify([{ role: 'user', content: task.prompt }]) : route.adapter === 'agy' ? `${JSON.stringify({ event: 'user', message: { content: task.prompt } })}\n` : task.prompt;
   const timeoutMs = Number(task.timeoutSeconds) > 0 ? task.timeoutSeconds * 1000 : 0;
-  const postResultExitMs = Number.isFinite(context?.postResultExitMs) ? context.postResultExitMs : 15_000;
+  const defaultPostResultExitMs = task.kind === 'text' || task.mode === 'response' ? 2_500 : 15_000;
+  const postResultExitMs = Number.isFinite(context?.postResultExitMs) ? context.postResultExitMs : defaultPostResultExitMs;
   let postResultTimer = null;
   let proc = null;
   const armPostResultExit = () => {

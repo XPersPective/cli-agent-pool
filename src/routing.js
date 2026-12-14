@@ -49,6 +49,6 @@ const explanations = {
 
 export function noRouteMessage(request, rejected) {
   const scope = request.group ? `${request.group} havuzunda` : 'havuz kategorilerinde';
-  if (!rejected.size) return `Uygun model yok: ${scope} istenen bağlantı/model üyeliği bulunamadı; model gizlenmiş veya havuza eklenmemiş olabilir. Havuz üyeliğini ve model kimliğini kontrol edin.`;
+  if (!rejected.size) return `Uygun model yok: ${scope} istenen bağlantı/model üyeliği bulunamadı. Havuz üyeliğini ve model kimliğini kontrol edin.`;
   return `Uygun model yok (${scope}, ${request.mode || request.kind}): ` + [...rejected].map(([reason, count]) => `${explanations[reason]} (${count})`).join('; ') + '. Kullanıcı kuralları değiştirilmedi.';
 }

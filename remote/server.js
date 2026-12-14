@@ -1078,7 +1078,7 @@ export function createRemoteServer({
         const view = await pool.manageGet();
         const nextConfig = structuredClone(view.config);
         const route = nextConfig.routes.find(r => r.id === routeId);
-        const model = route?.models?.find(m => m.id === modelId);
+        const model = route?.enabled ? route.models?.find(m => m.id === modelId) : null;
         if (!model) throw new PoolError('NOT_FOUND', 'Model bulunamadı.');
         const memberships = Array.isArray(model.memberships)
           ? [...model.memberships]
@@ -1108,7 +1108,7 @@ export function createRemoteServer({
         const view = await pool.manageGet();
         const nextConfig = structuredClone(view.config);
         const route = nextConfig.routes.find(r => r.id === routeId);
-        const model = route?.models?.find(m => m.id === modelId);
+        const model = route?.enabled ? route.models?.find(m => m.id === modelId) : null;
         if (!model) throw new PoolError('NOT_FOUND', 'Model bulunamadı.');
         model.enabled = enabled;
         await pool.manageSave(nextConfig, view.revision);

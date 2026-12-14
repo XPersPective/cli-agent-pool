@@ -1,6 +1,6 @@
 import { categoriesOf, isCategoryId, removeCategory } from '/categories.js';
 import {
-  timingCard, timingSummary, durationLabel, sessionLabel,
+  timingCard, timingSummary, durationLabel, sessionLabel, groupTasksByConversation,
   memberships,
   visibleRoutes,
   mergeScanDraft,
@@ -248,7 +248,7 @@ function updateDisabledToggle() {
   const btn = $('toggle-disabled-routes');
   if (!btn) return;
   btn.setAttribute('aria-pressed', String(showDisabledRoutes));
-  btn.textContent = showDisabledRoutes ? 'Kapalıları gizle' : 'Kapalıları da göster';
+  btn.textContent = showDisabledRoutes ? 'Kapalı modelleri gizle' : 'Kapalı modelleri göster';
 }
 updateDisabledToggle();
 $('toggle-disabled-routes')?.addEventListener('click', () => {
@@ -318,10 +318,36 @@ const groupLabel = group => {
 };
 const activeRoutesForDisplay = () => {
   if (!settings?.config) return [];
-  const includeDisabled = showDisabledRoutes || $('quota-filter')?.value === 'disabled';
-  if (includeDisabled) return settings.config.routes;
   return visibleRoutes(settings.config).filter(route => !snapshot?.quotas?.[route.id]?.duplicateOf);
 };
+function pruneInactiveRouteSelections() {
+  const activeRoutes = activeRoutesForDisplay();
+  const activeRouteIds = new Set(activeRoutes.map(r => r.id));
+  const activeTools = new Set(activeRoutes.map(r => r.adapter));
+  const activeEmails = new Set(activeRoutes.map(r => routeEmail(r.id) || '__no_email__'));
+  for (const nav of [poolNav, catalogNav, hiddenNav]) {
+    if (nav.routeId !== '__all__' && !activeRouteIds.has(nav.routeId)) {
+      nav.routeId = '__all__';
+      nav.family = '__all__';
+    }
+    if (nav.tool !== '__all__' && !activeTools.has(nav.tool)) {
+      nav.tool = '__all__';
+      nav.routeId = '__all__';
+      nav.family = '__all__';
+    }
+  }
+  if (selectedPoolSubgroup && selectedPoolSubgroup !== '__all__' && !activeEmails.has(selectedPoolSubgroup)) selectedPoolSubgroup = '';
+  if (selectedHiddenSubgroup && selectedHiddenSubgroup !== '__all__' && !activeEmails.has(selectedHiddenSubgroup)) selectedHiddenSubgroup = '';
+  if (selectedEmail && selectedEmail !== '__all__' && !activeEmails.has(selectedEmail)) selectedEmail = '';
+  for (const set of [selectedPoolItems, selectedCatalogItems, selectedHiddenItems]) {
+    for (const key of [...set]) {
+      try {
+        const [rId] = JSON.parse(key);
+        if (!activeRouteIds.has(rId)) set.delete(key);
+      } catch { set.delete(key); }
+    }
+  }
+}
 function billingMatches(route, model, filter) {
   if (!filter || filter === 'all') return true;
   const billing = model.billing || route.billing;
@@ -1144,6 +1170,8 @@ function renderSettingsSubscriptionPane(route, sub, email, issue) {
         settings = { ...saved, config: mergeScanDraft(saved.config, before, draft) };
         baseConfig = structuredClone(saved.config);
         poolDirty = JSON.stringify(settings.config) !== JSON.stringify(saved.config);
+        pruneInactiveRouteSelections();
+        rememberView();
         updateSave();
         renderSettings(true);
         renderPool();
@@ -2328,11 +2356,14 @@ function renderPoolBody() {
   updateSave();
 
   const routes = activeRoutesForDisplay();
+  pruneInactiveRouteSelections();
+  const includeDisabledModels = showDisabledRoutes || $('quota-filter')?.value === 'disabled';
   const billingFilter = $('member-billing-filter')?.value || 'all';
   const baseMemberPool = routes.flatMap(route =>
     route.models
       .filter(model =>
-        !modelFiltered(settings.config.modelFilters, route.id, model.id)
+        (includeDisabledModels || model.enabled !== false)
+        && !modelFiltered(settings.config.modelFilters, route.id, model.id)
         && memberships(model).length > 0
         && billingMatches(route, model, billingFilter)
         && entryMatchesQuotaFilter(route, model),
@@ -2372,7 +2403,7 @@ function renderPoolBody() {
   $('group-summary').replaceChildren(allCard, ...groupCards);
 
   $('members-heading').textContent = isAllGroup(selectedGroup) ? 'Havuzdaki tüm modeller' : `${groupLabel(selectedGroup)} üyeleri`;
-  const allHiddenCount = settings.config.routes.reduce(
+  const allHiddenCount = routes.reduce(
     (sum, r) => sum + r.models.filter(m => modelFiltered(settings.config.modelFilters, r.id, m.id) && hiddenReasonCategory(r, m) !== 'settings').length,
     0,
   );
@@ -2636,11 +2667,13 @@ function renderCatalog() {
 function renderCatalogBody() {
   const scroll = $('pool-models').scrollTop;
   const routes = activeRoutesForDisplay();
+  const includeDisabledModels = showDisabledRoutes || $('quota-filter')?.value === 'disabled';
   const billingFilter = $('billing-filter').value;
   const all = routes.flatMap(route =>
     route.models
       .filter(model =>
-        !modelFiltered(settings.config.modelFilters, route.id, model.id)
+        (includeDisabledModels || model.enabled !== false)
+        && !modelFiltered(settings.config.modelFilters, route.id, model.id)
         && entryMatchesQuotaFilter(route, model)
         && billingMatches(route, model, billingFilter),
       )
@@ -2867,7 +2900,7 @@ function renderHidden() {
   if (!settings || !$('hidden-area')) return;
   const filters = settings.config.modelFilters || [];
   const allHidden = [];
-  for (const route of settings.config.routes) {
+  for (const route of activeRoutesForDisplay()) {
     for (const model of route.models) {
       if (modelFiltered(filters, route.id, model.id)) {
         allHidden.push({ route, model, reasonKey: hiddenReasonCategory(route, model) });
@@ -3731,7 +3764,7 @@ async function refreshQuotas(routeId, { background = false } = {}) {
     const result = await call('quotas', {
       ...(routeId ? { routeId } : {}),
       force: !background,
-      includeDisabled: Boolean(routeId) || (!background && showDisabledRoutes),
+      includeDisabled: Boolean(routeId),
     });
     const updated = applyQuotaSnapshot(
       result.quotas || {},
@@ -3927,6 +3960,114 @@ let olderCalls = [];
 let historyAnchor = null;
 let historyEnd = false;
 let lastCallsSignature = '';
+const openCallSessions = new Map();
+
+function callStateTone(state) {
+  return state === 'succeeded' ? 'ok'
+    : ['running', 'starting', 'cancelling'].includes(state) ? 'info'
+    : state === 'needs_review' ? 'warn'
+    : ['failed', 'timed_out'].includes(state) ? 'error'
+    : 'subtle';
+}
+
+function buildCallRow(task, { turnNumber = 0, totalTurns = 1 } = {}) {
+  const row = element('article', null, `call-row${activeStates.has(task.state) ? ' is-active' : ''}${totalTurns > 1 ? ' is-session-turn' : ''}`);
+  const title = element('div', null, 'task-title');
+  if (totalTurns > 1) title.append(element('span', `Tur ${turnNumber}`, 'badge subtle session-turn-badge'));
+  title.append(element('strong', task.modelId), element('span', labels[task.state] || task.state, `badge ${callStateTone(task.state)}`));
+  if (task.timing) title.append(element('span', timingSummary(task), 'call-duration'));
+  const info = element('div');
+  const convShort = (task.conversationId || '').slice(0, 8);
+  const metaParts = [
+    taskModeLabel(task),
+    task.clientLabel || 'Bilinmeyen istemci',
+    task.routeId,
+    task.group ? `Havuz: ${groupLabel(task.group)}` : null,
+    task.effort ? `Efor: ${effortLabel(task.effort)}` : null,
+    totalTurns === 1 && convShort ? `Oturum: ${convShort}` : null,
+  ].filter(Boolean);
+  info.append(
+    title,
+    element('small', metaParts.join(' · ')),
+    element('small', new Date(task.created).toLocaleString('tr-TR')),
+  );
+  const lastActivity = Date.parse(task.lastActivity || task.updated || task.created);
+  const idleMs = Number.isFinite(lastActivity) ? Date.now() - lastActivity : 0;
+  if (['running', 'starting'].includes(task.state) && idleMs >= 5 * 60_000) {
+    const minutes = Math.floor(idleMs / 60_000);
+    const idleLimit = task.idleTimeoutSeconds ?? 0;
+    info.append(element('small', `${minutes} dakikadır CLI çıktısı yok · ${idleLimit === 0 ? 'sessiz çalışma olabilir; otomatik iptal kapalı.' : `sessizlik sınırı ${Math.ceil(idleLimit / 60)} dakika.`}`, 'call-error'));
+  }
+  const actions = element('div', null, 'actions');
+  const inspect = button('Ayrıntılar', async () => { await openTask(task.id, true, inspect); });
+  inspect.id = `result-${task.id}`;
+  actions.append(inspect);
+  if (['queued', 'starting', 'running'].includes(task.state)) {
+    const cancel = button('Durdur', async () => { await call('cancel', { taskId: task.id }); await refresh(); });
+    cancel.id = `cancel-${task.id}`;
+    actions.append(cancel);
+  }
+  if (task.state === 'needs_review') {
+    const resolveBtn = button('İncelemeyi kapat', async () => { await call('resolve', { taskId: task.id, outcome: 'approved' }); await refresh(); notice('İnceleme kapatıldı.'); });
+    const deleteReviewBtn = button('Kapat ve sil', async () => { await call('delete_task', { taskId: task.id, resolveFirst: true }); await refresh(); notice('Çağrı silindi.'); });
+    deleteReviewBtn.classList.add('danger');
+    actions.append(resolveBtn, deleteReviewBtn);
+  } else if (!activeStates.has(task.state)) {
+    const delBtn = button('Sil', async () => {
+      if (!await askConfirm({ title: 'Çağrıyı sil', message: `${task.modelId} çağrısı ve kayıtlı yanıtı silinsin mi?`, confirmLabel: 'Sil', danger: true })) return;
+      const deleted = await call('delete_task', { taskId: task.id });
+      if (!deleted.removed) throw new Error('Çağrı hâlâ kullanımda. Silinemedi.');
+      olderCalls = olderCalls.filter(t => t.id !== task.id);
+      if (selectedTask === task.id) { $('detail').close(); $('detail').hidden = true; selectedTask = null; }
+      await refresh();
+      notice('Çağrı silindi.');
+    });
+    delBtn.classList.add('danger');
+    actions.append(delBtn);
+  }
+  row.append(info, actions);
+  return row;
+}
+
+function buildCallGroupNode(group) {
+  if (group.turns.length === 1) return buildCallRow(group.turns[0]);
+  const details = element('details', null, `session-group${group.hasActive ? ' is-active' : ''}`);
+  details.dataset.conversationId = group.conversationId;
+  details.open = openCallSessions.has(group.conversationId) ? openCallSessions.get(group.conversationId) : group.hasActive;
+  details.addEventListener('toggle', () => { openCallSessions.set(group.conversationId, details.open); });
+
+  const latest = group.latestTask;
+  const summary = element('summary', null, 'session-group-summary');
+  const headLeft = element('div', null, 'session-group-head');
+  const titleRow = element('div', null, 'task-title');
+  titleRow.append(
+    element('span', null, 'session-chevron'),
+    element('strong', latest.modelId),
+    element('span', `Oturum ${group.shortId}`, 'badge subtle session-id-badge'),
+    element('span', `${group.turnCount} tur`, 'badge subtle'),
+  );
+  if (group.hasActive) titleRow.append(element('span', `${group.activeCount} etkin`, 'badge info'));
+  titleRow.append(element('span', labels[group.aggregateState] || group.aggregateState, `badge ${callStateTone(group.aggregateState)}`));
+  if (latest.timing) titleRow.append(element('span', timingSummary(latest), 'call-duration'));
+
+  const metaParts = [
+    latest.clientLabel || 'Bilinmeyen istemci',
+    latest.routeId,
+    latest.group ? `Havuz: ${groupLabel(latest.group)}` : null,
+    latest.effort ? `Efor: ${effortLabel(latest.effort)}` : null,
+    new Date(group.latestCreatedMs || latest.created).toLocaleString('tr-TR'),
+  ].filter(Boolean);
+  headLeft.append(titleRow, element('small', metaParts.join(' · '), 'session-group-meta'));
+  summary.append(headLeft);
+
+  const turnsWrap = element('div', null, 'session-group-turns');
+  group.turns.forEach((turn, idx) => {
+    turnsWrap.append(buildCallRow(turn, { turnNumber: idx + 1, totalTurns: group.turns.length }));
+  });
+  details.append(summary, turnsWrap);
+  return details;
+}
+
 function renderCalls(force = false) {
   if ($('calls-panel')?.hidden) return;
   const focusedId = document.activeElement?.id;
@@ -3940,7 +4081,7 @@ function renderCalls(force = false) {
   const allTasks = [...head, ...olderCalls];
   const callSearch = ($('calls-search')?.value || '').trim().toLocaleLowerCase('tr');
   const stateFilter = $('calls-state-filter')?.value || 'all';
-  const signature = `${callSearch}\0${stateFilter}\0${allTasks.map(t => `${t.id}:${t.state}:${t.updated}:${t.error || ''}:${t.queueReason || ''}:${t.timing?.elapsedMs ?? ''}`).join('|')}`;
+  const signature = `${callSearch}\0${stateFilter}\0${allTasks.map(t => `${t.id}:${t.conversationId || ''}:${t.state}:${t.updated}:${t.error || ''}:${t.queueReason || ''}:${t.timing?.elapsedMs ?? ''}`).join('|')}`;
   if (!force && signature === lastCallsSignature) return;
   lastCallsSignature = signature;
 
@@ -3963,75 +4104,32 @@ function renderCalls(force = false) {
     if (stateFilter === 'cancelled' && task.state !== 'cancelled') return false;
     if (stateFilter === 'needs_review' && task.state !== 'needs_review') return false;
     if (!callSearch) return true;
-    const hay = `${task.modelId} ${task.clientLabel || ''} ${task.routeId} ${groupLabel(task.group)} ${task.prompt || ''}`.toLocaleLowerCase('tr');
+    const hay = `${task.modelId} ${task.clientLabel || ''} ${task.routeId} ${groupLabel(task.group)} ${task.conversationId || ''} ${task.sessionId || ''} ${task.prompt || ''}`.toLocaleLowerCase('tr');
     return hay.includes(callSearch);
   });
 
-  const active = tasks.filter(task => activeStates.has(task.state));
-  const finished = tasks.filter(task => !activeStates.has(task.state));
-  const recent = finished.slice(0, recentLimit);
-  $('more-calls').dataset.loadPage = String(recent.length >= finished.length);
-  $('more-calls').hidden = recent.length >= finished.length && historyEnd;
-  $('more-calls').textContent = recent.length < finished.length ? `Daha fazla göster (${finished.length - recent.length} kaldı)` : 'Daha eski kayıtları yükle';
-  $('active-call-count').textContent = active.length;
-  $('recent-call-count').textContent = recent.length;
+  const groups = groupTasksByConversation(tasks);
+  const activeGroups = groups.filter(group => group.hasActive);
+  const finishedGroups = groups.filter(group => !group.hasActive);
+  const recentGroups = [];
+  let recentTaskCount = 0;
+  for (const group of finishedGroups) {
+    if (recentGroups.length > 0 && recentTaskCount + group.turnCount > recentLimit) break;
+    recentGroups.push(group);
+    recentTaskCount += group.turnCount;
+  }
+  const totalFinishedTasks = finishedGroups.reduce((sum, g) => sum + g.turnCount, 0);
+  const activeTaskCount = activeGroups.reduce((sum, g) => sum + g.turnCount, 0);
+  $('more-calls').dataset.loadPage = String(recentGroups.length >= finishedGroups.length);
+  $('more-calls').hidden = recentGroups.length >= finishedGroups.length && historyEnd;
+  $('more-calls').textContent = recentGroups.length < finishedGroups.length
+    ? `Daha fazla göster (${totalFinishedTasks - recentTaskCount} kaldı)`
+    : 'Daha eski kayıtları yükle';
+  $('active-call-count').textContent = activeTaskCount;
+  $('recent-call-count').textContent = recentTaskCount;
 
-  for (const [id, entries, empty] of [['active-calls', active, 'Şu anda çalışan çağrı yok.'], ['recent-calls', recent, 'Henüz tamamlanan çağrı yok.']]) {
-    $(id).replaceChildren(...(entries.length ? entries.map(task => {
-      const row = element('article', null, `call-row${activeStates.has(task.state) ? ' is-active' : ''}`), title = element('div', null, 'task-title');
-      const stateTone = task.state === 'succeeded' ? 'ok' : ['running', 'starting', 'cancelling'].includes(task.state) ? 'info' : task.state === 'needs_review' ? 'warn' : ['failed', 'timed_out'].includes(task.state) ? 'error' : 'subtle';
-      title.append(element('strong', task.modelId), element('span', labels[task.state] || task.state, `badge ${stateTone}`));
-      if (task.timing) title.append(element('span', timingSummary(task), 'call-duration'));
-      const info = element('div');
-      const metaParts = [
-        taskModeLabel(task),
-        task.clientLabel || 'Bilinmeyen istemci',
-        task.routeId,
-        task.group ? `Havuz: ${groupLabel(task.group)}` : null,
-        task.effort ? `Efor: ${effortLabel(task.effort)}` : null,
-      ].filter(Boolean);
-      info.append(
-        title,
-        element('small', metaParts.join(' · ')),
-        element('small', new Date(task.created).toLocaleString('tr-TR')),
-      );
-      const lastActivity = Date.parse(task.lastActivity || task.updated || task.created);
-      const idleMs = Number.isFinite(lastActivity) ? Date.now() - lastActivity : 0;
-      if (['running', 'starting'].includes(task.state) && idleMs >= 5 * 60_000) {
-        const minutes = Math.floor(idleMs / 60_000);
-        const idleLimit = task.idleTimeoutSeconds ?? 0;
-        info.append(element('small', `${minutes} dakikadır CLI çıktısı yok · ${idleLimit === 0 ? 'sessiz çalışma olabilir; otomatik iptal kapalı.' : `sessizlik sınırı ${Math.ceil(idleLimit / 60)} dakika.`}`, 'call-error'));
-      }
-      const actions = element('div', null, 'actions');
-      const inspect = button('Ayrıntılar', async () => { await openTask(task.id, true, inspect); });
-      inspect.id = `result-${task.id}`;
-      actions.append(inspect);
-      if (['queued', 'starting', 'running'].includes(task.state)) {
-        const cancel = button('Durdur', async () => { await call('cancel', { taskId: task.id }); await refresh(); });
-        cancel.id = `cancel-${task.id}`;
-        actions.append(cancel);
-      }
-      if (task.state === 'needs_review') {
-        const resolveBtn = button('İncelemeyi kapat', async () => { await call('resolve', { taskId: task.id, outcome: 'approved' }); await refresh(); notice('İnceleme kapatıldı.'); });
-        const deleteReviewBtn = button('Kapat ve sil', async () => { await call('delete_task', { taskId: task.id, resolveFirst: true }); await refresh(); notice('Çağrı silindi.'); });
-        deleteReviewBtn.classList.add('danger');
-        actions.append(resolveBtn, deleteReviewBtn);
-      } else if (!activeStates.has(task.state)) {
-        const delBtn = button('Sil', async () => {
-          if (!await askConfirm({ title: 'Çağrıyı sil', message: `${task.modelId} çağrısı ve kayıtlı yanıtı silinsin mi?`, confirmLabel: 'Sil', danger: true })) return;
-          const deleted = await call('delete_task', { taskId: task.id });
-          if (!deleted.removed) throw new Error('Çağrı hâlâ kullanımda. Silinemedi.');
-          olderCalls = olderCalls.filter(t => t.id !== task.id);
-          if (selectedTask === task.id) { $('detail').close(); $('detail').hidden = true; selectedTask = null; }
-          await refresh();
-          notice('Çağrı silindi.');
-        });
-        delBtn.classList.add('danger');
-        actions.append(delBtn);
-      }
-      row.append(info, actions);
-      return row;
-    }) : [element('p', empty, 'empty')]));
+  for (const [id, list, empty] of [['active-calls', activeGroups, 'Şu anda çalışan çağrı yok.'], ['recent-calls', recentGroups, 'Henüz tamamlanan çağrı yok.']]) {
+    $(id).replaceChildren(...(list.length ? list.map(group => buildCallGroupNode(group)) : [element('p', empty, 'empty')]));
   }
   if (focusedId?.startsWith('result-') || focusedId?.startsWith('cancel-')) $(focusedId)?.focus({ preventScroll: true });
 }

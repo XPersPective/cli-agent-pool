@@ -132,7 +132,7 @@ export async function handleApi({ pool, tools, invoke, method, url, authorized, 
       if (inCatalog) {
         throw new PoolError('MODEL_NOT_IN_POOL', 'Model hiçbir havuz kategorisine eklenmemiş. Dış ajanlar yalnızca havuzdaki modelleri sorgulayabilir ve çağırabilir.');
       }
-      throw new PoolError('MODEL_NOT_FOUND', 'Model havuzda bulunamadı, kapalı veya gizli.');
+      throw new PoolError('MODEL_NOT_FOUND', 'Model havuzda bulunamadı.');
     }
     const value = compactModel(pool, model);
     return { status: 200, body: authorized ? value : stripEmails(value) };
