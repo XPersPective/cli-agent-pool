@@ -1,0 +1,134 @@
+/* CLI Agent Pool — Canonical Shared Design Tokens (DESIGN.md single source of truth)
+   Loaded by both Pool Dashboard (web/index.html) and Remote PWA (remote/public/index.html). */
+
+@layer tokens {
+  :root {
+    color-scheme: light dark;
+
+    /* Raw palette — Light & Dark pairs (WCAG AA+ verified) */
+    --c-bg-l: #f5f7fb;            --c-bg-d: #0c0f15;
+    --c-bg2-l: #eceff6;           --c-bg2-d: #11151e;
+    --c-surface-l: #ffffff;       --c-surface-d: #151a24;
+    --c-raised-l: #ffffff;        --c-raised-d: #1b2230;
+    --c-sunken-l: #f1f4f9;        --c-sunken-d: #0f131b;
+    --c-text-l: #121826;          --c-text-d: #e8ecf4;
+    --c-muted-l: #526075;         --c-muted-d: #9aa6ba;
+    --c-border-l: #d9e0eb;        --c-border-d: #252e3f;
+    --c-border-strong-l: #94a3b8; --c-border-strong-d: #3c485e;
+
+    --c-accent-l: #4338ca;        --c-accent-d: #8d97ff;
+    --c-accent-solid-l: #4338ca;  --c-accent-solid-d: #4f46e5;
+    --c-accent-hover-l: #3730a3;  --c-accent-hover-d: #4338ca;
+    --c-accent-text-l: #ffffff;   --c-accent-text-d: #ffffff;
+
+    --c-success-l: #0f7649;       --c-success-d: #3dd68c;
+    --c-warning-l: #9a4c00;       --c-warning-d: #f5b947;
+    --c-danger-l: #c22828;        --c-danger-d: #f87171;
+    --c-info-l: #0b66c3;          --c-info-d: #60b5ff;
+
+    /* Semantic color tokens */
+    --page: light-dark(var(--c-bg-l), var(--c-bg-d));
+    --page-2: light-dark(var(--c-bg2-l), var(--c-bg2-d));
+    --surface: light-dark(var(--c-surface-l), var(--c-surface-d));
+    --raised: light-dark(var(--c-raised-l), var(--c-raised-d));
+    --sunken: light-dark(var(--c-sunken-l), var(--c-sunken-d));
+    --text: light-dark(var(--c-text-l), var(--c-text-d));
+    --muted: light-dark(var(--c-muted-l), var(--c-muted-d));
+    --border: light-dark(var(--c-border-l), var(--c-border-d));
+    --border-strong: light-dark(var(--c-border-strong-l), var(--c-border-strong-d));
+
+    --accent: light-dark(var(--c-accent-l), var(--c-accent-d));
+    --accent-solid: light-dark(var(--c-accent-solid-l), var(--c-accent-solid-d));
+    --accent-solid-hover: light-dark(var(--c-accent-hover-l), var(--c-accent-hover-d));
+    --accent-text: light-dark(var(--c-accent-text-l), var(--c-accent-text-d));
+
+    --success: light-dark(var(--c-success-l), var(--c-success-d));
+    --warning: light-dark(var(--c-warning-l), var(--c-warning-d));
+    --danger: light-dark(var(--c-danger-l), var(--c-danger-d));
+    --info: light-dark(var(--c-info-l), var(--c-info-d));
+
+    /* Tinted semantic fills */
+    --accent-soft: color-mix(in oklab, var(--accent) 14%, transparent);
+    --accent-softer: color-mix(in oklab, var(--accent) 7%, transparent);
+    --success-soft: color-mix(in oklab, var(--success) 14%, transparent);
+    --warning-soft: color-mix(in oklab, var(--warning) 15%, transparent);
+    --danger-soft: color-mix(in oklab, var(--danger) 14%, transparent);
+    --info-soft: color-mix(in oklab, var(--info) 14%, transparent);
+    --hover: color-mix(in oklab, var(--text) 6%, transparent);
+    --chrome-bg: color-mix(in oklab, var(--page-2) 92%, transparent);
+
+    /* Typography scale (strict 12px legibility floor for functional UI text) */
+    --font-sans: "Inter Variable", Inter, "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --font-mono: "Cascadia Code", "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+    --text-xs: 12px;
+    --text-sm: 12.5px;
+    --text-base: 14px;
+    --text-md: 15px;
+    --text-lg: 16px;
+    --text-xl: 20px;
+
+    /* Shape & spacing rhythm (4px base) */
+    --r-xs: 6px;
+    --r-sm: 8px;
+    --r-md: 12px;
+    --r-lg: 16px;
+    --r-pill: 999px;
+
+    --s-1: 4px;
+    --s-2: 8px;
+    --s-3: 12px;
+    --s-4: 16px;
+    --s-5: 20px;
+    --s-6: 24px;
+
+    --control-h: 36px;
+    --control-h-sm: 30px;
+
+    /* Focused neutral elevation (never colored dark-mode glow or 60px diffuse halo) */
+    --shadow-sm: 0 1px 2px light-dark(rgba(18, 24, 38, 0.06), rgba(0, 0, 0, 0.28));
+    --shadow-md: 0 4px 12px -4px light-dark(rgba(18, 24, 38, 0.12), rgba(0, 0, 0, 0.42));
+    --shadow-dialog: 0 14px 28px -8px light-dark(rgba(18, 24, 38, 0.18), rgba(0, 0, 0, 0.56));
+    --ring: 0 0 0 3px color-mix(in oklab, var(--accent) 34%, transparent);
+
+    /* Motion */
+    --ease: cubic-bezier(.2, .7, .2, 1);
+    --t-fast: 140ms;
+    --t-med: 200ms;
+  }
+
+  /* Browser surfaces unified across Pool & Remote */
+  :root {
+    accent-color: var(--accent-solid);
+    caret-color: var(--accent);
+    scrollbar-color: color-mix(in oklab, var(--muted) 48%, transparent) transparent;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--accent) 28%, transparent);
+    color: var(--text);
+  }
+
+  /* Fallback for engines without light-dark() */
+  @supports not (color: light-dark(#ffffff, #0c0f15)) {
+    :root[data-theme=light] {
+      --page: var(--c-bg-l); --page-2: var(--c-bg2-l); --surface: var(--c-surface-l);
+      --raised: var(--c-raised-l); --sunken: var(--c-sunken-l);
+      --text: var(--c-text-l); --muted: var(--c-muted-l);
+      --border: var(--c-border-l); --border-strong: var(--c-border-strong-l);
+      --accent: var(--c-accent-l); --accent-solid: var(--c-accent-solid-l);
+      --accent-solid-hover: var(--c-accent-hover-l); --accent-text: var(--c-accent-text-l);
+      --success: var(--c-success-l); --warning: var(--c-warning-l);
+      --danger: var(--c-danger-l); --info: var(--c-info-l);
+    }
+    :root:not([data-theme]), :root[data-theme=dark] {
+      --page: var(--c-bg-d); --page-2: var(--c-bg2-d); --surface: var(--c-surface-d);
+      --raised: var(--c-raised-d); --sunken: var(--c-sunken-d);
+      --text: var(--c-text-d); --muted: var(--c-muted-d);
+      --border: var(--c-border-d); --border-strong: var(--c-border-strong-d);
+      --accent: var(--c-accent-d); --accent-solid: var(--c-accent-solid-d);
+      --accent-solid-hover: var(--c-accent-hover-d); --accent-text: var(--c-accent-text-d);
+      --success: var(--c-success-d); --warning: var(--c-warning-d);
+      --danger: var(--c-danger-d); --info: var(--c-info-d);
+    }
+  }
+}

@@ -6,6 +6,7 @@
   <meta name="color-scheme" content="light dark">
   <title>CLI Agent Pool</title>
   <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/tokens.css">
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" type="module"></script>
 </head>
@@ -223,30 +224,30 @@
         <p class="hint">Ajana verilecek en kısa yol: okuma uçları token istemez.</p>
         <h4>Okuma uçları <span class="badge subtle">token gerekmez</span></h4>
         <ul class="guide-list">
-          <li><code>GET <span data-origin></span>/api/health</code> — servis durumu, model ve görev sayıları</li>
-          <li><code>GET <span data-origin></span>/api/catalog?view=models&amp;limit=40</code> — model kataloğu</li>
-          <li><code>GET <span data-origin></span>/api/pools</code> — havuz kategorileri, <code>/api/pools/&lt;id&gt;</code> — bir kategorinin modelleri</li>
-          <li><code>GET <span data-origin></span>/api/quotas</code> — bağlantı başına önbelleklenmiş kota (canlı sorgu: <code>GET /api/quotas/&lt;routeId&gt;?live=1</code> + Bearer token)</li>
-          <li><code>GET <span data-origin></span>/api/select?kind=write&amp;mode=execute</code> — görev için model önerisi (göndermeden)</li>
-          <li><code>GET <span data-origin></span>/api/help[?code=X]</code> — servis haritası veya tek hata kodunun açıklaması</li>
-          <li><code>GET <span data-origin></span>/api/capabilities</code>, <code>GET <span data-origin></span>/api/connections</code></li>
+          <li><code>GET <span data-origin></span>/api/health</code><span class="guide-desc">Servis durumu, model ve görev sayıları</span></li>
+          <li><code>GET <span data-origin></span>/api/catalog?view=models&amp;limit=40</code><span class="guide-desc">Model kataloğu</span></li>
+          <li><code>GET <span data-origin></span>/api/pools</code><span class="guide-desc">Havuz kategorileri; <code>/api/pools/&lt;id&gt;</code> tek kategorinin modelleri</span></li>
+          <li><code>GET <span data-origin></span>/api/quotas</code><span class="guide-desc">Bağlantı başına önbelleklenmiş kota (canlı sorgu: <code>GET /api/quotas/&lt;routeId&gt;?live=1</code> + Bearer token)</span></li>
+          <li><code>GET <span data-origin></span>/api/select?kind=write&amp;mode=execute</code><span class="guide-desc">Görev için model önerisi (göndermeden)</span></li>
+          <li><code>GET <span data-origin></span>/api/help[?code=X]</code><span class="guide-desc">Servis haritası veya tek hata kodunun açıklaması</span></li>
+          <li><code>GET <span data-origin></span>/api/capabilities</code><span class="guide-desc">Desteklenen yetenekler ve <code>GET /api/connections</code> bağlantı özeti</span></li>
         </ul>
         <h4>Görev uçları <span class="badge subtle">Bearer token</span></h4>
         <ul class="guide-list">
-          <li><code>POST <span data-origin></span>/api/tasks</code> — gövde: <code>{prompt, workspace, kind, clientLabel, submitterDescription, idempotencyKey, mode?, routeId?, modelId?, group?, effort?, freeOnly?}</code></li>
-          <li><code>GET <span data-origin></span>/api/tasks/&lt;id&gt;</code> — görev durumu/sonucu, <code>POST <span data-origin></span>/api/tasks/&lt;id&gt;/cancel</code></li>
-          <li><code>POST <span data-origin></span>/api/tools/&lt;tool&gt;</code> — herhangi bir havuz aracı (gövde = argümanlar)</li>
+          <li><code>POST <span data-origin></span>/api/tasks</code><span class="guide-desc">Gövde: <code>{prompt, workspace, kind, clientLabel, submitterDescription, idempotencyKey, mode?, routeId?, modelId?, group?, effort?, freeOnly?}</code></span></li>
+          <li><code>GET <span data-origin></span>/api/tasks/&lt;id&gt;</code><span class="guide-desc">Görev durumu/sonucu; iptal için <code>POST /api/tasks/&lt;id&gt;/cancel</code></span></li>
+          <li><code>POST <span data-origin></span>/api/tools/&lt;tool&gt;</code><span class="guide-desc">Herhangi bir havuz aracı (gövde = argümanlar)</span></li>
         </ul>
         <h4>CLI <span class="badge subtle">tokenu kendi yönetir</span></h4>
         <ul class="guide-list">
-          <li><code>cli-agent-pool select --kind text --free-only</code> — yalnız ücretsiz modeller. Aynı seçenek <code>run</code> için de geçerlidir.</li>
-          <li><code>cli-agent-pool status</code> — bağlantılar, kotalar, havuzlar, katalog</li>
-          <li><code>cli-agent-pool quotas [--route &lt;id&gt;] [--live]</code> — tek bağlantının kotası</li>
-          <li><code>cli-agent-pool pools --group &lt;id&gt;</code> · <code>cli-agent-pool catalog --view models</code></li>
-          <li><code>cli-agent-pool model --route &lt;id&gt; --model &lt;id&gt;</code> · <code>cli-agent-pool help-code --code &lt;KOD&gt;</code></li>
+          <li><code>cli-agent-pool select --kind text --free-only</code><span class="guide-desc">Yalnız ücretsiz modeller (aynı seçenek <code>run</code> için de geçerlidir)</span></li>
+          <li><code>cli-agent-pool status</code><span class="guide-desc">Bağlantılar, kotalar, havuzlar ve katalog özeti</span></li>
+          <li><code>cli-agent-pool quotas [--route &lt;id&gt;] [--live]</code><span class="guide-desc">Tek bağlantının önbellek veya canlı kotası</span></li>
+          <li><code>cli-agent-pool pools --group &lt;id&gt;</code><span class="guide-desc">Kategori modelleri; katalog için <code>cli-agent-pool catalog --view models</code></span></li>
+          <li><code>cli-agent-pool model --route &lt;id&gt; --model &lt;id&gt;</code><span class="guide-desc">Model ayrıntısı; hata kodu için <code>cli-agent-pool help-code --code &lt;KOD&gt;</code></span></li>
         </ul>
         <h4>MCP</h4>
-        <ul class="guide-list"><li><code>POST <span data-origin></span>/mcp</code> — <code>pool_*</code> araçları</li></ul>
+        <ul class="guide-list"><li><code>POST <span data-origin></span>/mcp</code><span class="guide-desc">Tüm <code>pool_*</code> araçları</span></li></ul>
       </div></details>
       <details class="settings-section"><summary>Özel API sağlayıcısı ekle (Anthropic veya OpenAI uyumlu)</summary><fieldset class="settings-body"><legend class="sr-only">Özel API sağlayıcısı ekle (Anthropic veya OpenAI uyumlu)</legend>
         <label class="setting-field" for="api-provider-preset">Sağlayıcı şablonu<select id="api-provider-preset"><option value="">Özel bağlantı</option><option value="gemini">Gemini Developer API · ücretsiz katman</option><option value="deepseek">DeepSeek API · ayrı bakiye</option></select></label>

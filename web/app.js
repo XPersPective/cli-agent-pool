@@ -360,6 +360,18 @@ function element(tag, text, className) {
   return node;
 }
 
+function emptyState(title, desc, actionButtons = []) {
+  const box = element('div', null, 'empty');
+  box.append(element('strong', title, 'empty-title'));
+  if (desc) box.append(element('p', desc, 'empty-desc'));
+  if (actionButtons.length) {
+    const row = element('div', null, 'empty-actions');
+    row.append(...actionButtons);
+    box.append(row);
+  }
+  return box;
+}
+
 const ADAPTER_ICON_PATHS = {
   agy: ['M12 3 4 19h4l4-8.2L16 19h4L12 3Z', 'M7.5 15h9'],
   codex: ['M12 2.8 19.6 7.2v9.6L12 21.2 4.4 16.8V7.2L12 2.8Z', 'M12 7.5v9M8 9.8l8 4.4M16 9.8l-8 4.4'],
@@ -491,8 +503,8 @@ function button(text, operation) {
   return node;
 }
 
-function plainButton(text, onClick) {
-  const node = element('button', text);
+function plainButton(text, onClick, className = '') {
+  const node = element('button', text, className);
   node.type = 'button';
   node.addEventListener('click', event => {
     if (busy) return;
@@ -1579,11 +1591,25 @@ function renderSettingsBody() {
   });
 
   if (!settings.config.routes.length) {
-    $('settings-routes').replaceChildren(element('p', 'Henüz bağlantı yok. Üstteki "Modelleri tara ve aktar" düğmesine basın veya aşağıdan ekleyin.', 'empty'));
+    const scanBtn = plainButton('Modelleri tara ve aktar', () => $('scan-import')?.click(), 'primary');
+    $('settings-routes').replaceChildren(emptyState(
+      'Henüz bağlantı eklenmemiş',
+      'Bilgisayarınızdaki kurulu AI CLI araçlarını otomatik keşfetmek için taramayı başlatın veya aşağıdan özel API / CLI ekleyin.',
+      [scanBtn],
+    ));
     return;
   }
   if (!matchingRoutes.length) {
-    $('settings-routes').replaceChildren(element('p', 'Arama veya filtreye uyan bağlantı yok.', 'empty'));
+    const resetBtn = plainButton('Filtreyi temizle', () => {
+      if ($('routes-search')) $('routes-search').value = '';
+      if ($('routes-filter')) $('routes-filter').value = 'all';
+      renderSettings();
+    });
+    $('settings-routes').replaceChildren(emptyState(
+      'Filtreye uyan bağlantı yok',
+      'Arama metnini veya bağlantı durumu filtresini temizleyerek tüm bağlantıları görebilirsiniz.',
+      [resetBtn],
+    ));
     return;
   }
 
@@ -2421,9 +2447,45 @@ function renderPoolBody() {
   }
   renderPoolBatchBar([...visibleMemberKeys].map(key => JSON.parse(key)));
   $('pool-members').classList.toggle('is-mini-grid', displayMode === 'mini');
-  $('pool-members').replaceChildren(
-    ...(rows.length ? rows : [element('p', 'Bu görünümde model yok. Kota/ödeme filtresini kontrol edin veya aşağıdaki katalogdan model ekleyin.', 'empty')]),
-  );
+  if (rows.length) {
+    $('pool-members').replaceChildren(...rows);
+  } else {
+    const hasFilter = Boolean(
+      ($('pool-member-search')?.value || '').trim()
+      || ($('member-billing-filter')?.value && $('member-billing-filter').value !== 'all')
+      || ($('quota-filter')?.value && $('quota-filter').value !== 'all')
+      || poolNav.tool !== '__all__'
+      || poolNav.routeId !== '__all__'
+      || poolNav.family !== '__all__',
+    );
+    const emptyActions = [];
+    if (hasFilter) {
+      emptyActions.push(plainButton('Filtreleri temizle', () => {
+        if ($('pool-member-search')) $('pool-member-search').value = '';
+        if ($('member-billing-filter')) $('member-billing-filter').value = 'all';
+        if ($('quota-filter')) $('quota-filter').value = 'all';
+        poolNav = { tool: '__all__', routeId: '__all__', family: '__all__' };
+        renderPool();
+      }));
+    } else if (settings?.config?.routes?.length) {
+      emptyActions.push(plainButton('Model kataloğuna git', () => {
+        setPanel('catalog', true);
+        $('catalog-area')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 'primary'));
+    } else {
+      emptyActions.push(plainButton('Ayarlar\'a git ve tara', () => {
+        $('open-settings')?.click();
+        $('scan-import')?.focus();
+      }, 'primary'));
+    }
+    $('pool-members').replaceChildren(emptyState(
+      hasFilter ? 'Filtreye uyan havuz modeli yok' : 'Bu havuzda henüz model yok',
+      hasFilter
+        ? 'Etkin arama, kota veya ödeme filtresini temizleyerek havuz modellerini yeniden görüntüleyebilirsiniz.'
+        : 'Aşağıdaki Model kataloğundan seçtiğiniz modelleri havuza ekleyerek ajanların kullanımına açabilirsiniz.',
+      emptyActions,
+    ));
+  }
   $('pool-members').scrollLeft = memberScroll;
   $('pool-members').scrollTop = memberTop;
   renderCatalog();
@@ -2678,7 +2740,23 @@ function renderCatalogBody() {
     boardKey: 'catalog',
   })));
   if (!entries.length) {
-    $('pool-models').append(element('p', 'Görünür model yok. Filtreleri kontrol edin veya Ayarlar → Modelleri tara seçeneğini kullanın.', 'empty'));
+    const noRoutes = !settings?.config?.routes?.length;
+    const catActions = noRoutes
+      ? [plainButton('Ayarlar\'a git ve tara', () => { $('open-settings')?.click(); $('scan-import')?.focus(); }, 'primary')]
+      : [plainButton('Filtreleri temizle', () => {
+        if ($('pool-search')) $('pool-search').value = '';
+        if ($('billing-filter')) $('billing-filter').value = 'all';
+        if ($('quota-filter')) $('quota-filter').value = 'all';
+        catalogNav = { tool: '__all__', routeId: '__all__', family: '__all__' };
+        renderPool();
+      })];
+    $('pool-models').append(emptyState(
+      noRoutes ? 'Henüz taranmış model yok' : 'Arama veya filtreye uyan model yok',
+      noRoutes
+        ? 'Bilgisayarınızdaki kurulu AI CLI araçlarını tarayarak modellerinizi tek tıkla içeri aktarın.'
+        : 'Kota, ödeme veya arama filtrelerini sıfırlayarak katalogdaki tüm modelleri görebilirsiniz.',
+      catActions,
+    ));
   }
   $('catalog-count').textContent = catalogHeaderMeta || `${entries.length} model`;
   $('pool-models').scrollTop = scroll;
@@ -2928,11 +3006,24 @@ function renderHidden() {
   }
 
   $('hidden-models').classList.toggle('is-mini-grid', displayMode === 'mini');
-  $('hidden-models').replaceChildren(
-    ...(sorted.length
-      ? sorted.map(({ route, model }) => modelCard(route, model, null, { hiddenView: true, reasonKey: hiddenReasonCategory(route, model), boardKey: 'hidden' }))
-      : [element('p', scopedHidden.length ? 'Bu alt filtrede gizlenen model yok.' : viewMode === 'settings' ? 'Ayarlarda filtrelenen model yok.' : 'Gizlenen model yok. Model kartlarından "Gizle" düğmesiyle sorunlu veya eski modelleri buraya taşıyabilirsiniz.', 'empty')]),
-  );
+  if (sorted.length) {
+    $('hidden-models').replaceChildren(...sorted.map(({ route, model }) => modelCard(route, model, null, { hiddenView: true, reasonKey: hiddenReasonCategory(route, model), boardKey: 'hidden' })));
+  } else {
+    const hiddenActions = scopedHidden.length
+      ? [plainButton('Filtreyi temizle', () => {
+        if ($('hidden-search')) $('hidden-search').value = '';
+        hiddenNav = { tool: '__all__', routeId: '__all__', family: '__all__' };
+        renderHidden();
+      })]
+      : [];
+    $('hidden-models').replaceChildren(emptyState(
+      scopedHidden.length ? 'Bu alt filtrede gizlenen model yok' : viewMode === 'settings' ? 'Ayarlarda filtrelenen model yok' : 'Gizlenen model yok',
+      scopedHidden.length
+        ? 'Gizlenenler aramasını veya alt filtreleri temizleyerek tüm gizli modelleri görebilirsiniz.'
+        : 'Model kartlarındaki "Gizle" düğmesiyle sorunlu veya kullanmadığınız modelleri buraya taşıyabilirsiniz.',
+      hiddenActions,
+    ));
+  }
 }
 
 // New catalog models keep a "Yeni" label until the owner has seen them: once a card is shown,

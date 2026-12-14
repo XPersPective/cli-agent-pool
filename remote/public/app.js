@@ -87,6 +87,27 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
 
   const $ = id => document.getElementById(id);
 
+  function svgMiniIcon(kind) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', 'svg-ic');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '13');
+    svg.setAttribute('height', '13');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.9');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', kind === 'folder'
+      ? 'M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z'
+      : 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z');
+    svg.appendChild(path);
+    return svg;
+  }
+
   function el(tag, attrs = {}, children = []) {
     const node = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs || {})) {
@@ -848,7 +869,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
 
     const ws = state.activeChat?.workspace || '';
     $('topbar-chat-title').textContent = state.activeChat?.title || 'Yeni sohbet';
-    $('topbar-chat-sub').textContent = ws ? `📁 ${folderName(ws)}` : '💬 Projesiz sohbet';
+    $('topbar-chat-sub').textContent = ws ? folderName(ws) : 'Projesiz sohbet';
 
     // Inline Antigravity-style Model Button inside Composer Bottom-Left
     // Priority on small/mobile screens: Model Name + Effort ("Gemini 4 Argon — High") ALWAYS visible;
@@ -921,7 +942,8 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
     const ws = state.activeChat?.workspace || '';
     const pill = $('folder-picker-btn');
     pill.classList.toggle('has-project', Boolean(ws));
-    $('current-folder-icon').textContent = ws ? '📁' : '💬';
+    const icon = $('current-folder-icon');
+    if (icon) icon.dataset.mode = ws ? 'folder' : 'chat';
     $('current-folder-label').textContent = ws ? folderName(ws) : 'Projesiz (Sohbet)';
     pill.title = ws || 'Proje klasörü seçin (seçilmezse sohbet modunda çalışır)';
   }
@@ -946,7 +968,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
       const groupWrap = el('div', { className: isMobileView ? 'panel-card chat-folder-group' : 'chat-folder-group' });
       const head = el('div', { className: 'chat-folder-head' }, [
         el('div', { className: 'chat-folder-name', title: folderPath || 'Proje klasörü olmadan sohbetler' }, [
-          el('span', { text: folderPath ? '📁' : '💬' }),
+          svgMiniIcon(folderPath ? 'folder' : 'chat'),
           el('span', { text: folderPath ? folderName(folderPath) : 'Projesiz Sohbetler' }),
         ]),
         el('button', {
@@ -964,7 +986,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
       groupWrap.appendChild(head);
 
       if (!chats.length) {
-        groupWrap.appendChild(el('div', { className: 'chat-item-meta', style: 'padding: 2px 12px 4px', text: 'Henüz sohbet yok' }));
+        groupWrap.appendChild(el('div', { className: 'chat-item-meta chat-empty-meta', text: 'Henüz sohbet yok' }));
       } else {
         for (const chat of chats) {
           groupWrap.appendChild(el('div', { className: `chat-item${chat.id === state.activeChatId ? ' active' : ''}`, role: 'listitem' }, [
@@ -1277,8 +1299,19 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
     const container = $('calls-list');
     container.replaceChildren();
     if (!state.tasks.length) {
-      container.appendChild(el('div', { className: 'panel-card' }, [
-        el('p', { className: 'muted', text: state.poolHealth?.status === 'ok' ? 'Henüz çağrı kaydı yok.' : 'Servis kapalı olduğu için çağrılar listelenemiyor.' }),
+      const online = state.poolHealth?.status === 'ok';
+      container.appendChild(el('div', { className: 'empty-card' }, [
+        el('div', { className: 'empty-card-title', text: online ? 'Henüz çağrı kaydı yok' : 'CLI Agent Pool servisi kapalı' }),
+        el('p', { className: 'empty-card-desc', text: online ? 'Sohbet ekranından bir mesaj gönderdiğinizde veya dış istemciler görev başlattığında çağrılar burada listelenir.' : 'Çağrıları görüntülemek ve yeni görev göndermek için arka plan servisini başlatın.' }),
+        el('button', {
+          type: 'button',
+          className: 'btn btn-primary btn-sm mt-sm',
+          text: online ? 'Sohbete git' : 'Servisi Başlat',
+          onClick: () => {
+            if (online) switchView('chat');
+            else void controlPool('start');
+          },
+        }),
       ]));
       return;
     }
@@ -1288,7 +1321,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
       const subName = subscriptionText(task);
       container.appendChild(el('div', { className: 'panel-card' }, [
         el('div', { className: 'card-row' }, [
-          el('div', { style: 'min-width:0' }, [
+          el('div', { className: 'call-item-main' }, [
             el('div', { className: 'msg-model-stack' }, [
               el('strong', { text: cleanDisplayName(task.reportedModel || task.modelId || task.routeId || 'Görev', task.modelId) }),
               task.toolLabel ? el('span', { className: 'tool-pill', text: task.toolLabel }) : null,
@@ -1302,9 +1335,9 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
         task.state === 'queued' ? el('div', { className: 'queue-box' }, [
           el('div', { text: describeQueueReason(task.queueReason, task.workspace) }),
         ]) : null,
-        active && latestProgressStep(task.events) ? el('p', { className: 'muted', style: 'margin-top:6px', text: `⚡ ${latestProgressStep(task.events)}` }) : null,
-        task.result ? el('p', { className: 'muted', style: 'margin-top:6px', text: String(task.result).slice(0, 180) }) : null,
-        task.error ? el('div', { className: 'error-box', style: 'margin-top:6px', text: cleanErrorMessage(task.errorDetail || task.error, task.error) }) : null,
+        active && latestProgressStep(task.events) ? el('p', { className: 'muted mt-sm', text: latestProgressStep(task.events) }) : null,
+        task.result ? el('p', { className: 'muted mt-sm', text: String(task.result).slice(0, 180) }) : null,
+        task.error ? el('div', { className: 'error-box mt-sm', text: cleanErrorMessage(task.errorDetail || task.error, task.error) }) : null,
         el('div', { className: 'btn-row' }, [
           el('button', { type: 'button', className: 'btn btn-secondary btn-sm', text: 'İncele', onClick: () => void openTaskInspector(task.id) }),
           task.state === 'needs_review' ? el('button', {
@@ -1568,7 +1601,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
         ]);
 
         if (!isCollapsed) {
-          const listWrap = el('div', { className: 'picker-list', style: 'margin-top:8px' });
+          const listWrap = el('div', { className: 'picker-list mt-sm' });
           if (!models.length) {
             listWrap.appendChild(el('p', { className: 'muted', text: 'Bu havuzda eşleşen model yok.' }));
           } else {
@@ -1577,7 +1610,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
               const displayName = cleanDisplayName(m.name || m.modelId, m.modelId);
               const sortedEff = sortEfforts(m.efforts);
               listWrap.appendChild(el('div', { className: `pool-mgmt-row${selected ? ' selected' : ''}` }, [
-                el('div', { className: 'model-row-text', style: 'flex:1;min-width:160px' }, [
+                el('div', { className: 'model-row-text model-row-grow' }, [
                   el('div', { className: 'msg-model-stack' }, [
                     el('strong', { className: 'model-row-name', text: displayName }),
                     m.toolLabel ? el('span', { className: 'tool-pill', text: m.toolLabel }) : null,
@@ -1599,8 +1632,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
                   }),
                   el('button', {
                     type: 'button',
-                    className: 'mini-action-btn',
-                    style: 'color:var(--danger)',
+                    className: 'mini-action-btn danger-link',
                     text: 'Çıkar',
                     onClick: () => void mutatePoolMembership(m.routeId, m.modelId, pool.id, 'remove'),
                   }),
@@ -1618,7 +1650,22 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
     // Catalog sub-tab: browse ALL models and add to any pool category
     const catModels = state.models.filter(matchesFilter);
     if (!catModels.length) {
-      grid.appendChild(el('div', { className: 'panel-card' }, el('p', { className: 'muted', text: 'Katalogda eşleşen model bulunamadı.' })));
+      const hasSearch = Boolean(state.poolsSearch || state.poolsToolFilter);
+      grid.appendChild(el('div', { className: 'empty-card' }, [
+        el('div', { className: 'empty-card-title', text: 'Katalogda eşleşen model bulunamadı' }),
+        el('p', { className: 'empty-card-desc', text: hasSearch ? 'Arama veya araç filtresini temizleyerek tüm modelleri listeleyebilirsiniz.' : 'CLI Agent Pool ayarlarından modelleri tarayıp içeri aktardıktan sonra burada görünür.' }),
+        hasSearch ? el('button', {
+          type: 'button',
+          className: 'btn btn-secondary btn-sm mt-sm',
+          text: 'Filtreyi temizle',
+          onClick: () => {
+            state.poolsSearch = '';
+            state.poolsToolFilter = '';
+            if ($('pools-search-input')) $('pools-search-input').value = '';
+            renderPoolsView();
+          },
+        }) : null,
+      ]));
       return;
     }
     const catCard = el('div', { className: 'panel-card' }, [
@@ -1626,7 +1673,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
         el('h3', { text: `Model Kataloğu (${catModels.length})` }),
       ]),
     ]);
-    const listWrap = el('div', { className: 'picker-list', style: 'margin-top:8px' });
+    const listWrap = el('div', { className: 'picker-list mt-sm' });
     for (const m of catModels) {
       const selected = state.selection.modelId === m.modelId && state.selection.routeId === m.routeId;
       const memberGroups = new Set(Array.isArray(m.categories) ? m.categories : (m.category ? [m.category] : []));
@@ -1649,7 +1696,7 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
       const displayName = cleanDisplayName(m.name || m.modelId, m.modelId);
       const sortedEff = sortEfforts(m.efforts);
       listWrap.appendChild(el('div', { className: `pool-mgmt-row${selected ? ' selected' : ''}` }, [
-        el('div', { className: 'model-row-text', style: 'flex:1;min-width:160px' }, [
+        el('div', { className: 'model-row-text model-row-grow' }, [
           el('div', { className: 'msg-model-stack' }, [
             el('strong', { className: 'model-row-name', text: displayName }),
             m.toolLabel ? el('span', { className: 'tool-pill', text: m.toolLabel }) : null,
@@ -1745,6 +1792,9 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
 
     const devList = $('devices-list');
     devList.replaceChildren();
+    if (!(state.devices || []).length) {
+      devList.appendChild(el('p', { className: 'muted', text: 'Henüz başka eşleştirilmiş cihaz yok. Yukarıdan QR oluşturup telefonunuzu bağlayabilirsiniz.' }));
+    }
     for (const dev of state.devices || []) {
       const isCurrent = state.device && dev.id === state.device.id;
       devList.appendChild(el('div', { className: 'device-row' }, [

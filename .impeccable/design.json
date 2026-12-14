@@ -1,0 +1,161 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-14T02:55:00Z",
+  "title": "Design System: CLI Agent Pool",
+  "extensions": {
+    "colorMeta": {
+      "canvas-dark": {
+        "role": "neutral",
+        "displayName": "Obsidian Canvas",
+        "canonical": "#0c0f15",
+        "tonalRamp": ["#07090d", "#0c0f15", "#11151e", "#151a24", "#1b2230", "#3c485e", "#9aa6ba", "#e8ecf4"]
+      },
+      "canvas-light": {
+        "role": "neutral",
+        "displayName": "Alabaster Canvas",
+        "canonical": "#f5f7fb",
+        "tonalRamp": ["#121826", "#2a3447", "#526075", "#94a3b8", "#c5cfde", "#d9e0eb", "#eceff6", "#f5f7fb"]
+      },
+      "indigo-solid-dark": {
+        "role": "primary",
+        "displayName": "Indigo Solid",
+        "canonical": "#4f46e5",
+        "tonalRamp": ["#1e1b4b", "#312e81", "#3730a3", "#4338ca", "#4f46e5", "#6366f1", "#8d97ff", "#e0e7ff"]
+      },
+      "indigo-accent-dark": {
+        "role": "primary",
+        "displayName": "Indigo Accent",
+        "canonical": "#8d97ff",
+        "tonalRamp": ["#1e1b4b", "#312e81", "#4338ca", "#4f46e5", "#6366f1", "#8d97ff", "#b8c0ff", "#eef0ff"]
+      },
+      "emerald-ok-dark": {
+        "role": "semantic",
+        "displayName": "Emerald OK",
+        "canonical": "#3dd68c",
+        "tonalRamp": ["#06321f", "#0a4f31", "#0f7649", "#159960", "#22b876", "#3dd68c", "#86e8b9", "#dffaf0"]
+      },
+      "amber-warn-dark": {
+        "role": "semantic",
+        "displayName": "Amber Warn",
+        "canonical": "#f5b947",
+        "tonalRamp": ["#3d1e00", "#693400", "#9a4c00", "#c46808", "#e3911f", "#f5b947", "#fbd584", "#fef3d6"]
+      },
+      "coral-danger-dark": {
+        "role": "semantic",
+        "displayName": "Coral Danger",
+        "canonical": "#f87171",
+        "tonalRamp": ["#450a0a", "#7f1d1d", "#a61c1c", "#c22828", "#e04444", "#f87171", "#fca5a5", "#fee2e2"]
+      },
+      "sky-info-dark": {
+        "role": "semantic",
+        "displayName": "Sky Info",
+        "canonical": "#60b5ff",
+        "tonalRamp": ["#08254a", "#094280", "#0b66c3", "#1d80e0", "#3c9bf5", "#60b5ff", "#9cd0ff", "#e0f2ff"]
+      }
+    },
+    "typographyMeta": {
+      "page-title": { "displayName": "Page Title", "purpose": "Top-level view headings (Calls, Settings, Remote sections)." },
+      "section-title": { "displayName": "Section Title", "purpose": "Brand mark heading, collapsible panels, dialogs, and tool headers." },
+      "body": { "displayName": "Body", "purpose": "Descriptions, chat messages, and readable prose." },
+      "control": { "displayName": "Control", "purpose": "Buttons, navigation items, selects, inputs, and list row titles." },
+      "label": { "displayName": "Label / Meta", "purpose": "Badges, quota telemetry, hints, and timestamps (11.5px floor)." },
+      "mono": { "displayName": "Mono", "purpose": "Model IDs, API paths, workspace paths, logs, and version tags." }
+    },
+    "shadows": [
+      { "name": "shadow-sm", "value": "0 1px 2px light-dark(rgba(18, 24, 38, 0.06), rgba(0, 0, 0, 0.28))", "purpose": "Subtle grounding on interactive button controls." },
+      { "name": "shadow-dialog", "value": "0 14px 28px -8px light-dark(rgba(18, 24, 38, 0.18), rgba(0, 0, 0, 0.56))", "purpose": "Focused separation for modal dialogs and floating toast notices." },
+      { "name": "ring", "value": "0 0 0 3px color-mix(in oklab, var(--accent) 34%, transparent)", "purpose": "Keyboard focus visibility ring across all interactive elements." }
+    ],
+    "motion": [
+      { "name": "ease-standard", "value": "cubic-bezier(0.2, 0.7, 0.2, 1)", "purpose": "Fast, crisp state transitions (140ms fast, 200ms medium)." }
+    ],
+    "breakpoints": [
+      { "name": "mobile", "value": "390px" },
+      { "name": "compact", "value": "760px" },
+      { "name": "remote-split", "value": "860px" },
+      { "name": "tablet", "value": "1100px" },
+      { "name": "desktop", "value": "1440px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Single primary action per view or dialog.",
+      "html": "<button class=\"ds-btn-primary\">Modelleri tara ve aktar</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; height: 36px; padding: 0 12px; border: 1px solid transparent; border-radius: 8px; background: var(--accent-solid, #4f46e5); color: #ffffff; font: 550 13px/1.25 var(--font-sans, system-ui); cursor: pointer; transition: background-color 140ms cubic-bezier(.2,.7,.2,1); } .ds-btn-primary:hover { background: var(--accent-solid-hover, #4338ca); } .ds-btn-primary:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(141,151,255,0.34); } .ds-btn-primary:active { transform: translateY(1px); }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Default operational button for refresh, filter, and utility actions.",
+      "html": "<button class=\"ds-btn-secondary\">Kotaları yenile</button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; height: 36px; padding: 0 12px; border: 1px solid var(--border, #252e3f); border-radius: 8px; background: var(--raised, #1b2230); color: var(--text, #e8ecf4); font: 550 13px/1.25 var(--font-sans, system-ui); cursor: pointer; } .ds-btn-secondary:hover { border-color: var(--border-strong, #3c485e); } .ds-btn-secondary:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(141,151,255,0.34); }"
+    },
+    {
+      "name": "Text Input / Select",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "Consistent 36px form control for search, filters, and settings.",
+      "html": "<input class=\"ds-input\" type=\"search\" placeholder=\"Model veya e-posta ara…\" />",
+      "css": ".ds-input { width: 100%; height: 36px; padding: 6px 10px; border: 1px solid var(--border-strong, #3c485e); border-radius: 8px; background: var(--raised, #1b2230); color: var(--text, #e8ecf4); font: 400 13px/1.4 var(--font-sans, system-ui); } .ds-input:focus-visible { outline: none; border-color: var(--accent, #8d97ff); box-shadow: 0 0 0 3px rgba(141,151,255,0.34); }"
+    },
+    {
+      "name": "Status Badge",
+      "kind": "chip",
+      "refersTo": "status-badge",
+      "description": "Semantic pill badge pairing color with an explicit status label.",
+      "html": "<span class=\"ds-badge\">Hazır · %84</span>",
+      "css": ".ds-badge { display: inline-flex; align-items: center; gap: 6px; min-height: 22px; padding: 2px 9px; border-radius: 999px; border: 1px solid rgba(61,214,140,0.28); background: rgba(61,214,140,0.14); color: var(--success, #3dd68c); font: 600 12px/1.35 var(--font-sans, system-ui); font-variant-numeric: tabular-nums; }"
+    },
+    {
+      "name": "Model Card",
+      "kind": "card",
+      "refersTo": "model-card",
+      "description": "Compact flat-bordered operational card displaying model, account, quota bar, and actions.",
+      "html": "<article class=\"ds-model-card\"><strong>Gemini 4 Hydrogen</strong><span>Antigravity · %84</span></article>",
+      "css": ".ds-model-card { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--border, #252e3f); border-radius: 12px; background: var(--raised, #1b2230); color: var(--text, #e8ecf4); font: 400 13px/1.4 var(--font-sans, system-ui); } .ds-model-card:hover { border-color: var(--border-strong, #3c485e); }"
+    },
+    {
+      "name": "Segmented Navigation",
+      "kind": "nav",
+      "refersTo": "surface-card",
+      "description": "Segmented topbar or view switch track.",
+      "html": "<nav class=\"ds-tabs\"><button class=\"ds-tab ds-tab-active\">Modeller</button><button class=\"ds-tab\">Çağrılar</button></nav>",
+      "css": ".ds-tabs { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--border, #252e3f); border-radius: 11px; background: var(--sunken, #0f131b); } .ds-tab { min-height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--muted, #9aa6ba); font: 550 13px/1 var(--font-sans, system-ui); cursor: pointer; } .ds-tab-active { background: var(--raised, #1b2230); color: var(--text, #e8ecf4); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Precision Dispatch Console",
+    "overview": "CLI Agent Pool and its companion CLI Agent Remote form a single local control plane for routing work across multiple AI CLIs, monitoring live account quotas, and chatting with pooled models from desktop or phone. Both surfaces operate strictly in Operate mode: ambition shows as calm precision, clear hierarchy, high scannability, and earned familiarity rather than visual theatrics.",
+    "keyCharacteristics": [
+      "Single-source token contract (web/tokens.css): Pool and Remote share identical palette, neutral layering, spacing, radii, type scale, and state semantics.",
+      "Tonal layering + crisp 1px edges: Flat structural surfaces separated by value step (canvas -> chrome -> surface -> raised, with sunken for inset wells) instead of heavy blurred shadows.",
+      "High-density scannability: Tabular numerals (tabular-nums) for all percentages, durations, counts, and timestamps; clear semantic status paired with explicit labels.",
+      "Unified line-icon language: Clean 1.85px rounded-stroke inline SVGs replace scattered Unicode emoji across navigation and controls."
+    ],
+    "rules": [
+      { "name": "The One-Token-File Rule", "body": "Both Pool (web/) and Remote (remote/public/) must load /tokens.css before their own stylesheets. Neither app may invent conflicting accent, surface, or status hex colors.", "section": "colors" },
+      { "name": "The Honest Status Rule", "body": "Every semantic status color must pair with an explicit text label or badge; never rely on a colored dot alone or animate static status indicators with infinite pulses.", "section": "colors" },
+      { "name": "The Clean Surface Rule", "body": "Body canvases, panel headers, and cards use flat neutral fills or ultra-subtle state tints (color-mix <=12%). Decorative radial page washes and colored dark-mode glow shadows are forbidden.", "section": "colors" },
+      { "name": "The 11.5px Legibility Floor", "body": "Functional UI text (nav labels, badges, counts, quota periods, meta lines, buttons) must never drop below 11.5px (11px absolute emergency minimum only inside dense monospace data). Sub-11px text (9.5px, 10px, 10.5px) is forbidden.", "section": "typography" },
+      { "name": "The Tabular Telemetry Rule", "body": "All quota percentages, durations, counts, and timestamps use font-variant-numeric: tabular-nums so numbers align cleanly during live refreshes.", "section": "typography" }
+    ],
+    "dos": [
+      "Do define all shared colors, radii, spacing, typography, focus rings, and browser surface tokens once in web/tokens.css and import it in both web/index.html and remote/public/index.html.",
+      "Do keep all functional UI text at 11.5px or larger (12px-14px default) with WCAG AA (>=4.5:1) contrast in both Dark and Light themes.",
+      "Do use consistent inline stroke SVGs (stroke-width: 1.85, stroke-linecap: round, stroke-linejoin: round) for navigation and chrome icons.",
+      "Do provide structured empty states with clear recovery actions (Filtreleri temizle, Modelleri tara ve aktar, Kataloga git) whenever a list has zero items.",
+      "Do verify every visual change in a real browser at both 1440x900 and 390x844 in Dark and Light themes before closing a task."
+    ],
+    "donts": [
+      "Don't add colored box-shadow glows on dark backgrounds, decorative page-level radial gradients, or wide (48px-60px) diffuse dialog/card shadows.",
+      "Don't place one-sided accent stripes (::before left bars or inset 3px 0) on rounded cards or rows; use full perimeter borders and subtle semantic tints.",
+      "Don't use raw Unicode emoji as structural UI chrome icons in navigation bars, segmented controls, or action buttons (keep existing test-contracted text strings intact only where required).",
+      "Don't ship sub-11px functional text (9.5px, 10px, 10.5px), dead CSS selectors, inline style layout hacks, or infinite decorative pulsing dots.",
+      "Don't disable all visual state feedback inside prefers-reduced-motion: reduce; disable motion/transforms while keeping instant color and border transitions."
+    ]
+  }
+}

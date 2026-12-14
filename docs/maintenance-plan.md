@@ -2,25 +2,23 @@
 
 Bu dosya projenin **tek gerçek kaynağıdır** (Project Brain kullanılmaz). Her anlamlı adımdan sonra güncellenir; ilgili kod değişikliğiyle aynı commit'te taşınır.
 
-## Bekleyen Kuyruk Görevleri (Sırası Geldiğinde Uygulanacak)
+## Bekleyen Kuyruk Görevleri
 
-> Bu bölümdeki görevler henüz başlatılmamıştır; mevcut aktif işlerin öncelik sırasını bozmadan kuyruğa alınmıştır. Sırası gelen ajan ilgili görevi buradaki zorunlu kurallar ve doğrulama kapılarıyla eksiksiz uygular.
+Şu anda bekleyen kuyruk görevi yok.
 
-### [BEKLİYOR] UI Kalitesi, Nizam, Görsel Tutarlılık ve `DESIGN.md` Standardizasyonu
+## 14 Aralık 2026 • UI tasarım sistemi (`DESIGN.md`), paylaşılan tokenlar, ikon ve görsel tutarlılık standardizasyonu (2.41.3)
 
-**Amaç:** CLI Agent Pool arayüzündeki (`web/` yerel panel ve `remote/public/` Remote PWA) dağınıklığı, eksik durumları, tema/ruh tutarsızlıklarını ve göz yoran kısımları sistematik biçimde düzeltip tüm arayüzü tek bir yüksek tasarım standardına ("beautiful", nizamlı ve tutarlı bir ürüne) dönüştürmek.
+`impeccable` skill (`craft-floor.md`, `operate.md`, `document.md`, `audit.md`, `onboard.md`, `harden.md`, `distill.md`, `polish.md`) rehberliğinde Pool yerel paneli (`web/`) ve companion Remote PWA (`remote/public/`) tek bir tasarım sözleşmesine ve ortak token dosyasına bağlandı.
 
-**Zorunlu Skill ve Tasarım Sözleşmesi:**
-- Makinede kurulu `impeccable` skill'i (`C:\Users\rubicon\.gemini\config\skills\impeccable\SKILL.md`) ve alt referansları (`reference/craft-floor.md` dahil) bu görev boyunca **zorunlu** kılınır.
-- Projenin mevcut arayüzünden ve kimliğinden (`impeccable` → `init` ve `document` / `extract` ile) repo kökünde tek bir `DESIGN.md` + tasarım token sözleşmesi oluşturulur; varsa mevcut tasarım kuralları bu dosyada birleştirilir.
-- `DESIGN.md` dışına çıkan tüm stil, boşluk, kenarlık, tipografi, renk ve bileşen farklılıkları yasaktır; Pool ve Remote'taki her sayfa/panel aynı görsel dili ve ruhu taşımalıdır.
-
-**Uygulanacak Sıralı Akış (Ekran & Bileşen Bazında):**
-- [ ] Q1 • **Tam envanter + ön denetim (`critique`, `audit`):** Pool (`web/`) ve Remote (`remote/public/`) içindeki tüm sayfa, sekme, panel, tablo, kart, diyalog ve boş durumların eksiksiz envanterini çıkar; `impeccable` → `critique` + `audit` ile tarayıp öncelikli sorun listesini oluştur.
-- [ ] Q2 • **Tek tasarım sözleşmesi ve temel sistem (`init`, `document`/`extract`, `layout`, `typeset`, `colorize`):** Kökte `DESIGN.md` + ortak tasarım token sözleşmesini oluştur; hizalamayı, boşluk ritmini, tipografi hiyerarşisini ve renk paletini tek elden sabitleyip sözleşme dışı stilleri temizle.
-- [ ] Q3 • **Eksik durumlar ve dayanıklılık (`onboard`, `harden`):** Eksik kalan boş durumları (empty state), yükleniyor/hata/kota durumlarını ve kenar senaryolarını (0 kayıt, uzun model/hata metinleri, çevrimdışı servis, çoklu kayıt) tamamla.
-- [ ] Q4 • **Yüzey bazlı son cila (`polish`, `distill`):** Tüm ekranları, çekmeceleri ve modalları tek tek `polish` ve `distill` ile sadeleştirip rafine et.
-- [ ] Q5 • **Görsel doğrulama kapısı (Körleme CSS yazma yasağı):** Her görsel düzenleme sonrası tarayıcıda masaüstü (`1440×900`) ve mobil (`390×844`) boyutlarında (mevcut tüm temalarda: Koyu / Açık / Sistem) gerçek ekran görüntüsü al (`impeccable` `shot` veya canlı e2e/browser doğrulaması ile); görselleri bizzat incelemeden ve `[visual]`, `[interaction]`, `[accessibility]` kanıtlarını (0 konsol/ağ hatası, 0 yatay taşma, kontrast ve klavye/odak kontrolü dahil) bu dosyaya işlemeden görevi kapatma.
+- [x] Q1 • **Tam yüzey envanteri + ön denetim (`critique`, `audit`, `detect`):** Pool (Modeller, Çağrılar, Ayarlar, 5 diyalog) ve Remote PWA (Sohbet, Sohbetler, Çağrılar, Havuzlar & Katalog, Ayarlar, 7 diyalog) tarandı; `impeccable detect` başlangıç taramasında tespit edilen 20+ uyarı (`dark-glow`, `undersized-ui-text`, `pulsing-dot`, `cramped-padding`, `gpt-thin-border-wide-shadow`, `em-dash-overuse`, Pool↔Remote renk/yarıçap/tipografi sapması ve eksik odak/azaltılmış hareket kuralları) listelendi.
+- [x] Q2 • **Tek tasarım sözleşmesi ve paylaşılan tokenlar (`init`, `document`, `extract`, `layout`, `typeset`, `colorize`):** Repo kökünde [PRODUCT.md](../PRODUCT.md), [DESIGN.md](../DESIGN.md) ("The Precision Dispatch Console", YAML token frontmatter + 8 kanonik bölüm), [.impeccable/design.json](../.impeccable/design.json) sidecar ve tek gerçek kaynak [tokens.css](../web/tokens.css) oluşturuldu. [web.js](../src/web.js) ve [remote/server.js](../remote/server.js) `/tokens.css` dosyasını servis eder; [web/index.html](../web/index.html) ve [remote/public/index.html](../remote/public/index.html) bunu `/style.css` öncesinde yükler. Birincil düğme kontrastı WCAG AA+ (`#4f46e5` üzerinde `#ffffff`, ≥6.2:1) olarak sabitlendi; tüm işlevsel metinler `12px` tabanına yükseltildi; [icon.svg](../remote/public/icon.svg) ve Remote eşleştirme sayfaları aynı indigo-obsidyen palete alındı.
+- [x] Q3 • **Eylemli boş durumlar ve kenar senaryolar (`onboard`, `harden`):** [web/app.js](../web/app.js) içine `emptyState(title, desc, actions)` eklendi (Havuzlarım, Model kataloğu, Gizlenenler, Ayarlar boş ve filtreli durumlarında doğrudan birincil eylem düğmeleri: `Ayarlar'a git ve tara`, `Model kataloğuna git`, `Modelleri tara ve aktar`, `Filtreleri temizle`); [remote/public/app.js](../remote/public/app.js) içinde `.empty-card` boş durumları, coarse-pointer `16px` mobil giriş koruması, `:focus-visible` halkası ve dengeli `prefers-reduced-motion: reduce` eklendi.
+- [x] Q4 • **Yüzey bazlı sadeleştirme ve cila (`polish`, `distill`):** Koyu modda renkli parlamalar (`dark-glow`), sayfa/kart gradyanları, yuvarlak kartlardaki tek taraflı şeritler (`::before`, `inset 3px 0`), sonsuz `pulse` animasyonları, `API rehberi` uzun tire duvarı, ölü CSS (`#web-transfer`, `.eyebrow`, `.route-nav`, `.folder-chips`) ve satır içi `style="..."` yamaları temizlendi. Remote yan menü, alt gezinme, hızlı istemler, tema düğmeleri ve klasör göstergesi tek tip `1.85px` çizgili SVG ikonlarla birleştirildi (`svg-ic`, `svgMiniIcon`).
+- [x] Q5 • **Görsel, etkileşim ve erişilebilirlik doğrulama kapısı + sözleşme testi:** Yeni [design-system.test.js](../test/design-system.test.js) eklendi. `impeccable detect --json --changed` **0 uyarı / 0 öneri (`[]`)** verdi. İzole canlı doğrulama sunucularında (dolu Pool `43296`, boş Pool `43298`, Remote `43297`) `1440×900` ve `390×844` boyutlarında Koyu + Açık temalarda alınan ekran görüntüleri bizzat incelendi:
+  - `[visual]` İlk turda yakalanan 5 mikro kusur (Pool kart alt düğmelerinin 2 satıra kırılması, boş durum `plainButton` `.primary` sınıfı, Remote Ayarlar `Klasör Seç`/`QR Oluştur` satır kırılması, `Projesiz sohbet` kalan emoji ve composer iç çift odak halkası) kök nedeninden düzeltilip ikinci tarayıcı turunda ekran görüntüleriyle yeniden doğrulandı; tüm ekranlarda `0px` yatay taşma.
+  - `[interaction]` Boş kurulum CTA geçişi, `#detail` `Hesap ayarlarına git` kurtarma akışı, `#model-dialog` açma/kapatma ve tema değişimi doğrulandı.
+  - `[accessibility]` `/tokens.css` tüm sunucularda HTTP `200`, `0` konsol hatası, `0` `< 11px` metin, `0` `<summary>` içi iç içe etkileşimli öğe, `Escape` sonrası `#detail` ve `#model-dialog` odak dönüşü doğrulandı.
+  - Tam `npm test` **339/339** (0 başarısız, 0 atlanan), `npm run check`, `npm run secrets` (132 dosya) ve `npm audit --audit-level=moderate` (0 açık) geçti.
 
 ## 14 Aralık 2026 • Kullanılmayan web çıktısı aktarımı / tarayıcı elden teslim yüzeyinin tamamen kaldırılması (2.41.2)
 
