@@ -1097,6 +1097,10 @@
   .settings-section > summary::before, .route-settings > summary::before { content: "▸" / ""; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: var(--r-xs); background: var(--sunken); color: var(--muted); font-size: 10px; transition: transform var(--t-med) var(--ease); }
   .settings-section[open] > summary::before, .route-settings[open] > summary::before { transform: rotate(90deg); }
   .settings-section[open] > summary, .route-settings[open] > summary { border-radius: var(--r-lg) var(--r-lg) 0 0; }
+  .update-settings-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .update-settings-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 10px; }
+  .update-auto-field { display: flex; align-items: center; gap: 14px; flex: 1 1 360px; justify-content: space-between; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--sunken); }
+  .update-auto-text { display: flex; flex-direction: column; gap: 3px; }
   .route-settings > summary .hint, .route-summary-meta { margin-left: auto; }
   .route-summary-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 

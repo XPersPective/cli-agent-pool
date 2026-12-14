@@ -636,36 +636,79 @@ async function switchAccount(routeId) {
   })();
 }
 
-async function waitForServiceVersion(target, timeoutMs = 45000) {
+let latestUpdateStatus = null;
+let updateInProgress = false;
+
+async function waitForServiceVersion(target, timeoutMs = 60000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     await new Promise(resolve => setTimeout(resolve, 700));
     try {
-      const snap = await call('snapshot');
-      if (snap?.version && snap.version === target) return true;
+      const healthRes = await fetch('/api/health', { cache: 'no-store' });
+      if (healthRes.ok) {
+        const health = await healthRes.json();
+        if (health?.version && (!target || health.version === target)) {
+          try { await call('snapshot'); } catch { /* reload re-establishes session */ }
+          return true;
+        }
+      }
     } catch { /* Servis yeniden başlıyor; tekrar dene. */ }
   }
   return false;
 }
 
 async function triggerUpdate() {
-  const res = await call('update_service');
-  const details = [];
-  if (res.installedVersion) details.push(`v${res.installedVersion}`);
-  if (res.desktopShortcut) details.push('kısayollar güncellendi');
-  if (res.skillsManager?.deployed) details.push('skill dağıtıldı');
-  notice(`Güncelleme tamamlandı${details.length ? ` (${details.join(' · ')})` : ''}.`);
-  if (res.restartScheduled) {
-    notice('Yeni sürüm kuruldu; servis otomatik yeniden başlatılıyor…');
-    const ready = await waitForServiceVersion(res.installedVersion);
-    if (ready) {
-      location.reload();
+  if (updateInProgress) return;
+  updateInProgress = true;
+  const btn = $('update-app');
+  const prevText = btn?.textContent || 'Güncelle';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Güncelleniyor…';
+  }
+  try {
+    notice('Güncelleme kontrol ediliyor ve uygulanıyor…');
+    let res = await call('update_service', { force: false });
+    if (res?.confirmRequired) {
+      const confirmed = await askConfirm({
+        title: 'Güncelleme ve yeniden başlatma',
+        message: res.message || `Şu anda ${res.activeCount} çalışan görev var. Yine de güncelleyip servisi yeniden başlatmak istiyor musunuz?`,
+        confirmLabel: 'Yine de güncelle',
+        danger: true,
+      });
+      if (!confirmed) {
+        notice('Güncelleme iptal edildi.');
+        return;
+      }
+      notice('Güncelleme indiriliyor ve kuruluyor…');
+      res = await call('update_service', { force: true });
+    }
+    const details = [];
+    if (res.downloadedTag) details.push(`${res.downloadedTag} indirildi`);
+    if (res.installedVersion) details.push(`v${res.installedVersion}`);
+    if (res.desktopShortcut) details.push('kısayollar güncellendi');
+    if (res.skillsManager?.deployed) details.push('skill dağıtıldı');
+    notice(`Güncelleme tamamlandı${details.length ? ` (${details.join(' · ')})` : ''}.`);
+    if (res.restartScheduled) {
+      notice(`Yeni sürüm (v${res.installedVersion}) kuruldu; servis otomatik yeniden başlatılıyor…`);
+      const ready = await waitForServiceVersion(res.installedVersion, 60000);
+      if (ready) {
+        location.reload();
+        return;
+      }
+      notice('Servis yeniden başlatılırken zaman aşımı oldu. "Bağlı" göstergesini tıklayarak yeniden bağlanın.', true);
       return;
     }
-    notice('Servis yeniden başlatılamadı. "Güncelle" düğmesini veya Bağlı göstergesini tıklayın.', true);
-    return;
+    await checkForUpdates(true);
+    await refresh();
+  } finally {
+    updateInProgress = false;
+    if (btn) {
+      btn.disabled = false;
+      if (latestUpdateStatus) applyUpdateStatus(latestUpdateStatus);
+      else btn.textContent = prevText;
+    }
   }
-  await refresh();
 }
 
 let notifiedUpdateVersion = '';
@@ -673,26 +716,119 @@ let updateIntervalId = null;
 
 function applyUpdateStatus(status) {
   if (!status) return;
+  latestUpdateStatus = status;
   const btn = $('update-app');
   const available = Boolean(status.updateAvailable);
+  const autoOn = Boolean(status.autoUpdate ?? settings?.config?.autoUpdate);
   const target = status.targetVersion || status.latestVersion || status.installedVersion || '';
-  if (btn) {
+  if (btn && !updateInProgress) {
     btn.classList.toggle('has-update', available);
     btn.textContent = available && target ? `Güncelle (v${target})` : 'Güncelle';
     btn.title = available
       ? (status.restartRequired
         ? `Yeni sürüm kurulu (v${status.installedVersion}); çalışan servis v${status.runningVersion}. Yeniden başlatıp uygulamak için tıklayın.`
-        : `Yeni sürüm yayınlandı (v${target}). Mevcut sürüm: v${status.runningVersion}.`)
+        : autoOn
+          ? `Yeni sürüm etiketi mevcut (v${target}). Otomatik güncelleme açık; uygun olduğunda güncellenip yeniden başlatılacak veya şimdi başlatmak için tıklayın.`
+          : `Yeni sürüm etiketi mevcut (v${target}). İndirip kurmak ve servisi otomatik yeniden başlatmak için tıklayın.`)
       : `Güncel (v${status.runningVersion || ''}) · Kurulumu, kısayolları ve skill dağıtımını yenile`;
   }
   if (available && target && notifiedUpdateVersion !== target) {
     notifiedUpdateVersion = target;
     notice(
       status.restartRequired
-        ? `Yeni sürüm kurulu (v${status.installedVersion}). Üst çubuktaki "Güncelle" düğmesiyle servisi yenileyin.`
-        : `Yeni sürüm mevcut (v${target}). Mevcut sürüm: v${status.runningVersion}.`,
+        ? `Yeni sürüm kurulu (v${status.installedVersion}). Üst çubuktaki "Güncelle" düğmesiyle servisi yeniden başlatın.`
+        : autoOn
+          ? `Yeni sürüm etiketi algılandı (v${target}). Otomatik güncelleme açık; aktif görevler bittiğinde güncellenip yeniden başlatılacak.`
+          : `Yeni sürüm etiketi yayınlandı (v${target}). İndirip kurmak ve servisi yeniden başlatmak için üst çubuktaki "Güncelle (v${target})" düğmesine tıklayın.`,
     );
   }
+  if (!$('settings').hidden) renderSettingsUpdates();
+}
+
+function renderSettingsUpdates() {
+  const box = $('settings-updates');
+  if (!box || !settings || !snapshot) return;
+  const status = latestUpdateStatus || snapshot.updateStatus || {};
+  const running = status.runningVersion || snapshot.version || '';
+  const latest = status.latestVersion || running;
+  const installed = status.installedVersion || running;
+  const autoOn = Boolean(settings.config.autoUpdate);
+  const available = Boolean(status.updateAvailable);
+
+  const meta = element('div', null, 'update-settings-meta');
+  const statusBadge = available
+    ? element('span', status.restartRequired ? `Yeniden başlatma bekliyor (v${installed})` : `Yeni etiket: v${status.targetVersion || latest}`, 'badge warning')
+    : element('span', 'Güncel', 'badge ok');
+  meta.append(
+    element('span', `Çalışan sürüm: v${running}`, 'badge subtle'),
+    element('span', `Son GitHub etiketi: v${latest}`, 'badge subtle'),
+    statusBadge,
+  );
+
+  const row = element('div', null, 'update-settings-row');
+  const autoWrap = element('div', null, 'update-auto-field');
+  const autoLabel = element('div', null, 'update-auto-text');
+  autoLabel.append(
+    element('strong', 'Otomatik güncelleme'),
+    element('span', 'Açıkken yeni bir GitHub sürüm etiketi (vX.Y.Z) çıktığında görevler boşta ise indirilir, kurulur ve servis otomatik yeniden başlatılır. Kapalıyken yalnız bildirim gösterilir; "Güncelle"ye tıkladığınızda güncellenip yeniden başlar.', 'hint'),
+  );
+  const autoSwitch = makeSwitch({
+    checked: autoOn,
+    onLabel: 'Açık',
+    offLabel: 'Kapalı',
+    onChange: value => void action(async () => {
+      const prev = Boolean(settings.config.autoUpdate);
+      const before = structuredClone(baseConfig || settings.config);
+      const draft = structuredClone(settings.config);
+      const isolated = structuredClone(baseConfig || settings.config);
+      isolated.autoUpdate = value;
+      settings.config.autoUpdate = value;
+      try {
+        const saved = await call('save', { ...settings, config: isolated });
+        settings = { ...saved, config: mergeScanDraft(saved.config, before, draft) };
+        settings.config.autoUpdate = Boolean(saved.config.autoUpdate);
+        baseConfig = structuredClone(saved.config);
+        poolDirty = JSON.stringify(settings.config) !== JSON.stringify(saved.config);
+        updateSave();
+        if (latestUpdateStatus) latestUpdateStatus = { ...latestUpdateStatus, autoUpdate: Boolean(saved.config.autoUpdate) };
+        renderSettings(true);
+        await refresh();
+        notice(`Otomatik güncelleme ${value ? 'açıldı' : 'kapatıldı'}.`);
+      } catch (err) {
+        settings.config.autoUpdate = prev;
+        autoSwitch.input.checked = prev;
+        autoSwitch.input.setAttribute('aria-checked', String(prev));
+        const st = autoSwitch.wrap.querySelector('.switch-state');
+        if (st) st.textContent = prev ? 'Açık' : 'Kapalı';
+        throw err;
+      }
+    }),
+  });
+  autoSwitch.input.id = 'auto-update-toggle';
+  autoSwitch.input.setAttribute('aria-label', 'Otomatik güncelleme');
+  autoWrap.append(autoLabel, autoSwitch.wrap);
+
+  const actions = element('div', null, 'actions');
+  const checkBtn = element('button', 'Etiketleri denetle');
+  checkBtn.type = 'button';
+  checkBtn.addEventListener('click', () => void action(async () => {
+    const fresh = await checkForUpdates(true);
+    if (!fresh) { notice('Güncelleme denetlenemedi.', true); return; }
+    if (fresh.updateAvailable) {
+      notice(`Yeni sürüm etiketi bulundu: v${fresh.targetVersion || fresh.latestVersion}.`);
+    } else {
+      notice(`Güncelsiniz (v${fresh.runningVersion}).`);
+    }
+  }));
+  const nowBtn = element('button', available ? `Güncelle ve yeniden başlat (v${status.targetVersion || latest})` : 'Şimdi güncelle / yenile', available ? 'primary' : '');
+  nowBtn.type = 'button';
+  nowBtn.disabled = updateInProgress;
+  nowBtn.addEventListener('click', () => void action(triggerUpdate));
+  actions.append(checkBtn, nowBtn);
+
+  row.append(autoWrap, actions);
+  const tagNote = element('p', 'Yalnızca GitHub sürüm etiketi (vX.Y.Z) yükseltildiğinde güncelleme algılanır; sıradan commit/push değişiklikleri güncellemeyi tetiklemez.', 'hint');
+  box.replaceChildren(meta, row, tagNote);
 }
 
 async function checkForUpdates(force = false) {
@@ -800,12 +936,22 @@ async function reconnectPool() {
 
 $('connection-state')?.addEventListener('click', () => void reconnectPool());
 
+let loadedAppVersion = '';
+
 async function refresh() {
   if (refreshing || serviceStopped) return;
   refreshing = true;
   try {
     const wasOffline = $('connection-state').dataset.connected !== 'true' && $('connection-state').textContent !== 'Bağlanıyor';
     snapshot = await call('snapshot');
+    if (snapshot.version) {
+      if (!loadedAppVersion) loadedAppVersion = snapshot.version;
+      else if (snapshot.version !== loadedAppVersion) {
+        if (!poolDirty) { location.reload(); return; }
+        loadedAppVersion = snapshot.version;
+        notice(`Servis v${snapshot.version} sürümüne güncellendi; taslağınızı kaydettikten sonra sayfayı yenileyin.`);
+      }
+    }
     $('app-version').textContent = `v${snapshot.version || 'bilinmiyor'}`;
     if (snapshot.updateStatus) applyUpdateStatus(snapshot.updateStatus);
     if (!settings || (!poolDirty && settings.revision !== snapshot.revision)) {
@@ -1391,6 +1537,9 @@ function settingsSignature() {
     $('routes-filter')?.value || '',
     JSON.stringify(settings?.secretStates || {}),
     JSON.stringify(quotaErrors || {}),
+    String(Boolean(settings?.config?.autoUpdate)),
+    String(latestUpdateStatus?.targetVersion || ''),
+    String(Boolean(latestUpdateStatus?.updateAvailable)),
   ].join('|');
   return settingsViewSignature(settings?.config, snapshot?.quotas || {}, uiSig);
 }
@@ -1406,6 +1555,7 @@ function renderSettings(force = false) {
 function renderSettingsBody() {
   if (!settings || !snapshot) return;
   fillOriginPlaceholders();
+  renderSettingsUpdates();
   const previousAdapter = $('new-adapter').value;
   const adapters = snapshot.installed.filter(cli => cli.status === 'installed');
   $('new-adapter').replaceChildren(new Option('CLI seçin', ''), ...adapters.map(cli => new Option(`${cli.label || cli.adapter} (${cli.discoveredModels?.length || 0} model)`, cli.adapter)));

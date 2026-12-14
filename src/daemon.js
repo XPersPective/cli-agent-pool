@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, writeFileSync, mkdirSync, cpSync, renameSync, unlinkSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, cpSync, renameSync, unlinkSync, rmSync, rmdirSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -10,7 +10,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { initialize, loadConfig, configView, saveConfig, allowedWorkspace, dataDirectory, PoolError } from './config.js';
 import { importDiscoveredRoutes } from './adapters.js';
-import { capture, spawnDetachedHidden } from './process.js';
+import { capture, runProcess, spawnDetachedHidden } from './process.js';
 import { version } from './version.js';
 import { taskHeader } from './task-header.js';
 import { waitForTask } from './task-protocol.js';
@@ -405,50 +405,261 @@ export async function liveServiceVersion(config, fetchImpl = fetch) {
   }
 }
 
-let remoteUpdateCache = { checkedAt: 0, latestVersion: null };
+export function pidRunning(pid) {
+  const num = Number(pid);
+  if (!Number.isInteger(num) || num <= 0) return false;
+  try {
+    process.kill(num, 0);
+    return true;
+  } catch (error) {
+    return error?.code === 'EPERM';
+  }
+}
+
+export function parseSemverTag(tagName) {
+  if (typeof tagName !== 'string') return null;
+  const raw = tagName.trim();
+  const match = /^(v)?(\d+\.\d+\.\d+)$/i.exec(raw);
+  if (!match) return null;
+  return { tag: raw, version: match[2] };
+}
+
+export function findNpmCli(env = process.env) {
+  const nodeDir = path.dirname(process.execPath);
+  const candidates = [
+    env.npm_execpath,
+    path.join(nodeDir, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    path.resolve(nodeDir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  ];
+  const entry = candidates.find(candidate => candidate && path.isAbsolute(candidate) && path.basename(candidate) === 'npm-cli.js' && existsSync(candidate));
+  if (!entry) throw new PoolError('NPM_REQUIRED', 'Node.js npm-cli.js bulunamadı; otomatik güncelleme için Node.js/npm kurulu olmalı.');
+  return entry;
+}
+
+const RELEASE_REPO = 'XPersPective/cli-agent-pool';
+const MAX_RELEASE_TARBALL_BYTES = 50 * 1024 * 1024;
+let remoteUpdateCache = { checkedAt: 0, latestVersion: null, latestTag: null };
+
+export function resetUpdateCache() {
+  remoteUpdateCache = { checkedAt: 0, latestVersion: null, latestTag: null };
+}
 
 export async function checkUpdateStatus({ runningVersion = version, installedRoot = null, fetchImpl = fetch, checkRemote = true, force = false } = {}) {
   const installedVersion = readInstalledVersion(installedRoot) || runningVersion;
   const restartRequired = updateNeedsRestart(runningVersion, installedVersion);
   let latestVersion = remoteUpdateCache.latestVersion;
+  let latestTag = remoteUpdateCache.latestTag;
   const now = Date.now();
   if (checkRemote && (force || now - remoteUpdateCache.checkedAt > 10 * 60_000)) {
     try {
-      const res = await fetchImpl('https://api.github.com/repos/XPersPective/cli-agent-pool/tags?per_page=10', {
+      // Only GitHub semver tags trigger updates; branch pushes and commits are ignored.
+      const res = await fetchImpl(`https://api.github.com/repos/${RELEASE_REPO}/tags?per_page=30`, {
         headers: { Accept: 'application/vnd.github+json', 'User-Agent': `cli-agent-pool/${runningVersion}` },
         signal: AbortSignal.timeout(4000),
       });
       if (res.ok) {
         const tags = await res.json();
-        const versions = (Array.isArray(tags) ? tags : [])
-          .map(t => String(t?.name || '').replace(/^v/i, ''))
-          .filter(v => /^\d+\.\d+\.\d+$/.test(v))
-          .sort((a, b) => compareSemver(b, a));
-        latestVersion = versions[0] || null;
-        remoteUpdateCache = { checkedAt: now, latestVersion };
+        const parsedTags = (Array.isArray(tags) ? tags : [])
+          .map(t => parseSemverTag(t?.name))
+          .filter(Boolean)
+          .sort((a, b) => compareSemver(b.version, a.version));
+        latestVersion = parsedTags[0]?.version || null;
+        latestTag = parsedTags[0]?.tag || null;
+        remoteUpdateCache = { checkedAt: now, latestVersion, latestTag };
       }
     } catch {
-      remoteUpdateCache = { checkedAt: now, latestVersion: remoteUpdateCache.latestVersion };
+      remoteUpdateCache = { checkedAt: now, latestVersion: remoteUpdateCache.latestVersion, latestTag: remoteUpdateCache.latestTag };
     }
   }
-  const remoteNewer = Boolean(latestVersion && compareSemver(latestVersion, installedVersion || runningVersion) > 0);
+  const remoteNewer = Boolean(latestVersion && latestTag && compareSemver(latestVersion, installedVersion || runningVersion) > 0);
   const updateAvailable = restartRequired || remoteNewer;
   const targetVersion = remoteNewer ? latestVersion : installedVersion;
+  const targetTag = remoteNewer ? latestTag : null;
   return {
     runningVersion,
     installedVersion,
     latestVersion: latestVersion || installedVersion,
+    latestTag,
     restartRequired,
     remoteNewer,
     updateAvailable,
     targetVersion,
+    targetTag,
     checkedAt: new Date().toISOString(),
   };
 }
 
-export function scheduleServiceRestart(directory, targetPoolBin = poolBinPath, python = undefined) {
+export async function installReleaseTag(tagName, {
+  fetchImpl = fetch,
+  run = spec => runProcess(spec).done,
+  npm = null,
+  python = undefined,
+} = {}) {
+  const parsed = parseSemverTag(tagName);
+  if (!parsed) throw new PoolError('INVALID_TAG', 'Geçerli bir sürüm etiketi (vX.Y.Z) gerekli.');
+  const url = `https://github.com/${RELEASE_REPO}/archive/refs/tags/${parsed.tag}.tar.gz`;
+  let response;
+  try {
+    response = await fetchImpl(url, {
+      headers: { 'User-Agent': `cli-agent-pool/${version}` },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(60_000),
+    });
+  } catch {
+    throw new PoolError('UPDATE_DOWNLOAD_FAILED', `Sürüm paketi indirilemedi (${parsed.tag}). İnternet bağlantısını kontrol edin.`);
+  }
+  if (!response?.ok) {
+    throw new PoolError('UPDATE_DOWNLOAD_FAILED', `Sürüm etiketi indirilemedi (${parsed.tag}, HTTP ${response?.status || 'hata'}).`);
+  }
+  const declaredLength = Number(response.headers?.get?.('content-length') || 0);
+  if (declaredLength > MAX_RELEASE_TARBALL_BYTES) {
+    throw new PoolError('UPDATE_DOWNLOAD_FAILED', 'İndirilen sürüm paketi beklenen boyut sınırını aştı.');
+  }
+  const arrayBuffer = await response.arrayBuffer();
+  const bytes = Buffer.from(arrayBuffer);
+  if (bytes.length < 2 || bytes.length > MAX_RELEASE_TARBALL_BYTES || bytes[0] !== 0x1f || bytes[1] !== 0x8b) {
+    throw new PoolError('UPDATE_DOWNLOAD_FAILED', `İndirilen sürüm paketi geçerli bir gzip arşivi değil (${parsed.tag}).`);
+  }
+
+  const npmCli = npm || findNpmCli();
+  const tempDir = mkdtempSync(path.join(tmpdir(), 'cli-agent-pool-release-'));
+  const tarball = path.join(tempDir, `cli-agent-pool-${parsed.version}.tar.gz`);
+  try {
+    writeFileSync(tarball, bytes);
+    const installRes = await run({
+      argv: [process.execPath, npmCli, 'install', '-g', tarball, '--ignore-scripts', '--no-audit', '--no-fund'],
+      cwd: tempDir,
+      timeoutMs: 180_000,
+      ...(python ? { python } : {}),
+    });
+    if (installRes.code !== 0 || installRes.stopReason) {
+      throw new PoolError('PACKAGE_INSTALL_FAILED', `Sürüm ${parsed.tag} global npm kurulumu tamamlanamadı.`);
+    }
+    const rootRes = await run({
+      argv: [process.execPath, npmCli, 'root', '-g'],
+      cwd: tempDir,
+      timeoutMs: 30_000,
+      ...(python ? { python } : {}),
+    });
+    if (rootRes.code !== 0 || rootRes.stopReason) {
+      throw new PoolError('PACKAGE_INSTALL_FAILED', 'Global npm kurulum yolu doğrulanamadı.');
+    }
+    const globalRoot = rootRes.output.trim();
+    const installedRoot = path.resolve(globalRoot, 'cli-agent-pool');
+    let manifest;
+    try { manifest = JSON.parse(readFileSync(path.join(installedRoot, 'package.json'), 'utf8')); } catch { /* verified below */ }
+    if (
+      !path.isAbsolute(globalRoot)
+      || manifest?.name !== 'cli-agent-pool'
+      || manifest?.version !== parsed.version
+      || !existsSync(path.join(installedRoot, 'bin', 'pool.js'))
+      || !existsSync(path.join(installedRoot, 'skills', 'cli-agent-pool', 'SKILL.md'))
+    ) {
+      throw new PoolError('PACKAGE_INSTALL_FAILED', `Kurulan paket doğrulanamadı (beklenen: v${parsed.version}, bulunan: v${manifest?.version || 'yok'}).`);
+    }
+    return { tag: parsed.tag, version: parsed.version, installedRoot };
+  } finally {
+    if (existsSync(tarball)) {
+      try { rmSync(tarball, { force: true }); } catch { /* ignore */ }
+    }
+    try { rmdirSync(tempDir); } catch { /* ignore */ }
+  }
+}
+
+let activeSelfUpdate = null;
+
+export async function performSelfUpdate(directory, {
+  runningVersion = version,
+  installedRoot = null,
+  python = undefined,
+  force = false,
+  scheduleOnRestart = true,
+  fetchImpl = fetch,
+  run = spec => runProcess(spec).done,
+  npm = null,
+  checkUpdate = checkUpdateStatus,
+  installTag = installReleaseTag,
+  installDesktop = installDesktopAndSkills,
+  scheduleRestart = scheduleServiceRestart,
+} = {}) {
+  if (activeSelfUpdate) return activeSelfUpdate;
+  const work = (async () => {
+    const status = await checkUpdate({ runningVersion, installedRoot, fetchImpl, checkRemote: true, force: true });
+    let activeRoot = installedRoot;
+    let downloadedTag = null;
+    if (status.remoteNewer && status.targetTag) {
+      const downloaded = await installTag(status.targetTag, { fetchImpl, run, npm, python });
+      downloadedTag = downloaded.tag;
+      activeRoot = downloaded.installedRoot;
+    }
+    const desktopRes = await installDesktop(directory, activeRoot);
+    const resolvedRoot = desktopRes?.runtimePath || activeRoot;
+    const installedVersion = desktopRes?.installedVersion || readInstalledVersion(resolvedRoot) || status.installedVersion || runningVersion;
+    const restartRequired = updateNeedsRestart(runningVersion, installedVersion);
+    let restartScheduled = false;
+    if (restartRequired && scheduleOnRestart) {
+      const targetBin = resolvedRoot ? path.join(resolvedRoot, 'bin', 'pool.js') : poolBinPath;
+      scheduleRestart(directory, targetBin, python, { force });
+      restartScheduled = true;
+    }
+    return {
+      updated: true,
+      downloadedTag,
+      runningVersion,
+      latestVersion: status.latestVersion,
+      latestTag: status.latestTag,
+      ...desktopRes,
+      installedVersion,
+      restartRequired,
+      restartScheduled,
+    };
+  })();
+  activeSelfUpdate = work;
+  try { return await work; } finally { activeSelfUpdate = null; }
+}
+
+export function createAutoUpdateRunner({
+  directory,
+  pool,
+  runningVersion = version,
+  onStatus = () => {},
+  checkUpdate = checkUpdateStatus,
+  selfUpdate = performSelfUpdate,
+  retryDelayMs = 60 * 60_000,
+  now = () => Date.now(),
+} = {}) {
+  const failedAtByVersion = new Map();
+  return async function runUpdateCheck() {
+    const status = await checkUpdate({ runningVersion, force: true });
+    const enriched = { ...status, autoUpdate: Boolean(pool.config.autoUpdate) };
+    onStatus(enriched);
+    if (!pool.config.autoUpdate) return { status: enriched, action: 'notify_only' };
+    if (!status.updateAvailable) return { status: enriched, action: 'up_to_date' };
+    const activeCount = pool.active?.size || 0;
+    const queuedCount = pool.store?.queued?.()?.length || 0;
+    if (activeCount > 0 || queuedCount > 0) {
+      return { status: enriched, action: 'deferred_busy', activeCount, queuedCount };
+    }
+    const targetKey = status.targetVersion || status.latestVersion || 'unknown';
+    const lastFailed = failedAtByVersion.get(targetKey) || 0;
+    if (lastFailed && now() - lastFailed < retryDelayMs) {
+      return { status: enriched, action: 'backoff', targetVersion: targetKey };
+    }
+    try {
+      const result = await selfUpdate(directory, { runningVersion, python: pool.config.python });
+      failedAtByVersion.delete(targetKey);
+      return { status: enriched, action: 'updated', result };
+    } catch (error) {
+      failedAtByVersion.set(targetKey, now());
+      return { status: enriched, action: 'failed', error: error instanceof Error ? error.message : String(error) };
+    }
+  };
+}
+
+export function scheduleServiceRestart(directory, targetPoolBin = poolBinPath, python = undefined, { force = false } = {}) {
   const entry = targetPoolBin || poolBinPath;
-  spawnDetachedHidden([process.execPath, entry, 'restart'], {
+  const argv = [process.execPath, entry, 'restart', ...(force ? ['--force'] : [])];
+  spawnDetachedHidden(argv, {
     cwd: directory,
     env: { ...process.env, CLI_AGENT_POOL_HOME: directory },
     ...(python ? { python } : {}),

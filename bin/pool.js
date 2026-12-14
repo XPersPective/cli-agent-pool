@@ -17,7 +17,7 @@ import { rpcRequest } from '../src/rpc.js';
 import { version } from '../src/version.js';
 import { webTransferInfo } from '../src/web-transfer.js';
 import { openWebBrowser } from '../src/web-browser.js';
-import { ensureInitialized, ensureDaemon, ensureRemoteDaemon, stopRemoteDaemon, managementRequest, openDashboardWindow, openRemoteWindow, windowsConsoleHostStatus, applyWindowsConsoleHostFix, withMcpClient, apiRequest, callPoolTool, waitTaskWithReconnect, runTaskFromCli, installDesktopAndSkills, scheduleServiceRestart } from '../src/daemon.js';
+import { ensureInitialized, ensureDaemon, ensureRemoteDaemon, stopRemoteDaemon, managementRequest, openDashboardWindow, openRemoteWindow, windowsConsoleHostStatus, applyWindowsConsoleHostFix, withMcpClient, apiRequest, callPoolTool, waitTaskWithReconnect, runTaskFromCli, installDesktopAndSkills, scheduleServiceRestart, pidRunning, performSelfUpdate, createAutoUpdateRunner } from '../src/daemon.js';
 import { createRemoteServer } from '../remote/server.js';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -204,7 +204,9 @@ export async function main(args = process.argv.slice(2)) {
     ownerOnly();
     const config = ensureInitialized(directory, false);
     const info = await ensureDaemon(directory, config);
-    void ensureRemoteDaemon(directory, { python: config.python, wait: false }).catch(() => {});
+    if (process.env.CLI_AGENT_POOL_NO_BACKGROUND !== '1') {
+      void ensureRemoteDaemon(directory, { python: config.python, wait: false }).catch(() => {});
+    }
     const windowInfo = await openDashboardWindow(info.dashboard, { reauth: Boolean(info.reauthNeeded) });
     print({ ...info, ...windowInfo });
     return;
@@ -273,7 +275,9 @@ export async function main(args = process.argv.slice(2)) {
   if (command === 'ensure' || command === 'start') {
     const config = ensureInitialized(directory, true);
     const info = await ensureDaemon(directory, config);
-    void ensureRemoteDaemon(directory, { python: config.python, wait: false }).catch(() => {});
+    if (process.env.CLI_AGENT_POOL_NO_BACKGROUND !== '1') {
+      void ensureRemoteDaemon(directory, { python: config.python, wait: false }).catch(() => {});
+    }
     print(info);
     return;
   }
@@ -297,50 +301,92 @@ export async function main(args = process.argv.slice(2)) {
     const delayMs = flags.delay !== undefined ? Number(flags.delay) : 900;
     if (!Number.isFinite(delayMs) || delayMs < 0 || delayMs > 30_000) throw new PoolError('INVALID_REQUEST', '--delay 0 ile 30000 ms arasında olmalı.');
     await delay(delayMs);
+    const pidFile = path.join(directory, 'daemon.pid');
+    let oldPid = null;
     try {
-      const res = await managementRequest(directory, config, { operation: 'shutdown', force: false });
+      const parsedPid = Number(readFileSync(pidFile, 'utf8').trim());
+      if (Number.isInteger(parsedPid) && parsedPid > 0 && parsedPid !== process.pid) oldPid = parsedPid;
+    } catch { /* ignore */ }
+    let shutdownAccepted = false;
+    try {
+      const res = await managementRequest(directory, config, { operation: 'shutdown', force: Boolean(flags.force) });
       if (res.confirmRequired) {
         print({ restarted: false, reason: 'ACTIVE_TASKS', activeCount: res.activeCount });
         return;
       }
+      shutdownAccepted = true;
     } catch {
       // Servis zaten kapalı olabilir; yine de yeni örnek başlatılır.
     }
     let portReleased = false;
-    for (let attempt = 0; attempt < 80; attempt++) {
+    let portClosedAt = 0;
+    for (let attempt = 0; attempt < 100; attempt++) {
       await delay(150);
+      let listening = false;
       try {
-        await managementRequest(directory, config, { operation: 'pair_ui' });
+        await managementRequest(directory, config, { operation: 'pair_ui' }, { timeoutMs: 800 });
+        listening = true;
       } catch {
-        portReleased = true;
-        break; // Port boşaldı.
+        listening = false;
       }
+      if (listening) {
+        portClosedAt = 0;
+        continue;
+      }
+      if (!portClosedAt) portClosedAt = Date.now();
+      // Wait for the old process to exit and release its SQLite exclusive owner lock
+      // before spawning the new daemon, avoiding POOL_ALREADY_RUNNING races.
+      if (shutdownAccepted && oldPid && pidRunning(oldPid) && Date.now() - portClosedAt < 10_000) {
+        continue;
+      }
+      portReleased = true;
+      break;
     }
     if (!portReleased) throw new PoolError('SHUTDOWN_TIMEOUT', 'Eski servis belirlenen sürede kapanmadı.');
-    spawnDetachedHidden([process.execPath, fileURLToPath(import.meta.url), 'serve'], {
-      cwd: directory,
-      env: { ...process.env, CLI_AGENT_POOL_HOME: directory },
-      python: config.python,
-    });
-    // Also restart Remote daemon cleanly so remote/server.js & PWA stay on the same version (preserves paired devices & chats).
-    let remoteRestarted = false;
-    try {
-      const stopRes = await stopRemoteDaemon(directory);
-      if (stopRes && !stopRes.alreadyStopped) {
-        for (let attempt = 0; attempt < 40; attempt++) {
-          await delay(100);
-          try {
-            const check = await fetch('http://127.0.0.1:43128/manifest.webmanifest', { signal: AbortSignal.timeout(400) });
-            if (!check.ok) break;
-          } catch {
+    const selfBin = fileURLToPath(import.meta.url);
+    let started = null;
+    for (let launch = 0; launch < 3 && !started; launch++) {
+      spawnDetachedHidden([process.execPath, selfBin, 'serve'], {
+        cwd: directory,
+        env: { ...process.env, CLI_AGENT_POOL_HOME: directory },
+        python: config.python,
+      });
+      const polls = launch < 2 ? 25 : 60;
+      for (let attempt = 0; attempt < polls; attempt++) {
+        await delay(150);
+        try {
+          const info = await managementRequest(directory, config, { operation: 'pair_ui' }, { timeoutMs: 1200 });
+          if (info?.status === 'listening') {
+            started = info;
             break;
           }
+        } catch (error) {
+          if (error?.status) throw error;
         }
-        await ensureRemoteDaemon(directory, { python: config.python });
-        remoteRestarted = true;
       }
-    } catch { /* Remote restart is best-effort */ }
-    print({ restarted: true, remoteRestarted, endpoint: `http://127.0.0.1:${config.port}/mcp` });
+    }
+    if (!started) throw new PoolError('DAEMON_START_TIMEOUT', 'CLI Agent Pool arka plan servisi yeniden başlatılamadı.');
+    // Also restart Remote daemon cleanly so remote/server.js & PWA stay on the same version (preserves paired devices & chats).
+    let remoteRestarted = false;
+    if (process.env.CLI_AGENT_POOL_NO_BACKGROUND !== '1') {
+      try {
+        const stopRes = await stopRemoteDaemon(directory);
+        if (stopRes && !stopRes.alreadyStopped) {
+          for (let attempt = 0; attempt < 40; attempt++) {
+            await delay(100);
+            try {
+              const check = await fetch('http://127.0.0.1:43128/manifest.webmanifest', { signal: AbortSignal.timeout(400) });
+              if (!check.ok) break;
+            } catch {
+              break;
+            }
+          }
+          await ensureRemoteDaemon(directory, { python: config.python });
+          remoteRestarted = true;
+        }
+      } catch { /* Remote restart is best-effort */ }
+    }
+    print({ restarted: true, version: started.version || version, remoteRestarted, endpoint: started.endpoint || `http://127.0.0.1:${config.port}/mcp` });
     return;
   }
   const apiOrMcp = async (routePath, mcpTool, mcpArgs) => {
@@ -575,32 +621,35 @@ export async function main(args = process.argv.slice(2)) {
   const pidFile = path.join(directory, 'daemon.pid');
   let ownsPidFile = false;
   let stopping = false;
-  async function stop() {
+  async function stop({ exit = true } = {}) {
     if (stopping) return;
     stopping = true;
+    maintenance?.stop();
+    try { app.server.close(); } catch { /* ignore */ }
+    try { app.server.closeAllConnections(); } catch { /* ignore */ }
+    try { await pool.close(); } catch { /* ignore */ }
+    try { store.close(); } catch { /* ignore */ }
     if (ownsPidFile) {
       try {
         if (readFileSync(pidFile, 'utf8').trim() === String(process.pid)) rmSync(pidFile, { force: true });
       } catch { /* ignore */ }
     }
-    maintenance?.stop();
-    app.server.close();
-    app.server.closeAllConnections();
-    await pool.close();
-    store.close();
+    if (exit) process.exit(0);
   }
   const app = createServer(pool, token, config.port, {
     directory,
     token: readFileSync(path.join(directory, 'management-token'), 'utf8').trim(),
-    onShutdown: () => stop(),
-    onUpdate: () => installDesktopAndSkills(directory),
+    onShutdown: () => stop({ exit: true }),
+    onUpdate: (payload = {}) => performSelfUpdate(directory, { python: pool.config.python, force: Boolean(payload?.force) }),
   });
   try {
     const address = await app.listen();
     writeFileSync(pidFile, String(process.pid), 'utf8');
     ownsPidFile = true;
     print({ status: 'listening', endpoint: `http://127.0.0.1:${address.port}/mcp`, dashboard: app.uiURL(), authentication: 'Bearer token from private access-token file; dashboard uses a separate HttpOnly browser session' });
-    void ensureRemoteDaemon(directory, { python: config.python, wait: false }).catch(() => {});
+    if (process.env.CLI_AGENT_POOL_NO_BACKGROUND !== '1') {
+      void ensureRemoteDaemon(directory, { python: config.python, wait: false }).catch(() => {});
+    }
     // Refresh the owner's native Antigravity permissions in account profiles; failures only affect that route.
     for (const route of config.routes.filter(route => route.runtime === 'wsl')) void prepareWslProfile(route, config.python, directory).catch(() => {});
     for (const route of config.routes.filter(route => route.adapter === 'agy' && route.profile && route.runtime !== 'wsl')) {
@@ -612,10 +661,15 @@ export async function main(args = process.argv.slice(2)) {
     if (process.env.CLI_AGENT_POOL_NO_BACKGROUND !== '1') maintenance = startBackgroundMaintenance({
       pool,
       runCatalogScan: app.ui ? () => app.ui.operation({ operation: 'scan_import', payload: {} }) : null,
+      runUpdateCheck: createAutoUpdateRunner({
+        directory,
+        pool,
+        onStatus: status => app.ui?.setUpdateStatus?.(status),
+      }),
     });
-    process.once('SIGINT', () => { void stop(); });
-    process.once('SIGTERM', () => { void stop(); });
-  } catch (error) { await stop(); throw error; }
+    process.once('SIGINT', () => { void stop({ exit: true }); });
+    process.once('SIGTERM', () => { void stop({ exit: true }); });
+  } catch (error) { await stop({ exit: false }); throw error; }
 }
 
 function isEntrypoint(entry) {

@@ -13,7 +13,7 @@ import { accountProfileAdapters, clearProfileAuth, clearProfileDirectory, wslPre
 import { codexControl } from './codex-control.js';
 import { saveSecret, hasSecret, deleteSecret } from './secrets-store.js';
 import { childEnvironment, resolveWindowsPython, runProcess } from './process.js';
-import { installDesktopAndSkills, scheduleServiceRestart, checkUpdateStatus, readInstalledVersion, updateNeedsRestart, ensureRemoteDaemon, openRemoteWindow, windowsConsoleHostStatus, applyWindowsConsoleHostFix } from './daemon.js';
+import { installDesktopAndSkills, performSelfUpdate, scheduleServiceRestart, checkUpdateStatus, readInstalledVersion, updateNeedsRestart, ensureRemoteDaemon, openRemoteWindow, windowsConsoleHostStatus, applyWindowsConsoleHostFix } from './daemon.js';
 import { compactModel } from './catalog.js';
 import { z } from 'zod';
 import { openWebBrowser, webBrowserInfo } from './web-browser.js';
@@ -349,6 +349,15 @@ export function browserUI(pool, management, { openLogin = openCliLogin, refreshI
     refreshCookie(req, port, force = false) {
       return renewalCookie(req, port, force);
     },
+    setUpdateStatus(status) {
+      if (status && typeof status === 'object') {
+        cachedUpdateStatus = status;
+        if (status.installedVersion) {
+          cachedInstalledVer = status.installedVersion;
+          cachedInstalledVerAt = Date.now();
+        }
+      }
+    },
     serve(req, res, port) {
       let url;
       try { url = new URL(req.url, `http://127.0.0.1:${port}`); } catch { return false; }
@@ -409,12 +418,14 @@ export function browserUI(pool, management, { openLogin = openCliLogin, refreshI
         }).filter(([, q]) => q));
         const installedVersion = installedVersionCached() || version;
         const restartRequired = updateNeedsRestart(version, installedVersion);
+        const autoUpdate = Boolean(pool.config.autoUpdate);
         const updateStatus = cachedUpdateStatus
           ? {
             ...cachedUpdateStatus,
             runningVersion: version,
             installedVersion,
             restartRequired,
+            autoUpdate,
             updateAvailable: Boolean(restartRequired || cachedUpdateStatus.remoteNewer),
             targetVersion: cachedUpdateStatus.remoteNewer ? cachedUpdateStatus.latestVersion : installedVersion,
           }
@@ -422,8 +433,11 @@ export function browserUI(pool, management, { openLogin = openCliLogin, refreshI
             runningVersion: version,
             installedVersion,
             latestVersion: installedVersion,
+            latestTag: null,
+            targetTag: null,
             restartRequired,
             remoteNewer: false,
+            autoUpdate,
             updateAvailable: restartRequired,
             targetVersion: installedVersion,
           };
@@ -739,7 +753,8 @@ export function browserUI(pool, management, { openLogin = openCliLogin, refreshI
       if (operation === 'check_update') {
         cachedInstalledVer = null;
         cachedInstalledVerAt = 0;
-        cachedUpdateStatus = await checkUpdateStatus({ runningVersion: version, force: Boolean(payload.force) });
+        const status = await checkUpdateStatus({ runningVersion: version, force: Boolean(payload.force) });
+        cachedUpdateStatus = { ...status, autoUpdate: Boolean(pool.config.autoUpdate) };
         return cachedUpdateStatus;
       }
       if (operation === 'open_remote') {
@@ -805,22 +820,58 @@ export function browserUI(pool, management, { openLogin = openCliLogin, refreshI
         return managementOperation(pool, management, { operation: 'shutdown', force: Boolean(payload.force) });
       }
       if (operation === 'update_service') {
+        const activeCount = pool.active?.size || 0;
+        if (activeCount > 0 && !payload.force) {
+          return {
+            updated: false,
+            confirmRequired: true,
+            activeCount,
+            message: `Şu anda ${activeCount} çalışan görev var. Güncelleme servisi yeniden başlatacaktır; yine de devam etmek istiyor musunuz?`,
+          };
+        }
         invalidateDiscoveryCache();
         cachedInstalledVer = null;
         cachedInstalledVerAt = 0;
         const res = management.onUpdate
-          ? await management.onUpdate()
-          : await installDesktopAndSkills(management.directory);
-        const restartScheduled = Boolean(res.restartRequired);
+          ? await management.onUpdate(payload)
+          : await performSelfUpdate(management.directory, { python: pool.config.python, force: Boolean(payload.force) });
+        const installedVersion = res.installedVersion || version;
+        const restartRequired = Boolean(res.restartRequired);
+        let restartScheduled = Boolean(res.restartScheduled);
         // Yeni sürüm kurulduysa çalışan servis eski varlıkları sunmaya devam eder; servisi yeni kurulumdan başlat.
-        if (restartScheduled) scheduleServiceRestart(management.directory, res.runtimePath ? path.join(res.runtimePath, 'bin', 'pool.js') : undefined, pool.config.python);
+        if (restartRequired && !restartScheduled) {
+          scheduleServiceRestart(
+            management.directory,
+            res.runtimePath ? path.join(res.runtimePath, 'bin', 'pool.js') : undefined,
+            pool.config.python,
+            { force: Boolean(payload.force) },
+          );
+          restartScheduled = true;
+        }
+        if (res.latestVersion || res.installedVersion) {
+          cachedUpdateStatus = {
+            ...(cachedUpdateStatus || {}),
+            runningVersion: version,
+            installedVersion,
+            latestVersion: res.latestVersion || installedVersion,
+            latestTag: res.latestTag ?? cachedUpdateStatus?.latestTag ?? null,
+            restartRequired,
+            remoteNewer: false,
+            autoUpdate: Boolean(pool.config.autoUpdate),
+            updateAvailable: restartRequired,
+            targetVersion: installedVersion,
+            targetTag: null,
+            checkedAt: new Date().toISOString(),
+          };
+        }
         return {
           updated: true,
           version,
           runningVersion: version,
-          installedVersion: res.installedVersion || version,
-          restartScheduled,
           ...res,
+          installedVersion,
+          restartRequired,
+          restartScheduled,
         };
       }
       if (operation === 'catalog' || operation === 'refresh_catalog') {

@@ -52,6 +52,7 @@ export function accountIssues(route) {
 export const configSchema = z.object({
   port: z.number().int().min(1024).max(65535).default(43127),
   python: z.string().min(1).default(process.platform === 'win32' ? 'python' : 'python3'),
+  autoUpdate: z.boolean().default(false),
   // Legacy configuration only; local projects require no Pool allowlist.
   workspaceRoots: z.array(z.string().min(1)).max(50).default([]),
   concurrency: z.unknown().optional(),
