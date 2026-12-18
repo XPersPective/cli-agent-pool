@@ -15,6 +15,7 @@ import { saveSecret, hasSecret, deleteSecret } from './secrets-store.js';
 import { childEnvironment, resolveWindowsPython, runProcess } from './process.js';
 import { installDesktopAndSkills, performSelfUpdate, scheduleServiceRestart, checkUpdateStatus, readInstalledVersion, updateNeedsRestart, ensureRemoteDaemon, openRemoteWindow, windowsConsoleHostStatus, applyWindowsConsoleHostFix } from './daemon.js';
 import { compactModel } from './catalog.js';
+import { validateGoogleVerificationUrl } from '../web/pool-state.js';
 import { z } from 'zod';
 
 const winLoginScript = fileURLToPath(new URL('./winlogin.py', import.meta.url));
@@ -98,6 +99,34 @@ export async function openCliLogin(route, { platform = process.platform, run = p
   return { opened: true, message: 'Resmî CLI giriş penceresi açıldı. Girişi orada tamamlayıp Kontrol et düğmesine basın.' };
 }
 
+export async function openDefaultBrowserUrl(url, { platform = process.platform, run = promisify(execFile), python = 'python' } = {}) {
+  const safeUrl = validateGoogleVerificationUrl(url);
+  if (!safeUrl) throw new PoolError('INVALID_URL', 'Yalnızca geçerli https://accounts.google.com doğrulama bağlantıları açılabilir.');
+  if (platform === 'win32') {
+    const launcher = resolveWindowsPython(python, { platform, preferWindowless: true });
+    try {
+      const result = await run(launcher, [winLoginScript], {
+        cwd: homedir(),
+        env: childEnvironment({ CLI_AGENT_POOL_LOGIN_ARGV: JSON.stringify({ action: 'open_url', url: safeUrl }) }),
+        windowsHide: true,
+        timeout: 15000,
+        maxBuffer: 4096,
+      });
+      if (!JSON.parse(result.stdout).opened) throw new Error('Not opened');
+    } catch {
+      throw new PoolError('BROWSER_OPEN_FAILED', 'Varsayılan tarayıcıda doğrulama sayfası açılamadı.');
+    }
+    return { opened: true, url: safeUrl };
+  }
+  const opener = platform === 'darwin' ? 'open' : 'xdg-open';
+  try {
+    await run(opener, [safeUrl], { cwd: homedir(), env: childEnvironment(), timeout: 15000, maxBuffer: 4096 });
+  } catch {
+    throw new PoolError('BROWSER_OPEN_FAILED', 'Varsayılan tarayıcıda doğrulama sayfası açılamadı.');
+  }
+  return { opened: true, url: safeUrl };
+}
+
 function annotateView(view, directory) {
   return {
     ...view,
@@ -173,7 +202,7 @@ export function managementOperation(pool, management, body) {
 const SESSION_COOKIE_MAX_AGE = 31536000; // 365 days (within Chromium's 400-day cap)
 const SESSION_REFRESH_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
-export function browserUI(pool, management, { openLogin = openCliLogin, refreshIntervalMs = SESSION_REFRESH_INTERVAL_MS } = {}) {
+export function browserUI(pool, management, { openLogin = openCliLogin, openUrl = openDefaultBrowserUrl, refreshIntervalMs = SESSION_REFRESH_INTERVAL_MS } = {}) {
   let folderPicker = null;
   const pendingAccounts = new Map();
   const pendingSwitches = new Map();
@@ -578,6 +607,12 @@ export function browserUI(pool, management, { openLogin = openCliLogin, refreshI
           if (pool.store.quota?.(route.id)?.status === 'auth_required') pool.store.deleteQuota?.(route.id);
         } catch { /* best-effort */ }
         return openLogin(route, { directory: management.directory, python: pool.config.python });
+      }
+      if (operation === 'open_verification') {
+        const rawUrl = typeof payload.url === 'string' && payload.url
+          ? payload.url
+          : (typeof payload.routeId === 'string' ? pool.store.quota?.(payload.routeId)?.verificationUrl : '');
+        return openUrl(rawUrl, { python: pool.config.python });
       }
       if (operation === 'finish_switch') {
         const candidate = pendingSwitches.get(payload.routeId);

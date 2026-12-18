@@ -170,6 +170,49 @@ def bring_process_window_to_front(kernel, proc_handle, target_pid, timeout_sec=1
                 pass
 
 
+def open_url_in_default_browser(url):
+    if not isinstance(url, str) or not url.startswith("https://") or len(url) > 2048:
+        raise ValueError("invalid https url")
+    if any(ord(ch) <= 0x20 for ch in url):
+        raise ValueError("invalid character in url")
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.OpenDesktopW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    user32.OpenDesktopW.restype = wintypes.HANDLE
+    user32.SetThreadDesktop.argtypes = [wintypes.HANDLE]
+    user32.SetThreadDesktop.restype = wintypes.BOOL
+    user32.CloseDesktop.argtypes = [wintypes.HANDLE]
+    user32.CloseDesktop.restype = wintypes.BOOL
+
+    shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+    shell32.ShellExecuteW.argtypes = [
+        wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR,
+        wintypes.LPCWSTR, wintypes.LPCWSTR, ctypes.c_int,
+    ]
+    shell32.ShellExecuteW.restype = wintypes.HINSTANCE
+
+    desk = None
+    try:
+        desk = user32.OpenDesktopW("Default", 0, False, 0x000F01FF)
+        if not desk:
+            desk = user32.OpenDesktopW("Default", 0, False, 0x00C3)
+        if desk:
+            user32.SetThreadDesktop(desk)
+    except Exception:
+        desk = None
+
+    try:
+        result = shell32.ShellExecuteW(None, "open", url, None, None, SW_SHOWNORMAL)
+        code = int(result) if result else 0
+        return code > 32, code
+    finally:
+        if desk:
+            try:
+                user32.CloseDesktop(desk)
+            except Exception:
+                pass
+
+
 def main():
     raw = os.environ.pop("CLI_AGENT_POOL_LOGIN_ARGV", "")
     if not raw:
@@ -177,6 +220,14 @@ def main():
         return 1
     try:
         request = json.loads(raw)
+        if request.get("action") == "open_url":
+            opened, code = open_url_in_default_browser(request.get("url"))
+            if not opened:
+                sys.stderr.write(json.dumps({"opened": False, "shellExecuteCode": code}) + "\n")
+                return 1
+            sys.stdout.write(json.dumps({"opened": True}) + "\n")
+            sys.stdout.flush()
+            return 0
         file_path = request.get("file")
         arguments = request.get("arguments", [])
         cmdline = build_command_line(file_path, arguments)

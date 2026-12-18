@@ -1199,8 +1199,8 @@ function renderSettingsSubscriptionPane(route, sub, email, issue) {
     const verifyUrl = validateGoogleVerificationUrl(snapshot?.quotas?.[route.id]?.verificationUrl || '');
     const verifyBtn = button('Doğrula', async () => {
       if (verifyUrl) {
-        window.open(verifyUrl, '_blank', 'noopener,noreferrer');
-        notice(`${sub.subscriptionLabel}: Google doğrulama sayfası açıldı. Tamamladıktan sonra Kotayı yenile düğmesine basın.`);
+        await call('open_verification', { routeId: route.id, url: verifyUrl });
+        notice(`${sub.subscriptionLabel}: Google doğrulama sayfası varsayılan tarayıcınızda açıldı. Tamamladıktan sonra Kotayı yenile düğmesine basın.`);
       } else {
         const result = await call('login', { routeId: route.id });
         notice(result.message || 'Resmî CLI penceresi açıldı; Google doğrulamasını orada tamamlayın.');

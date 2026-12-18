@@ -60,3 +60,65 @@ test('normal dashboard launch ensures the daemon before activating or re-authent
   assert.ok(reopenCheck > existingWindow, 'stuck or expired windows must be detected before focusing');
   assert.ok(activateExisting > reopenCheck, 'healthy existing window activation must remain in place');
 });
+
+test('dashboard.cs resolves the Windows default browser instead of forcing Edge and compiles cleanly', () => {
+  const source = fs.readFileSync(new URL('../src/dashboard.cs', import.meta.url), 'utf8');
+  assert.match(source, /ResolveDefaultBrowser\(\)/);
+  assert.match(source, /UrlAssociations/);
+  assert.match(source, /IsChromiumBrowser\(/);
+  assert.match(source, /OpenInDefaultBrowser\(/);
+  assert.match(source, /CommandLine LIKE '%--user-data-dir%'/);
+  assert.doesNotMatch(source, /Name='msedge\.exe' OR Name='chrome\.exe'/);
+
+  if (process.platform === 'win32') {
+    const compiler = path.join(process.env.SystemRoot || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
+    if (fs.existsSync(compiler)) {
+      const tempDir = fs.mkdtempSync(path.join(process.env.TEMP || os.tmpdir(), 'pool-dash-csc-'));
+      try {
+        const outExe = path.join(tempDir, 'dashboard-test.exe');
+        const csPath = path.resolve('src', 'dashboard.cs');
+        const res = childProcess.spawnSync(compiler, [
+          '/nologo', '/target:winexe', `/out:${outExe}`,
+          '/reference:System.Web.Extensions.dll',
+          '/reference:System.Management.dll',
+          '/reference:System.Windows.Forms.dll',
+          csPath,
+        ], { encoding: 'utf8', windowsHide: true });
+        assert.equal(res.status, 0, res.stdout + res.stderr);
+        assert.equal(fs.existsSync(outExe), true);
+      } finally {
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      }
+    }
+  }
+});
+
+test('openDefaultBrowserUrl opens verified Google URLs via winlogin.py ShellExecuteW and rejects unsafe URLs', async () => {
+  const { openDefaultBrowserUrl } = await import('../src/web.js');
+  const calls = [];
+  const fakeRun = async (file, args, options) => {
+    calls.push({ file, args, options });
+    return { stdout: JSON.stringify({ opened: true }) };
+  };
+  const validUrl = 'https://accounts.google.com/signin/continue?sarp=1';
+  const result = await openDefaultBrowserUrl(validUrl, { platform: 'win32', run: fakeRun, python: 'python' });
+  assert.equal(result.opened, true);
+  assert.equal(result.url, validUrl);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].args[0], /winlogin\.py$/);
+  const payload = JSON.parse(calls[0].options.env.CLI_AGENT_POOL_LOGIN_ARGV);
+  assert.deepEqual(payload, { action: 'open_url', url: validUrl });
+
+  await assert.rejects(
+    openDefaultBrowserUrl('https://evil.example/phish', { platform: 'win32', run: fakeRun }),
+    err => err.code === 'INVALID_URL',
+  );
+  await assert.rejects(
+    openDefaultBrowserUrl('javascript:alert(1)', { platform: 'win32', run: fakeRun }),
+    err => err.code === 'INVALID_URL',
+  );
+
+  const appSource = fs.readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
+  assert.match(appSource, /call\('open_verification'/);
+  assert.doesNotMatch(appSource, /window\.open\(verifyUrl/);
+});

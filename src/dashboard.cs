@@ -1,3 +1,4 @@
+using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -78,6 +79,78 @@ internal static class Dashboard {
         using (var process = Process.Start(start)) { }
     }
 
+    static string ExtractExecutablePath(string command) {
+        if (string.IsNullOrWhiteSpace(command)) return null;
+        string trimmed = command.Trim();
+        if (trimmed.StartsWith("\"")) {
+            int end = trimmed.IndexOf('"', 1);
+            if (end > 1) return Environment.ExpandEnvironmentVariables(trimmed.Substring(1, end - 1));
+            return null;
+        }
+        int exeIndex = trimmed.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+        if (exeIndex > 0) return Environment.ExpandEnvironmentVariables(trimmed.Substring(0, exeIndex + 4));
+        int space = trimmed.IndexOf(' ');
+        return Environment.ExpandEnvironmentVariables(space > 0 ? trimmed.Substring(0, space) : trimmed);
+    }
+
+    static string ResolveDefaultBrowser() {
+        try {
+            string progId = null;
+            foreach (string scheme in new [] { "https", "http" }) {
+                using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\" + scheme + @"\UserChoice")) {
+                    var value = key != null ? Convert.ToString(key.GetValue("ProgId")) : null;
+                    if (!string.IsNullOrWhiteSpace(value)) { progId = value.Trim(); break; }
+                }
+            }
+            if (string.IsNullOrWhiteSpace(progId)) return null;
+            string command = null;
+            using (var userCmd = Registry.CurrentUser.OpenSubKey(@"Software\Classes\" + progId + @"\shell\open\command")) {
+                if (userCmd != null) command = Convert.ToString(userCmd.GetValue(null));
+            }
+            if (string.IsNullOrWhiteSpace(command)) {
+                using (var rootCmd = Registry.ClassesRoot.OpenSubKey(progId + @"\shell\open\command")) {
+                    if (rootCmd != null) command = Convert.ToString(rootCmd.GetValue(null));
+                }
+            }
+            string exe = ExtractExecutablePath(command);
+            if (!string.IsNullOrWhiteSpace(exe) && File.Exists(exe)) return exe;
+        } catch { }
+        return null;
+    }
+
+    static bool IsChromiumBrowser(string exePath) {
+        if (string.IsNullOrWhiteSpace(exePath)) return false;
+        string name = Path.GetFileName(exePath).ToLowerInvariant();
+        switch (name) {
+            case "chrome.exe":
+            case "msedge.exe":
+            case "brave.exe":
+            case "vivaldi.exe":
+            case "opera.exe":
+            case "chromium.exe":
+            case "thorium.exe":
+            case "ungoogled-chromium.exe":
+            case "comet.exe":
+            case "helium.exe":
+            case "supermium.exe":
+            case "yandex.exe":
+            case "browser.exe":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    static bool OpenInDefaultBrowser(string url) {
+        try {
+            var start = new ProcessStartInfo(url) { UseShellExecute=true, WindowStyle=ProcessWindowStyle.Normal };
+            using (var process = Process.Start(start)) { }
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
     static string Quote(string value) {
         // Windows paths and these fixed browser arguments cannot contain embedded quotes.
         if (value.IndexOf('"') >= 0 || value.IndexOf('\r') >= 0 || value.IndexOf('\n') >= 0) throw new ArgumentException("Invalid launch argument");
@@ -98,7 +171,7 @@ internal static class Dashboard {
     }
     static HashSet<uint> ProfileProcesses(string profile) {
         var ids = new HashSet<uint>();
-        using (var search = new ManagementObjectSearcher("SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name='msedge.exe' OR Name='chrome.exe'"))
+        using (var search = new ManagementObjectSearcher("SELECT ProcessId, CommandLine FROM Win32_Process WHERE CommandLine LIKE '%--user-data-dir%'"))
         using (var processes = search.Get()) {
             foreach (ManagementObject process in processes) {
                 using (process) {
@@ -243,14 +316,28 @@ internal static class Dashboard {
                     RetireWindowlessProfile(profile);
                     var uri = new Uri(url);
                     if (uri.Scheme != "http" || uri.Host != "127.0.0.1") throw new Exception("Invalid local dashboard URL");
-                    string browser = null;
+                    string defaultBrowser = ResolveDefaultBrowser();
+                    if (defaultBrowser != null) {
+                        if (IsChromiumBrowser(defaultBrowser)) {
+                            LaunchBrowser(defaultBrowser, Quote("--app="+url) + " --new-window " + Quote("--user-data-dir="+profile) + " --no-first-run --no-default-browser-check --disable-background-mode --no-service-autorun");
+                            for (int i=0; i<100; i++) {
+                                Thread.Sleep(200); windows=Windows(profile);
+                                if (windows.Count>0) { Activate(windows); return 0; }
+                            }
+                            throw new Exception("Tarayici baslatildi fakat pencere olusmadi.");
+                        }
+                        LaunchBrowser(defaultBrowser, Quote(url));
+                        return 0;
+                    }
+                    if (OpenInDefaultBrowser(url)) return 0;
+                    string fallbackBrowser = null;
                     foreach (string candidate in new [] {
-                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Microsoft", "Edge", "Application", "msedge.exe"),
-                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Microsoft", "Edge", "Application", "msedge.exe"),
                         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Google", "Chrome", "Application", "chrome.exe"),
-                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Google", "Chrome", "Application", "chrome.exe") }) if (File.Exists(candidate)) { browser=candidate; break; }
-                    if (browser == null) throw new Exception("Microsoft Edge veya Google Chrome bulunamadi.");
-                    LaunchBrowser(browser, Quote("--app="+url) + " --new-window " + Quote("--user-data-dir="+profile) + " --no-first-run --no-default-browser-check --disable-background-mode --no-service-autorun");
+                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Google", "Chrome", "Application", "chrome.exe"),
+                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Microsoft", "Edge", "Application", "msedge.exe"),
+                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Microsoft", "Edge", "Application", "msedge.exe") }) if (File.Exists(candidate)) { fallbackBrowser=candidate; break; }
+                    if (fallbackBrowser == null) throw new Exception("Varsayilan tarayici bulunamadi.");
+                    LaunchBrowser(fallbackBrowser, Quote("--app="+url) + " --new-window " + Quote("--user-data-dir="+profile) + " --no-first-run --no-default-browser-check --disable-background-mode --no-service-autorun");
                     for (int i=0; i<100; i++) {
                         Thread.Sleep(200); windows=Windows(profile);
                         if (windows.Count>0) { Activate(windows); return 0; }
