@@ -1,3 +1,4 @@
+import { agyTokenFile, agyTokenFiles, agyTokenNames } from './agy-token.js';
 import { accountQuotaState, modelFiltered, cleanModelDisplayName, sortEfforts } from '../web/pool-state.js';
 import { agyProjectArguments } from './agy-project.js';
 import { zcodePlanConfig, zcodePlanFile } from './zcode-plan.js';
@@ -19,10 +20,10 @@ export function routeAccountEmail(route, directory = dataDirectory(), home = hom
   if (route.adapter === 'agy') {
     if (route.runtime === 'wsl') {
       const wslHome = wslWindowsPath(route, wslProfileHome(route));
-      return antigravityAccountEmail(wslHome, wslWindowsPath(route, `${wslProfileHome(route)}/.gemini/antigravity-cli/antigravity-oauth-token`));
+      return antigravityAccountEmail(wslHome, agyTokenFile(wslHome));
     }
     const agyHome = profileHome(route, directory, home);
-    return antigravityAccountEmail(agyHome, route.profile ? path.join(agyHome, '.gemini', 'antigravity-cli', 'antigravity-oauth-token') : null);
+    return antigravityAccountEmail(agyHome, route.profile ? agyTokenFile(agyHome) : null);
   }
   if (route.adapter === 'codex') {
     return codexAccountEmail(route.profile ? profileDirectory(route, directory) : process.env.CODEX_HOME || path.join(home, '.codex'));
@@ -780,8 +781,8 @@ export async function checkAuth(route, cwd, python, directory = dataDirectory(),
     const isWsl = route.runtime === 'wsl';
     const agyHome = profileHome(route, directory);
     const tokenFile = isWsl
-      ? wslWindowsPath(route, `${wslProfileHome(route)}/.gemini/antigravity-cli/antigravity-oauth-token`)
-      : (route.profile ? path.join(agyHome, '.gemini', 'antigravity-cli', 'antigravity-oauth-token') : undefined);
+      ? agyTokenFile(wslWindowsPath(route, wslProfileHome(route)))
+      : (route.profile ? agyTokenFile(agyHome) : undefined);
     const tokenRes = await antigravityToken(agyHome, { tokenFile, credentialStore: !route.profile && !isWsl, python });
     if (tokenRes.reason === 'auth_required') {
       throw new PoolError('AUTH_REQUIRED', `Antigravity (${route.id}) oturumu geçersiz veya süresi dolmuş; Ayarlar'dan yeniden giriş yapın.`);
@@ -803,15 +804,14 @@ export async function checkAuth(route, cwd, python, directory = dataDirectory(),
 // add an account route only after its sign-in succeeded. Never returns identity.
 export async function accountLoggedIn(route, cwd, python, directory = dataDirectory(), read = readJsonSafe) {
   if (route.adapter === 'agy') {
-    if (route.runtime === 'wsl') {
-      const stored = read(wslWindowsPath(route, `${wslProfileHome(route)}/.gemini/antigravity-cli/antigravity-oauth-token`));
+    const files = route.runtime === 'wsl'
+      ? agyTokenNames.map(name => wslWindowsPath(route, `${wslProfileHome(route)}/.gemini/antigravity-cli/${name}`))
+      : agyTokenFiles(profileHome(route, directory));
+    return files.some(file => {
+      const stored = read(file);
       const token = stored?.token || stored;
       return Boolean(token?.refresh_token || token?.access_token);
-    }
-    const home = profileHome(route, directory);
-    const stored = read(path.join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'));
-    const token = stored?.token || stored;
-    return Boolean(token?.refresh_token || token?.access_token);
+    });
   }
   const { argv, env } = routeCommand(route, directory);
   if (route.adapter === 'codex') {
@@ -1575,9 +1575,7 @@ export async function quota(route, cwd, python, directory = dataDirectory()) {
   if (route.adapter === 'agy') {
     const isWsl = route.runtime === 'wsl';
     const agyHome = isWsl ? wslWindowsPath(route, wslProfileHome(route)) : profileHome(route, directory);
-    const tokenFile = isWsl
-      ? wslWindowsPath(route, `${wslProfileHome(route)}/.gemini/antigravity-cli/antigravity-oauth-token`)
-      : (route.profile ? path.join(agyHome, '.gemini', 'antigravity-cli', 'antigravity-oauth-token') : undefined);
+    const tokenFile = isWsl || route.profile ? agyTokenFile(agyHome) : undefined;
     const tokenOpts = { tokenFile, credentialStore: !route.profile && !isWsl, python };
     const tokenRes = await antigravityToken(agyHome, tokenOpts);
     if (!tokenRes.token && tokenRes.reason !== 'network_error') {

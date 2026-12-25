@@ -7,6 +7,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { agyCredentialTargets, agyTokenFile } from './agy-token.js';
 import { resolveWindowsPython, runProcess } from './process.js';
 import { accountQuotaState, activeQuotaWindows, isCooldownWindow, quotaApplies, stripEffortSuffix, validateGoogleVerificationUrl } from '../web/pool-state.js';
 
@@ -90,7 +91,7 @@ export function extractAntigravityEmail(stored) {
 
 export function antigravityAccountEmail(home = homedir(), tokenFile = null) {
   try {
-    const email = extractAntigravityEmail(readJson(tokenFile || path.join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token')));
+    const email = extractAntigravityEmail(readJson(tokenFile || agyTokenFile(home)));
     if (email) return email;
   } catch {}
   try {
@@ -196,10 +197,13 @@ async function windowsCredential(target, python = 'python') {
   }
 }
 
-export async function antigravityToken(home, { tokenFile, credentialStore = true, fetchImpl = fetch, python = 'python' } = {}) {
-  let stored = readJson(tokenFile || path.join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'));
+export async function antigravityToken(home, { tokenFile, credentialStore = true, fetchImpl = fetch, python = 'python', readCredential = windowsCredential } = {}) {
+  let stored = readJson(tokenFile || agyTokenFile(home));
   if (!stored.token && !stored.access_token && !stored.refresh_token && credentialStore && process.platform === 'win32') {
-    try { stored = JSON.parse(await windowsCredential('gemini:antigravity', python) || '{}'); } catch { stored = {}; }
+    for (const target of agyCredentialTargets) {
+      try { stored = JSON.parse(await readCredential(target, python) || '{}'); } catch { stored = {}; }
+      if (stored.token || stored.access_token || stored.refresh_token) break;
+    }
   }
   const email = extractAntigravityEmail(stored);
   const token = stored.token || (stored.access_token || stored.refresh_token ? stored : {});
@@ -259,7 +263,7 @@ export function antigravityGroupWindows(body) {
 // options.tokenFile points at a WSL profile login; credentialStore:false keeps the
 // Windows Credential Manager login from standing in for a missing profile login.
 export async function antigravityQuota(home = homedir(), options = {}) {
-  const tokenFile = options.tokenFile || path.join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token');
+  const tokenFile = options.tokenFile || agyTokenFile(home);
   let email = null;
   try {
     email = extractAntigravityEmail(readJson(tokenFile));

@@ -230,7 +230,7 @@ test('an account route is added only after that profile reports a login', async 
   const tokenPath = ['', '', 'wsl.localhost', 'Ubuntu', 'home', 'u', '.cli-agent-pool', 'profiles', 'agy', 'acc2', '.gemini', 'antigravity-cli', 'antigravity-oauth-token'].join('\\');
   const seen = [];
   assert.equal(await accountLoggedIn(agy, '.', 'python', directory, file => { seen.push(file); return {}; }), false);
-  assert.equal(seen[0], tokenPath);
+  assert.deepEqual(seen, [`${tokenPath}-unified`, tokenPath], 'both login names the CLI has used are looked at');
   assert.equal(await accountLoggedIn(agy, '.', 'python', directory, () => ({ token: { refresh_token: 'r' } })), true);
   const zcode = native('zcode', { profile: 'acc2' });
   assert.equal(await accountLoggedIn(zcode, '.', 'python', directory), false);

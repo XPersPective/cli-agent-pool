@@ -1,6 +1,7 @@
 // Account profiles: one official CLI login per route, kept by the CLI itself.
 // The Pool only points each CLI at its own directory; it never reads, copies
 // or moves credential contents between profiles.
+import { agyTokenFiles } from './agy-token.js';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync, renameSync, existsSync, rmSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -71,7 +72,7 @@ export function clearProfileAuth(route, directory) {
   const targets = {
     codex: [path.join(target, 'auth.json')],
     claude: [path.join(target, '.credentials.json'), path.join(target, '.claude.json')],
-    agy: [path.join(target, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'), path.join(target, '.gemini', 'google_accounts.json')],
+    agy: [...agyTokenFiles(target), path.join(target, '.gemini', 'google_accounts.json')],
     zcode: [path.join(target, '.zcode', 'v2', 'credentials.json'), path.join(target, '.zcode', 'v2', 'provider_config.json'), path.join(target, '.zcode', 'v2', 'config.json')],
     qwen: [path.join(target, '.qwen')],
     mcode: [path.join(target, '.minimax', 'local-runtime.auth.json')],
