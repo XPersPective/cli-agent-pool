@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { accountLoggedIn } from '../src/adapters.js';
+import { accountLoggedIn, agyLogin } from '../src/adapters.js';
 import { agyTokenFile } from '../src/agy-token.js';
 import { clearProfileAuth, profileDirectory } from '../src/profiles.js';
-import { antigravityAccountEmail, antigravityToken } from '../src/quotas.js';
+import { antigravityAccountEmail, antigravityQuota, antigravityToken } from '../src/quotas.js';
 
 const login = email => JSON.stringify({ token: { access_token: 'a', refresh_token: 'r', expiry: Date.now() + 3_600_000 }, unified: true, id_token_email: email });
 function profile(t) {
@@ -43,4 +43,20 @@ test('the default account falls back from the unified Windows credential to the 
   assert.equal((await antigravityToken(p.home, { readCredential: read('gemini:antigravity-unified') })).email, 'me@example.com');
   assert.deepEqual(asked, ['gemini:antigravity-unified']);
   assert.equal((await antigravityToken(p.home, { readCredential: read('gemini:antigravity') })).reason, 'ok');
+});
+
+test('an expired unified sign-in is renewed by the CLI itself and never reported as signed out', async t => {
+  const p = profile(t);
+  writeFileSync(p.unified, JSON.stringify({ token: { access_token: 'a', refresh_token: 'r', expiry: 1000 }, unified: true, id_token_email: 'me@example.com' }));
+  const reply = (status, body) => async () => new Response(JSON.stringify(body), { status });
+  const refused = { credentialStore: false, fetchImpl: reply(401, { error: 'unauthorized_client' }) };
+  assert.equal((await antigravityToken(p.home, refused)).reason, 'cli_refresh');
+  assert.equal((await antigravityQuota(p.home, refused)).status, 'unknown');
+  assert.equal((await antigravityToken(p.home, { ...refused, fetchImpl: reply(400, { error: 'invalid_grant' }) })).reason, 'auth_required');
+  const calls = [];
+  const renewed = await agyLogin({ ...p.route, executable: process.execPath }, p.home, refused, p.directory, p.directory, { run: async argv => { calls.push(argv.at(-1)); writeFileSync(p.unified, login('me@example.com')); return { code: 0, output: '', stderr: '' }; } });
+  assert.equal(renewed.reason, 'ok'); assert.deepEqual(calls, ['models']);
+  writeFileSync(p.unified, JSON.stringify({ token: { access_token: 'a', refresh_token: 'r', expiry: 1000 } }));
+  const out = await agyLogin({ ...p.route, executable: process.execPath }, p.home, refused, p.directory, p.directory, { run: async () => ({ code: 1, output: 'Please sign in', stderr: '' }) });
+  assert.equal(out.reason, 'auth_required');
 });

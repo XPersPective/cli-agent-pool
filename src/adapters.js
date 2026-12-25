@@ -783,7 +783,7 @@ export async function checkAuth(route, cwd, python, directory = dataDirectory(),
     const tokenFile = isWsl
       ? agyTokenFile(wslWindowsPath(route, wslProfileHome(route)))
       : (route.profile ? agyTokenFile(agyHome) : undefined);
-    const tokenRes = await antigravityToken(agyHome, { tokenFile, credentialStore: !route.profile && !isWsl, python });
+    const tokenRes = await agyLogin(route, agyHome, { tokenFile, credentialStore: !route.profile && !isWsl, python }, cwd, directory);
     if (tokenRes.reason === 'auth_required') {
       throw new PoolError('AUTH_REQUIRED', `Antigravity (${route.id}) oturumu geçersiz veya süresi dolmuş; Ayarlar'dan yeniden giriş yapın.`);
     }
@@ -800,6 +800,16 @@ export async function checkAuth(route, cwd, python, directory = dataDirectory(),
   }
 }
 
+// Only the CLI can renew a unified sign-in. Listing its models does so without using a model; "sign in" there is the real logout.
+export async function agyLogin(route, home, options, cwd, directory, { readToken = antigravityToken, run = capture } = {}) {
+  const first = await readToken(home, options);
+  if (first.reason !== 'cli_refresh') return first;
+  const command = routeCommand(route, directory);
+  let result;
+  try { result = await run([...command.argv, 'models'], cwd, options.python, command.env, route.runtime === 'wsl' ? 45_000 : 35_000); } catch { return first; }
+  if (result.code !== 0 && /sign in|not logged in/i.test(`${result.output}${result.stderr}`)) return { ...first, reason: 'auth_required' };
+  return readToken(home, options);
+}
 // True once the official CLI reports a login for this account profile. Used to
 // add an account route only after its sign-in succeeded. Never returns identity.
 export async function accountLoggedIn(route, cwd, python, directory = dataDirectory(), read = readJsonSafe) {
@@ -1577,7 +1587,7 @@ export async function quota(route, cwd, python, directory = dataDirectory()) {
     const agyHome = isWsl ? wslWindowsPath(route, wslProfileHome(route)) : profileHome(route, directory);
     const tokenFile = isWsl || route.profile ? agyTokenFile(agyHome) : undefined;
     const tokenOpts = { tokenFile, credentialStore: !route.profile && !isWsl, python };
-    const tokenRes = await antigravityToken(agyHome, tokenOpts);
+    const tokenRes = await agyLogin(route, agyHome, tokenOpts, cwd, directory);
     if (!tokenRes.token && tokenRes.reason !== 'network_error') {
       // No CLI login at all: /usage cannot add anything, so it is not spawned.
       return { ...base, account: route.profile || 'default', ...(await antigravityQuota(agyHome, { ...tokenOpts, tokenRes })) };

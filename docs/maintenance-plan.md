@@ -4,12 +4,13 @@ Bu dosya projenin güncel durumunu ve bekleyen iş kuyruğunu tutar (Project Bra
 
 ## Güncel Durum
 
-- **Yayınlı sürüm:** `v2.42.2` (25 Aralık 2026) — yerel Pool (`127.0.0.1:43127`) ve Remote PWA (`127.0.0.1:43128`) güncel ve sağlıklı.
-- **Son doğrulama:** `npm test` **349/349** (0 başarısız), `npm run check`, `npm run secrets`, `npm audit` (0 açık), `impeccable detect --json --changed` (`[]` — 0 bulgu), tarayıcı görsel doğrulaması (`1440×900` & `390×844`, Koyu & Açık, 0 konsol/ağ hatası).
+- **Yayınlı sürüm:** `v2.42.3` (25 Aralık 2026) — yerel Pool (`127.0.0.1:43127`) ve Remote PWA (`127.0.0.1:43128`) güncel ve sağlıklı.
+- **Son doğrulama:** `npm test` **350/350** (0 başarısız), `npm run check`, `npm run secrets`, `npm audit` (0 açık), `impeccable detect --json --changed` (`[]` — 0 bulgu), tarayıcı görsel doğrulaması (`1440×900` & `390×844`, Koyu & Açık, 0 konsol/ağ hatası).
 - **Tek kaynak sözleşmeleri:**
   - Mimari & sınırlar: [docs/architecture.md](architecture.md), [docs/agent-api.md](agent-api.md), [docs/errors.md](errors.md), [skills/cli-agent-pool/SKILL.md](../skills/cli-agent-pool/SKILL.md)
   - UI tasarım sistemi: [PRODUCT.md](../PRODUCT.md), [DESIGN.md](../DESIGN.md), [web/tokens.css](../web/tokens.css) (Pool ve Remote tarafından `/tokens.css` olarak paylaşılır)
   - Paylaşılan UI durum/efor/kota/oturum mantığı: [web/pool-state.js](../web/pool-state.js), [web/categories.js](../web/categories.js)
+- **`v2.42.3`:** Birleşik Antigravity oturumunu yalnız CLI'nin kendi OAuth istemcisi yenileyebiliyor; Google Pool'un isteğine `unauthorized_client` diyor ve Pool girişten bir saat sonra hesabı yanlışlıkla "oturum yok" sayıyordu. Artık `agyLogin` bir kez `agy models` çalıştırır (model kullanmaz), CLI oturumu yeniler; yalnız CLI giriş isterse `auth_required` olur.
 - **`v2.42.2`:** Antigravity CLI 1.6 birleşik Google girişi oturumu `antigravity-oauth-token-unified` dosyasına ve `gemini:antigravity-unified` Windows kaydına yazıyor; Pool yalnız eski adı aradığı için başarılı giriş "oturum yok" görünüyor ve hesap eklenemiyordu. `src/agy-token.js` iki adı tek yerde tanır, en son yazılan geçerlidir (`test/agy-token.test.js`).
 - **Son teslim edilen ana yetenekler (`v2.40.1`–`v2.42.0`):**
   - Sıfır sızıntılı devre dışı bağlantı izolasyonu (kapalı hesap/araç havuz, katalog, gizlenenler, API/MCP/Remote ve `NO_ROUTE` çıktılarından tamamen dışlanır; ayarlar ve üyelikler korunur).

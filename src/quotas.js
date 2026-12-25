@@ -219,6 +219,8 @@ export async function antigravityToken(home, { tokenFile, credentialStore = true
       const accessToken = (await response.json()).access_token || null;
       return accessToken ? { token: accessToken, reason: 'ok', ...(email ? { email } : {}) } : { token: null, reason: 'auth_required', ...(email ? { email } : {}) };
     }
+    // A unified sign-in belongs to the CLI's own OAuth client: Google refuses us, not the account. The CLI can still renew it.
+    if ((response.status === 400 || response.status === 401) && ['unauthorized_client', 'invalid_client'].includes((await response.json().catch(() => null))?.error)) return { token: null, reason: 'cli_refresh', ...(email ? { email } : {}) };
     if (response.status === 400 || response.status === 401) return { token: null, reason: 'auth_required', ...(email ? { email } : {}) };
     return { token: null, reason: 'network_error', ...(email ? { email } : {}) };
   } catch { return { token: null, reason: 'network_error', ...(email ? { email } : {}) }; }
@@ -279,6 +281,9 @@ export async function antigravityQuota(home = homedir(), options = {}) {
   if (!tokenRes.token) {
     if (tokenRes.reason === 'network_error') {
       return unknown('antigravity-cloudcode', 'Antigravity oturum yenileme servisine ulaşılamadı (ağ hatası olabilir).', { auth: 'credentials_present', networkError: true, ...(email ? { email } : {}) });
+    }
+    if (tokenRes.reason === 'cli_refresh') {
+      return unknown('antigravity-cloudcode', 'Oturum duruyor; Antigravity CLI bir sonraki çalışmada kendisi yeniler. Kota o zaman ölçülür.', { auth: 'credentials_present', ...(email ? { email } : {}) });
     }
     return authRequired('antigravity-cloudcode', 'Antigravity oturumu bulunamadı; agy çalıştırıp giriş yapın.', { ...(email ? { email } : {}) });
   }
