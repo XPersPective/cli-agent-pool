@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CLI Agent Pool — Yerel AI CLI Görev Havuzu ve Kontrol Konsolu</title>
+  <meta name="description" content="Yerel AI CLI aboneliklerini, token planlarını, ücretsiz modelleri ve özel API sağlayıcılarını tek yerel kontrol düzleminde ve MCP üzerinden birleştirin.">
+  <meta property="og:title" content="CLI Agent Pool — Yerel AI CLI Görev Havuzu">
+  <meta property="og:description" content="Codex, Claude Code, Antigravity, OpenCode, ZCode, Qwen, Kimi, MiniMax, LM Studio ve Ollama için yerel, kimlik kopyalamayan MCP görev havuzu.">
+  <meta property="og:type" content="website">
+  <meta name="theme-color" content="#0c0f15">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main" data-i18n="skip">İçeriğe atla</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#" aria-label="CLI Agent Pool">
+        <svg class="brand-mark" viewBox="0 0 128 128" width="28" height="28" aria-hidden="true">
+          <rect width="128" height="128" rx="28" fill="#151a24"/>
+          <rect x="6" y="6" width="116" height="116" rx="22" fill="none" stroke="#252e3f" stroke-width="3"/>
+          <path d="M34 46l20 18-20 18" fill="none" stroke="#8d97ff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+          <line x1="62" y1="82" x2="94" y2="82" stroke="#e8ecf4" stroke-width="11" stroke-linecap="round"/>
+          <circle cx="94" cy="40" r="9" fill="#3dd68c"/>
+        </svg>
+        <span class="brand-name">CLI Agent Pool</span>
+        <span class="version-pill">v2.42.3</span>
+      </a>
+
+      <nav class="site-nav" aria-label="Ana gezinme">
+        <a href="#console-features" data-i18n="nav.features">Özellikler</a>
+        <a href="#adapters" data-i18n="nav.adapters">Adaptörler</a>
+        <a href="#interfaces" data-i18n="nav.interfaces">MCP &amp; API</a>
+        <a href="#security" data-i18n="nav.security">Güvenlik</a>
+        <a href="#install" data-i18n="nav.install">Kurulum</a>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" class="icon-btn lang-btn" id="langToggle" aria-label="Dil değiştir">EN</button>
+        <button type="button" class="icon-btn theme-btn" id="themeToggle" aria-label="Tema değiştir">
+          <svg class="icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+        <a class="btn btn-primary btn-sm" href="https://github.com/XPersPective/cli-agent-pool" target="_blank" rel="noopener noreferrer">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/>
+          </svg>
+          <span>GitHub</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- Hero: Asymmetric Split with Live Interactive Console Preview -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <h1 class="hero-title" data-i18n="hero.title">
+            Tüm yerel AI CLI’larınız için tek hassas görev havuzu.
+          </h1>
+          <p class="hero-lead" data-i18n="hero.lead">
+            Codex, Claude Code, Antigravity, OpenCode, ZCode, Qwen, MiniMax, Kimi, LM Studio ve Ollama aboneliklerinizi kimlik bilgisi kopyalamadan yerel <code>127.0.0.1:43127</code> servisinde birleştirin. Canlı kota izleyin, havuz sınırlarını belirleyin ve herhangi bir MCP istemcisinden güvenle görev gönderin.
+          </p>
+
+          <div class="hero-cta">
+            <a class="btn btn-primary" href="#install" data-i18n="hero.ctaInstall">Hızlı Kurulum</a>
+            <a class="btn btn-secondary" href="https://github.com/XPersPective/cli-agent-pool" target="_blank" rel="noopener noreferrer" data-i18n="hero.ctaGithub">Kaynağı İncele</a>
+          </div>
+
+          <div class="quick-cmd" role="region" aria-label="Hızlı kurulum komutu">
+            <code id="heroInstallCmd">npm ci --ignore-scripts &amp;&amp; npm run setup</code>
+            <button type="button" class="copy-btn" data-copy-target="heroInstallCmd" data-i18n="copy">Kopyala</button>
+          </div>
+
+          <dl class="hero-facts">
+            <div>
+              <dt data-i18n="hero.fact1.k">16+ CLI Adaptörü</dt>
+              <dd data-i18n="hero.fact1.v">Otomatik yerel keşif &amp; özel API yuvaları</dd>
+            </div>
+            <div>
+              <dt data-i18n="hero.fact2.k">Sıfır Kimlik Kopyalama</dt>
+              <dd data-i18n="hero.fact2.v">Resmî CLI oturumlarını yalnızca bellekte okur</dd>
+            </div>
+            <div>
+              <dt data-i18n="hero.fact3.k">Yalnızca 127.0.0.1</dt>
+              <dd data-i18n="hero.fact3.v">İsteğe bağlı Remote PWA &amp; Tailscale köprüsü</dd>
+            </div>
+          </dl>
+        </div>
+
+        <!-- Interactive Precision Dispatch Console Showcase -->
+        <div class="console-shell" aria-label="CLI Agent Pool etkileşimli önizleme">
+          <div class="console-topbar">
+            <div class="console-title-row">
+              <span class="console-dot" aria-hidden="true"></span>
+              <span class="console-host">127.0.0.1:43127</span>
+              <span class="console-tag" data-i18n="demo.badge">Örnek yerel görünüm</span>
+            </div>
+            <div class="console-status">
+              <span class="status-pill ok" data-i18n="demo.online">Servis hazır</span>
+            </div>
+          </div>
+
+          <div class="console-pools" role="tablist" aria-label="Örnek model havuzları" id="demoPoolTabs">
+            <button type="button" class="pool-tab active" role="tab" aria-selected="true" data-pool="high" data-i18n="demo.poolHigh">Yüksek</button>
+            <button type="button" class="pool-tab" role="tab" aria-selected="false" data-pool="medium" data-i18n="demo.poolMedium">Orta</button>
+            <button type="button" class="pool-tab" role="tab" aria-selected="false" data-pool="low" data-i18n="demo.poolLow">Hafif</button>
+            <button type="button" class="pool-tab" role="tab" aria-selected="false" data-pool="free" data-i18n="demo.poolFree">Ücretsiz</button>
+          </div>
+
+          <div class="console-cards" id="demoCards" aria-live="polite"></div>
+
+          <div class="console-dispatch">
+            <div class="dispatch-head">
+              <code class="dispatch-rpc" id="demoRpcText">pool_submit({ group: "high", kind: "write", mode: "execute" })</code>
+              <button type="button" class="btn btn-primary btn-xs" id="demoRunBtn" data-i18n="demo.run">Görevi Simüle Et</button>
+            </div>
+            <div class="dispatch-trace" id="demoTrace" aria-live="polite"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Core Architecture Section 1: Pool Boundary & Quota Telemetry -->
+    <section class="section" id="console-features">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-i18n="features.title">Havuz disiplini, canlı kota ve çoklu hesap izolasyonu</h2>
+          <p data-i18n="features.sub">
+            Dış ajanlar yalnızca sizin onayladığınız havuz kategorilerini görür. Katalog, bütçe ve izin sınırları sunucu tarafında kesin biçimde uygulanır.
+          </p>
+        </div>
+
+        <div class="split-feature">
+          <div class="feature-narrative">
+            <article class="feature-item">
+              <div class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+                  <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+                  <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+                  <rect x="14" y="14" width="7" height="7" rx="1.5"/>
+                </svg>
+              </div>
+              <div>
+                <h3 data-i18n="features.f1.t">Fail-closed havuz sınırı</h3>
+                <p data-i18n="features.f1.d">
+                  Keşfedilen tüm modeller yalnızca yönetim kataloğunda durur. Bir havuz kategorisine eklenmemiş model ajan keşfinde görünmez; doğrudan çağrılırsa <code>MODEL_NOT_IN_POOL</code> ile reddedilir.
+                </p>
+              </div>
+            </article>
+
+            <article class="feature-item">
+              <div class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 12h4l3-7 4 14 3-7h4"/>
+                </svg>
+              </div>
+              <div>
+                <h3 data-i18n="features.f2.t">Harici araçsız canlı kota okuma</h3>
+                <p data-i18n="features.f2.d">
+                  Codex app-server, Claude OAuth, Antigravity Cloud Code + Argon, Z.AI monitor, Kimi, MiniMax ve OpenRouter kotaları 5 saatlik ve haftalık pencerelerle doğrudan <code>src/quotas.js</code> üzerinden okunur.
+                </p>
+              </div>
+            </article>
+
+            <article class="feature-item">
+              <div class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+                  <circle cx="9" cy="7" r="4"/>
+                  <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+                </svg>
+              </div>
+              <div>
+                <h3 data-i18n="features.f3.t">İzole çoklu hesap profilleri</h3>
+                <p data-i18n="features.f3.d">
+                  Codex (<code>CODEX_HOME</code>), Claude (<code>CLAUDE_CONFIG_DIR</code>) ve native Windows Antigravity profilleriyle aynı sağlayıcıda birden fazla hesabı paralel ve birbirine karışmadan çalıştırın.
+                </p>
+              </div>
+            </article>
+
+            <article class="feature-item">
+              <div class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
+                </svg>
+              </div>
+              <div>
+                <h3 data-i18n="features.f4.t">Beş açık faturalama politikası</h3>
+                <p data-i18n="features.f4.d">
+                  <code>subscription</code>, <code>token_plan</code>, <code>free_credits</code>, <code>free</code> ve <code>paid_api</code>. Ücretli API rotaları asla gizli fallback olarak devreye girmez; açık izin olmadan seçilmez.
+                </p>
+              </div>
+            </article>
+          </div>
+
+          <!-- Architectural Boundary Diagram (Crisp Structured Panel) -->
+          <div class="boundary-panel" aria-label="Havuz yetkilendirme akışı">
+            <div class="boundary-stage">
+              <div class="stage-head">
+                <span class="stage-title" data-i18n="boundary.s1.t">1. Yerel Katalog (Yalnızca Sahip)</span>
+                <span class="badge neutral" data-i18n="boundary.s1.b">Özel</span>
+              </div>
+              <p class="stage-desc" data-i18n="boundary.s1.d">Otomatik taranan tüm kurulu CLI’lar, çoklu hesaplar ve özel API rotaları.</p>
+              <div class="chip-row">
+                <span class="mono-chip">codex-local</span>
+                <span class="mono-chip">claude-acc2</span>
+                <span class="mono-chip">agy-local</span>
+                <span class="mono-chip">opencode-free</span>
+                <span class="mono-chip">zcode-glm</span>
+              </div>
+            </div>
+
+            <div class="stage-connector" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 5v14M19 12l-7 7-7-7"/>
+              </svg>
+              <span data-i18n="boundary.gate1">Sahip kürasyonu &amp; efor ataması</span>
+            </div>
+
+            <div class="boundary-stage highlighted">
+              <div class="stage-head">
+                <span class="stage-title" data-i18n="boundary.s2.t">2. Onaylı Havuzlar (Pools)</span>
+                <span class="badge ok" data-i18n="boundary.s2.b">Ajanlara Açık</span>
+              </div>
+              <p class="stage-desc" data-i18n="boundary.s2.d">Her kategori varsayılan efor, kota eşiği ve ödeme önceliğiyle korunur.</p>
+              <div class="pool-rule-list">
+                <div class="pool-rule">
+                  <span class="rule-name" data-i18n="demo.poolHigh">Yüksek</span>
+                  <code>effort: high · subscription / token_plan</code>
+                </div>
+                <div class="pool-rule">
+                  <span class="rule-name" data-i18n="demo.poolMedium">Orta</span>
+                  <code>effort: medium · quota &ge; 20%</code>
+                </div>
+                <div class="pool-rule">
+                  <span class="rule-name" data-i18n="demo.poolFree">Ücretsiz</span>
+                  <code>--free-only · zero-cost / local</code>
+                </div>
+              </div>
+            </div>
+
+            <div class="stage-connector" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 5v14M19 12l-7 7-7-7"/>
+              </svg>
+              <span data-i18n="boundary.gate2">Havuz dışı istek → MODEL_NOT_IN_POOL</span>
+            </div>
+
+            <div class="boundary-stage">
+              <div class="stage-head">
+                <span class="stage-title" data-i18n="boundary.s3.t">3. SQLite Kuyruk &amp; İstemciler</span>
+                <span class="badge info">MCP · CLI · HTTP · PWA</span>
+              </div>
+              <p class="stage-desc" data-i18n="boundary.s3.d">Idempotency anahtarı, <code>conversationId</code> sürekliliği ve süreç-ağacı iptali tek kalıcı kuyrukta.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Provider & Adapter Matrix -->
+    <section class="section section-alt" id="adapters">
+      <div class="container">
+        <div class="section-header-row">
+          <div class="section-header">
+            <h2 data-i18n="adapters.title">Desteklenen CLI adaptörleri ve özel sağlayıcılar</h2>
+            <p data-i18n="adapters.sub">
+              Kurulu araçları tek komutla keşfeder; listede olmayan herhangi bir CLI veya OpenAI/Anthropic uyumlu API’yi güvenli şablonlarla ekler.
+            </p>
+          </div>
+          <div class="filter-bar" role="group" aria-label="Ödeme türüne göre filtrele" id="adapterFilters">
+            <button type="button" class="filter-chip active" data-filter="all" data-i18n="filter.all">Tümü (16)</button>
+            <button type="button" class="filter-chip" data-filter="subscription" data-i18n="filter.sub">Abonelik</button>
+            <button type="button" class="filter-chip" data-filter="token_plan" data-i18n="filter.token">Token Plan</button>
+            <button type="button" class="filter-chip" data-filter="free" data-i18n="filter.free">Ücretsiz / Yerel</button>
+            <button type="button" class="filter-chip" data-filter="custom" data-i18n="filter.custom">Özel API &amp; CLI</button>
+          </div>
+        </div>
+
+        <div class="adapter-table-wrap">
+          <table class="adapter-table">
+            <thead>
+              <tr>
+                <th data-i18n="table.adapter">Adaptör</th>
+                <th data-i18n="table.modes">Plan / Modlar</th>
+                <th data-i18n="table.discovery">Keşif &amp; Kota</th>
+                <th data-i18n="table.login">Resmî Giriş</th>
+              </tr>
+            </thead>
+            <tbody id="adapterRows"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interfaces: MCP, CLI, HTTP API, Remote PWA -->
+    <section class="section" id="interfaces">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-i18n="iface.title">Tek servis, dört standart erişim yüzeyi</h2>
+          <p data-i18n="iface.sub">
+            Servis kapalıyken bile masaüstü kısayolu, Skill veya MCP istemcisi çağrı yaptığında arka plan motoru otomatik ayağa kalkar.
+          </p>
+        </div>
+
+        <div class="iface-shell">
+          <div class="iface-tabs" role="tablist" aria-label="Erişim yüzeyleri" id="ifaceTabs">
+            <button type="button" class="iface-tab active" role="tab" aria-selected="true" data-iface="mcp">MCP (stdio / HTTP)</button>
+            <button type="button" class="iface-tab" role="tab" aria-selected="false" data-iface="cli">CLI &amp; Skills</button>
+            <button type="button" class="iface-tab" role="tab" aria-selected="false" data-iface="http">Local HTTP API</button>
+            <button type="button" class="iface-tab" role="tab" aria-selected="false" data-iface="remote">CLI Agent Remote PWA</button>
+          </div>
+
+          <div class="iface-body" id="ifacePanel">
+            <div class="iface-info">
+              <h3 id="ifaceTitle"></h3>
+              <p id="ifaceDesc"></p>
+              <ul class="iface-points" id="ifacePoints"></ul>
+            </div>
+            <div class="code-card">
+              <div class="code-card-head">
+                <span class="code-lang" id="ifaceLang">PowerShell</span>
+                <button type="button" class="copy-btn" data-copy-target="ifaceCode" data-i18n="copy">Kopyala</button>
+              </div>
+              <pre><code id="ifaceCode"></code></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Security & Operational Guarantees -->
+    <section class="section section-alt" id="security">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-i18n="sec.title">Varsayılan olarak kapalı ve güvenli mimari</h2>
+          <p data-i18n="sec.sub">
+            Üretim sınıfı yerel güvenlik sınırları: shell’siz süreç yönetimi, kimlik izolasyonu ve açık yetkilendirme.
+          </p>
+        </div>
+
+        <div class="spec-ledger">
+          <div class="spec-row">
+            <div class="spec-key" data-i18n="sec.r1.k">Loopback &amp; Origin Koruması</div>
+            <div class="spec-val" data-i18n="sec.r1.v">Çekirdek servis yalnızca <code>127.0.0.1:43127</code> üzerinde dinler. Yabancı <code>Origin</code> ve <code>Host</code> başlıkları reddedilir; panel tek kullanımlık bağlantı sonrası <code>HttpOnly / SameSite=Strict</code> oturum çerezi kullanır.</div>
+          </div>
+          <div class="spec-row">
+            <div class="spec-key" data-i18n="sec.r2.k">Sıfır Kimlik Kopyalama</div>
+            <div class="spec-val" data-i18n="sec.r2.v">Resmî CLI oturumları yalnızca bellekte okunur; <code>config.json</code>’a, MCP yanıtlarına veya tarayıcıya asla yazılmaz. Özel API anahtarları yalnızca yerel veri dizinindeki salt-yazılır <code>secrets/*.key</code> dosyalarında tutulur.</div>
+          </div>
+          <div class="spec-row">
+            <div class="spec-key" data-i18n="sec.r3.k">Shell-Free Süreç Yürütme</div>
+            <div class="spec-val" data-i18n="sec.r3.v">Tüm alt süreçler shell kullanmadan başlatılır. Python gözetmeni Windows Job Object (gizli masaüstü izolasyonu) veya POSIX process group ile tam süreç-ağacı iptali sağlar.</div>
+          </div>
+          <div class="spec-row">
+            <div class="spec-key" data-i18n="sec.r4.k">Native CLI İzinleri Korunur</div>
+            <div class="spec-val" data-i18n="sec.r4.v">Hiçbir adaptörde izin atlama bayrağı açılmaz. Görev gönderimi yeni proje izni oluşturmaz; okuma, metin ve yazma kapsamı hem havuz hem de resmî CLI tarafından denetlenir.</div>
+          </div>
+          <div class="spec-row">
+            <div class="spec-key" data-i18n="sec.r5.k">XSS-Free Çıktı &amp; Temiz Depo</div>
+            <div class="spec-val" data-i18n="sec.r5.v">Model çıktıları güvenilmez metin olarak işlenir ve yalnızca DOM <code>textContent</code> ile gösterilir. SQLite veritabanı, görev geçmişi ve gizli anahtarlar repo dışında yerel uygulama veri dizininde yaşar.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quick Start / Installation -->
+    <section class="section" id="install">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-i18n="install.title">İki dakikada yerel kurulum</h2>
+          <p data-i18n="install.sub">
+            Tek kurulum komutu global paketi yükler, bilgisayarınızdaki tüm AI CLI’ları tarar, Masaüstü/Başlat kısayolunu oluşturur ve Skills Manager yeteneğini dağıtır.
+          </p>
+        </div>
+
+        <div class="install-steps">
+          <div class="step-card">
+            <div class="step-head">
+              <span class="step-num">1</span>
+              <h3 data-i18n="install.s1.t">Klonla ve kur</h3>
+            </div>
+            <p data-i18n="install.s1.d">Depoyu klonlayın ve bağımlılıkları güvenli biçimde kurup otomatik kurulumu çalıştırın.</p>
+            <div class="code-card compact">
+              <div class="code-card-head">
+                <span class="code-lang">PowerShell / Bash</span>
+                <button type="button" class="copy-btn" data-copy-target="installCmd1" data-i18n="copy">Kopyala</button>
+              </div>
+              <pre><code id="installCmd1">git clone https://github.com/XPersPective/cli-agent-pool.git
+cd cli-agent-pool
+npm ci --ignore-scripts
+npm run setup</code></pre>
+            </div>
+          </div>
+
+          <div class="step-card">
+            <div class="step-head">
+              <span class="step-num">2</span>
+              <h3 data-i18n="install.s2.t">Yönetim ekranını aç</h3>
+            </div>
+            <p data-i18n="install.s2.d">Masaüstündeki <strong>CLI Agent Pool</strong> kısayoluna tıklayın veya terminalden açın; arka plan servisi otomatik başlar.</p>
+            <div class="code-card compact">
+              <div class="code-card-head">
+                <span class="code-lang">CLI</span>
+                <button type="button" class="copy-btn" data-copy-target="installCmd2" data-i18n="copy">Kopyala</button>
+              </div>
+              <pre><code id="installCmd2">cli-agent-pool open
+cli-agent-pool status</code></pre>
+            </div>
+          </div>
+
+          <div class="step-card">
+            <div class="step-head">
+              <span class="step-num">3</span>
+              <h3 data-i18n="install.s3.t">Ajanlarını bağla</h3>
+            </div>
+            <p data-i18n="install.s3.d">Herhangi bir MCP istemcisini stdio üzerinden bağlayın veya doğrudan CLI’dan görev gönderin.</p>
+            <div class="code-card compact">
+              <div class="code-card-head">
+                <span class="code-lang">MCP / CLI</span>
+                <button type="button" class="copy-btn" data-copy-target="installCmd3" data-i18n="copy">Kopyala</button>
+              </div>
+              <pre><code id="installCmd3">codex mcp add cli-agent-pool -- node bin/pool.js stdio
+cli-agent-pool pools --group medium</code></pre>
+            </div>
+          </div>
+        </div>
+
+        <div class="req-strip" aria-label="Sistem gereksinimleri">
+          <span class="req-item"><strong>Node.js</strong> &ge; 24.7</span>
+          <span class="req-sep" aria-hidden="true">·</span>
+          <span class="req-item"><strong>Python</strong> &ge; 3.11 (ek paket yok)</span>
+          <span class="req-sep" aria-hidden="true">·</span>
+          <span class="req-item" data-i18n="install.req3"><strong>Platform</strong> Windows, macOS, Linux</span>
+          <span class="req-sep" aria-hidden="true">·</span>
+          <span class="req-item" data-i18n="install.req4"><strong>Bağımlılık</strong> Yalnızca 2 çalışma zamanı paketi</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <span class="brand-name">CLI Agent Pool</span>
+        <span class="footer-meta" data-i18n="footer.note">Bağımsız yerel AI CLI görev havuzu · v2.42.3</span>
+      </div>
+      <nav class="footer-links" aria-label="Dokümantasyon bağlantıları">
+        <a href="https://github.com/XPersPective/cli-agent-pool" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/XPersPective/cli-agent-pool/blob/main/README.md" target="_blank" rel="noopener noreferrer">README</a>
+        <a href="https://github.com/XPersPective/cli-agent-pool/blob/main/docs/architecture.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.arch">Mimari</a>
+        <a href="https://github.com/XPersPective/cli-agent-pool/blob/main/docs/agent-api.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.api">Ajan API</a>
+        <a href="https://github.com/XPersPective/cli-agent-pool/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.sec">Güvenlik</a>
+        <a href="https://github.com/XPersPective/cli-agent-pool/issues" target="_blank" rel="noopener noreferrer">Issues</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script defer src="./app.js"></script>
+</body>
+</html>
