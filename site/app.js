@@ -326,7 +326,7 @@
     },
   };
 
-  let lang = localStorage.getItem('cap_site_lang') === 'en' ? 'en' : 'tr';
+  let lang = localStorage.getItem('cap_site_lang') === 'tr' ? 'tr' : 'en';
   let theme = localStorage.getItem('cap_site_theme') || (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
   let consoleView = 'pools';
   let activePool = 'high';
@@ -338,7 +338,7 @@
   let cliFlags = new Set(['execute']);
 
   function t(k) {
-    return (I18N[lang] && I18N[lang][k]) || I18N.tr[k] || k;
+    return (I18N[lang] && I18N[lang][k]) || I18N.en[k] || k;
   }
 
   function applyTheme(next) {
@@ -353,8 +353,11 @@
     lang = next === 'en' ? 'en' : 'tr';
     document.documentElement.lang = lang;
     localStorage.setItem('cap_site_lang', lang);
+    document.title = lang === 'en'
+      ? 'CLI Agent Pool — One local control plane for every AI CLI you own'
+      : 'CLI Agent Pool — Tüm yerel AI CLI’larınız için tek kontrol düzlemi';
     const btn = document.getElementById('langToggle');
-    if (btn) btn.textContent = lang === 'tr' ? 'EN' : 'TR';
+    if (btn) btn.textContent = lang === 'en' ? 'TR' : 'EN';
 
     document.querySelectorAll('[data-i18n]').forEach((el) => {
       el.textContent = t(el.getAttribute('data-i18n'));
@@ -362,6 +365,18 @@
     document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
       el.setAttribute('placeholder', t(el.getAttribute('data-i18n-placeholder')));
     });
+
+    if (lang === 'en') {
+      document.querySelectorAll('.ladder-row small').forEach((el, i) => {
+        const labels = ['Priority', 'Daily credits', 'Fixed quota', 'Official CLI', 'Locked'];
+        if (labels[i]) el.textContent = labels[i];
+      });
+    } else {
+      document.querySelectorAll('.ladder-row small').forEach((el, i) => {
+        const labels = ['Öncelikli', 'Günlük', 'Sabit kota', 'Resmî CLI', 'Kilitli'];
+        if (labels[i]) el.textContent = labels[i];
+      });
+    }
 
     renderConsole();
     renderTopo();

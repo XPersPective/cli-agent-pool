@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="tr" data-theme="dark">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>CLI Agent Pool — Tüm yerel AI CLI’larınız için tek kontrol düzlemi</title>
-  <meta name="description" content="Codex, Claude Code, Antigravity, OpenCode, ZCode, Qwen, MiniMax, Kimi, LM Studio ve Ollama aboneliklerinizi kimlik bilgisi kopyalamadan tek yerel MCP görev havuzunda birleştirin.">
-  <meta property="og:title" content="CLI Agent Pool — Yerel AI CLI Görev Havuzu">
-  <meta property="og:description" content="16+ AI CLI adaptörü, canlı 5s/7g kota izleme, katı havuz duvarı, sıfır kimlik kopyalama ve yardımcı Remote PWA. Tek yerel 127.0.0.1 servisi.">
+  <title>CLI Agent Pool — One local control plane for every AI CLI you own</title>
+  <meta name="description" content="Unify Codex, Claude Code, Antigravity, OpenCode, ZCode, Qwen, MiniMax, Kimi, LM Studio, and Ollama behind one local 127.0.0.1 MCP task pool with live quotas and zero credential copying.">
+  <meta property="og:title" content="CLI Agent Pool — Local AI CLI Task Pool &amp; Control Plane">
+  <meta property="og:description" content="16+ AI CLI adapters, live 5h/7d quota telemetry, fail-closed pool walls, zero token copying, locked paid_api, and a companion Remote PWA.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://xperspective.github.io/cli-agent-pool/">
   <meta name="twitter:card" content="summary_large_image">
@@ -18,7 +18,7 @@
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <a class="skip-link" href="#main" data-i18n="skip">İçeriğe atla</a>
+  <a class="skip-link" href="#main" data-i18n="skip">Skip to content</a>
 
   <header class="site-header" id="siteHeader">
     <div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
@@ -35,17 +35,17 @@
         <span class="version-pill" id="versionPill">v2.43.0</span>
       </a>
 
-      <nav class="site-nav" aria-label="Ana gezinme">
-        <a href="#console" data-i18n="nav.console">Konsol</a>
-        <a href="#routing" data-i18n="nav.routing">Mimari</a>
-        <a href="#bento" data-i18n="nav.features">Özellikler</a>
-        <a href="#adapters" data-i18n="nav.adapters">Adaptörler</a>
-        <a href="#install" data-i18n="nav.install">Kurulum</a>
+      <nav class="site-nav" aria-label="Primary navigation">
+        <a href="#console" data-i18n="nav.console">Console</a>
+        <a href="#routing" data-i18n="nav.routing">Architecture</a>
+        <a href="#bento" data-i18n="nav.features">Features</a>
+        <a href="#adapters" data-i18n="nav.adapters">Adapters</a>
+        <a href="#install" data-i18n="nav.install">Install</a>
       </nav>
 
       <div class="header-actions">
-        <button type="button" class="icon-btn lang-btn" id="langToggle" aria-label="Dil değiştir">EN</button>
-        <button type="button" class="icon-btn theme-btn" id="themeToggle" aria-label="Tema değiştir">
+        <button type="button" class="icon-btn lang-btn" id="langToggle" aria-label="Switch language">TR</button>
+        <button type="button" class="icon-btn theme-btn" id="themeToggle" aria-label="Toggle theme">
           <svg class="icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="4"/>
             <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
@@ -78,23 +78,23 @@
           <span class="release-dot" aria-hidden="true"></span>
           <span class="release-ver" id="heroVerText">v2.43.0</span>
           <span class="release-sep" aria-hidden="true">·</span>
-          <span data-i18n="hero.releaseNote">Çoklu Antigravity OAuth &amp; konuşma gruplama yayında</span>
+          <span data-i18n="hero.releaseNote">Multi-account Antigravity OAuth &amp; conversation grouping live</span>
           <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M5 12h14M13 5l7 7-7 7"/>
           </svg>
         </a>
 
         <h1 class="hero-title" data-i18n="hero.title">
-          Tüm yerel AI CLI’larınız için tek kontrol düzlemi.
+          One local control plane for every AI CLI you own.
         </h1>
 
         <p class="hero-lead" data-i18n="hero.lead">
-          Codex, Claude Code, Antigravity, OpenCode, ZCode, Qwen, MiniMax, Kimi, LM Studio ve Ollama aboneliklerinizi kimlik bilgisi kopyalamadan tek bir yerel MCP görev havuzunda birleştirin. Canlı kota izleyin, katı havuz duvarları koyun ve sürpriz API faturasını tarihe gömün.
+          Unify Codex, Claude Code, Antigravity, OpenCode, ZCode, Qwen, MiniMax, Kimi, LM Studio, and Ollama under a single local MCP task pool without copying a single credential. Track live quotas, enforce strict pool walls, and eliminate surprise API bills.
         </p>
 
         <div class="hero-cta">
           <a class="btn btn-primary btn-lg" href="#install">
-            <span data-i18n="hero.ctaInstall">Hızlı Kurulum</span>
+            <span data-i18n="hero.ctaInstall">Quick Install</span>
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M5 12h14M13 5l7 7-7 7"/>
             </svg>
@@ -103,29 +103,29 @@
             <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
               <path d="M12 2.4l2.92 5.91 6.53.95-4.72 4.6 1.11 6.5L12 17.29l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/>
             </svg>
-            <span data-i18n="hero.ctaStar">GitHub’da Yıldızla</span>
+            <span data-i18n="hero.ctaStar">Star on GitHub</span>
             <span class="star-count" id="heroStarCount" hidden></span>
           </a>
         </div>
 
         <div class="hero-cmd-shell">
-          <div class="cmd-os-tabs" role="tablist" aria-label="Kurulum platformu" id="heroOsTabs">
+          <div class="cmd-os-tabs" role="tablist" aria-label="Install platform" id="heroOsTabs">
             <button type="button" class="cmd-os-tab active" role="tab" aria-selected="true" data-os="win">Windows</button>
             <button type="button" class="cmd-os-tab" role="tab" aria-selected="false" data-os="unix">macOS / Linux</button>
           </div>
           <div class="cmd-bar">
             <span class="cmd-prompt" aria-hidden="true">$</span>
             <code id="heroInstallCmd">npm ci --ignore-scripts; npm run setup</code>
-            <button type="button" class="copy-btn" data-copy-target="heroInstallCmd" data-i18n="copy">Kopyala</button>
+            <button type="button" class="copy-btn" data-copy-target="heroInstallCmd" data-i18n="copy">Copy</button>
           </div>
         </div>
 
-        <ul class="hero-meta-strip" aria-label="Temel özellikler">
-          <li data-i18n="hero.m1">16+ CLI Adaptörü</li>
-          <li data-i18n="hero.m2">Sıfır Token Kopyalama</li>
-          <li data-i18n="hero.m3">Yalnızca 127.0.0.1</li>
+        <ul class="hero-meta-strip" aria-label="Key highlights">
+          <li data-i18n="hero.m1">16+ CLI Adapters</li>
+          <li data-i18n="hero.m2">Zero Token Copy</li>
+          <li data-i18n="hero.m3">127.0.0.1 Loopback</li>
           <li data-i18n="hero.m4">Node ≥ 24.7 · Python ≥ 3.11</li>
-          <li data-i18n="hero.m5">Sadece 2 Runtime Paket</li>
+          <li data-i18n="hero.m5">Only 2 Runtime Deps</li>
         </ul>
       </div>
 
@@ -146,15 +146,15 @@
               </div>
             </div>
 
-            <div class="console-views" role="tablist" aria-label="Konsol görünümleri" id="consoleViewTabs">
-              <button type="button" class="view-tab active" role="tab" aria-selected="true" data-view="pools" data-i18n="console.tabPools">Havuzlar</button>
-              <button type="button" class="view-tab" role="tab" aria-selected="false" data-view="quotas" data-i18n="console.tabQuotas">Canlı Kota</button>
-              <button type="button" class="view-tab" role="tab" aria-selected="false" data-view="calls" data-i18n="console.tabCalls">Çağrılar</button>
+            <div class="console-views" role="tablist" aria-label="Console views" id="consoleViewTabs">
+              <button type="button" class="view-tab active" role="tab" aria-selected="true" data-view="pools" data-i18n="console.tabPools">Pools</button>
+              <button type="button" class="view-tab" role="tab" aria-selected="false" data-view="quotas" data-i18n="console.tabQuotas">Live Quotas</button>
+              <button type="button" class="view-tab" role="tab" aria-selected="false" data-view="calls" data-i18n="console.tabCalls">Calls</button>
               <button type="button" class="view-tab" role="tab" aria-selected="false" data-view="remote" data-i18n="console.tabRemote">Remote PWA</button>
             </div>
 
             <div class="chrome-right">
-              <span class="preview-note" data-i18n="console.sample">Örnek görünüm</span>
+              <span class="preview-note" data-i18n="console.sample">Sample preview</span>
             </div>
           </div>
 
@@ -608,14 +608,14 @@ cli-agent-pool pools --group medium</code></pre>
     <div class="container footer-inner">
       <div class="footer-brand">
         <span class="brand-name">CLI Agent Pool</span>
-        <span class="footer-meta" data-i18n="footer.note">Bağımsız yerel AI CLI görev havuzu · v2.43.0</span>
+        <span class="footer-meta" data-i18n="footer.note">Standalone local AI CLI task pool · v2.43.0</span>
       </div>
-      <nav class="footer-links" aria-label="Dokümantasyon bağlantıları">
+      <nav class="footer-links" aria-label="Documentation links">
         <a href="https://github.com/XPersPective/cli-agent-pool" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a href="https://github.com/XPersPective/cli-agent-pool/blob/main/README.md" target="_blank" rel="noopener noreferrer">README</a>
-        <a href="https://github.com/XPersPective/cli-agent-pool/blob/main/docs/architecture.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.arch">Mimari</a>
-        <a href="https://github.com/XPersPective/cli-agent-pool/blob/main/docs/agent-api.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.api">Ajan API</a>
-        <a href="https://github.com/XPersPective/cli-agent-pool/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.sec">Güvenlik</a>
+        <a href="https://github.com/XPersPective/cli-agent-pool/blob/main/docs/architecture.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.arch">Architecture</a>
+        <a href="https://github.com/XPersPective/cli-agent-pool/blob/main/docs/agent-api.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.api">Agent API</a>
+        <a href="https://github.com/XPersPective/cli-agent-pool/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.sec">Security</a>
         <a href="https://github.com/XPersPective/cli-agent-pool/issues" target="_blank" rel="noopener noreferrer">Issues</a>
       </nav>
     </div>
