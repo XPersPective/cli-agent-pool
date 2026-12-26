@@ -1,5 +1,7 @@
 # CLI Agent Pool
 
+**Tanıtım sitesi:** [xperspective.github.io/cli-agent-pool](https://xperspective.github.io/cli-agent-pool/)
+
 Yerel AI CLI aboneliklerini, token planlarını, ücretsiz modelleri ve özel API sağlayıcılarını
 MCP üzerinden ortak bir görev havuzunda kullanın. Kendi yerel web ekranı ve standart MCP
 arayüzü vardır. DeepSeek Harness, Hermes, Project Brain veya Freebuff bağımlılığı yoktur;
