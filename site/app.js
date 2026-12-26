@@ -1,873 +1,1164 @@
 (() => {
-const I18N = {
-  tr: {
-    skip: 'İçeriğe atla',
-    'nav.features': 'Özellikler',
-    'nav.adapters': 'Adaptörler',
-    'nav.interfaces': 'MCP & API',
-    'nav.security': 'Güvenlik',
-    'nav.install': 'Kurulum',
-    'hero.title': 'Tüm yerel AI CLI’larınız için tek hassas görev havuzu.',
-    'hero.lead': 'Codex, Claude Code, Antigravity, OpenCode, ZCode, Qwen, MiniMax, Kimi, LM Studio ve Ollama aboneliklerinizi kimlik bilgisi kopyalamadan yerel 127.0.0.1:43127 servisinde birleştirin. Canlı kota izleyin, havuz sınırlarını belirleyin ve herhangi bir MCP istemcisinden güvenle görev gönderin.',
-    'hero.ctaInstall': 'Hızlı Kurulum',
-    'hero.ctaGithub': 'Kaynağı İncele',
-    copy: 'Kopyala',
-    copied: 'Kopyalandı',
-    'hero.fact1.k': '16+ CLI Adaptörü',
-    'hero.fact1.v': 'Otomatik yerel keşif & özel API yuvaları',
-    'hero.fact2.k': 'Sıfır Kimlik Kopyalama',
-    'hero.fact2.v': 'Resmî CLI oturumlarını yalnızca bellekte okur',
-    'hero.fact3.k': 'Yalnızca 127.0.0.1',
-    'hero.fact3.v': 'İsteğe bağlı Remote PWA & Tailscale köprüsü',
-    'demo.badge': 'Örnek yerel görünüm',
-    'demo.online': 'Servis hazır',
-    'demo.poolHigh': 'Yüksek',
-    'demo.poolMedium': 'Orta',
-    'demo.poolLow': 'Hafif',
-    'demo.poolFree': 'Ücretsiz',
-    'demo.run': 'Görevi Simüle Et',
-    'features.title': 'Havuz disiplini, canlı kota ve çoklu hesap izolasyonu',
-    'features.sub': 'Dış ajanlar yalnızca sizin onayladığınız havuz kategorilerini görür. Katalog, bütçe ve izin sınırları sunucu tarafında kesin biçimde uygulanır.',
-    'features.f1.t': 'Fail-closed havuz sınırı',
-    'features.f1.d': 'Keşfedilen tüm modeller yalnızca yönetim kataloğunda durur. Bir havuz kategorisine eklenmemiş model ajan keşfinde görünmez; doğrudan çağrılırsa MODEL_NOT_IN_POOL ile reddedilir.',
-    'features.f2.t': 'Harici araçsız canlı kota okuma',
-    'features.f2.d': 'Codex app-server, Claude OAuth, Antigravity Cloud Code + Argon, Z.AI monitor, Kimi, MiniMax ve OpenRouter kotaları 5 saatlik ve haftalık pencerelerle doğrudan src/quotas.js üzerinden okunur.',
-    'features.f3.t': 'İzole çoklu hesap profilleri',
-    'features.f3.d': 'Codex (CODEX_HOME), Claude (CLAUDE_CONFIG_DIR) ve native Windows Antigravity profilleriyle aynı sağlayıcıda birden fazla hesabı paralel ve birbirine karışmadan çalıştırın.',
-    'features.f4.t': 'Beş açık faturalama politikası',
-    'features.f4.d': 'subscription, token_plan, free_credits, free ve paid_api. Ücretli API rotaları asla gizli fallback olarak devreye girmez; açık izin olmadan seçilmez.',
-    'boundary.s1.t': '1. Yerel Katalog (Yalnızca Sahip)',
-    'boundary.s1.b': 'Özel',
-    'boundary.s1.d': 'Otomatik taranan tüm kurulu CLI’lar, çoklu hesaplar ve özel API rotaları.',
-    'boundary.gate1': 'Sahip kürasyonu & efor ataması',
-    'boundary.s2.t': '2. Onaylı Havuzlar (Pools)',
-    'boundary.s2.b': 'Ajanlara Açık',
-    'boundary.s2.d': 'Her kategori varsayılan efor, kota eşiği ve ödeme önceliğiyle korunur.',
-    'boundary.gate2': 'Havuz dışı istek → MODEL_NOT_IN_POOL',
-    'boundary.s3.t': '3. SQLite Kuyruk & İstemciler',
-    'boundary.s3.d': 'Idempotency anahtarı, conversationId sürekliliği ve süreç-ağacı iptali tek kalıcı kuyrukta.',
-    'adapters.title': 'Desteklenen CLI adaptörleri ve özel sağlayıcılar',
-    'adapters.sub': 'Kurulu araçları tek komutla keşfeder; listede olmayan herhangi bir CLI veya OpenAI/Anthropic uyumlu API’yi güvenli şablonlarla ekler.',
-    'filter.all': 'Tümü (16)',
-    'filter.sub': 'Abonelik',
-    'filter.token': 'Token Plan',
-    'filter.free': 'Ücretsiz / Yerel',
-    'filter.custom': 'Özel API & CLI',
-    'table.adapter': 'Adaptör',
-    'table.modes': 'Plan / Modlar',
-    'table.discovery': 'Keşif & Kota',
-    'table.login': 'Resmî Giriş',
-    'iface.title': 'Tek servis, dört standart erişim yüzeyi',
-    'iface.sub': 'Servis kapalıyken bile masaüstü kısayolu, Skill veya MCP istemcisi çağrı yaptığında arka plan motoru otomatik ayağa kalkar.',
-    'sec.title': 'Varsayılan olarak kapalı ve güvenli mimari',
-    'sec.sub': 'Üretim sınıfı yerel güvenlik sınırları: shell’siz süreç yönetimi, kimlik izolasyonu ve açık yetkilendirme.',
-    'sec.r1.k': 'Loopback & Origin Koruması',
-    'sec.r1.v': 'Çekirdek servis yalnızca 127.0.0.1:43127 üzerinde dinler. Yabancı Origin ve Host başlıkları reddedilir; panel tek kullanımlık bağlantı sonrası HttpOnly / SameSite=Strict oturum çerezi kullanır.',
-    'sec.r2.k': 'Sıfır Kimlik Kopyalama',
-    'sec.r2.v': 'Resmî CLI oturumları yalnızca bellekte okunur; config.json’a, MCP yanıtlarına veya tarayıcıya asla yazılmaz. Özel API anahtarları yalnızca yerel veri dizinindeki salt-yazılır secrets/*.key dosyalarında tutulur.',
-    'sec.r3.k': 'Shell-Free Süreç Yürütme',
-    'sec.r3.v': 'Tüm alt süreçler shell kullanmadan başlatılır. Python gözetmeni Windows Job Object (gizli masaüstü izolasyonu) veya POSIX process group ile tam süreç-ağacı iptali sağlar.',
-    'sec.r4.k': 'Native CLI İzinleri Korunur',
-    'sec.r4.v': 'Hiçbir adaptörde izin atlama bayrağı açılmaz. Görev gönderimi yeni proje izni oluşturmaz; okuma, metin ve yazma kapsamı hem havuz hem de resmî CLI tarafından denetlenir.',
-    'sec.r5.k': 'XSS-Free Çıktı & Temiz Depo',
-    'sec.r5.v': 'Model çıktıları güvenilmez metin olarak işlenir ve yalnızca DOM textContent ile gösterilir. SQLite veritabanı, görev geçmişi ve gizli anahtarlar repo dışında yerel uygulama veri dizininde yaşar.',
-    'install.title': 'İki dakikada yerel kurulum',
-    'install.sub': 'Tek kurulum komutu global paketi yükler, bilgisayarınızdaki tüm AI CLI’ları tarar, Masaüstü/Başlat kısayolunu oluşturur ve Skills Manager yeteneğini dağıtır.',
-    'install.s1.t': 'Klonla ve kur',
-    'install.s1.d': 'Depoyu klonlayın ve bağımlılıkları güvenli biçimde kurup otomatik kurulumu çalıştırın.',
-    'install.s2.t': 'Yönetim ekranını aç',
-    'install.s2.d': 'Masaüstündeki CLI Agent Pool kısayoluna tıklayın veya terminalden açın; arka plan servisi otomatik başlar.',
-    'install.s3.t': 'Ajanlarını bağla',
-    'install.s3.d': 'Herhangi bir MCP istemcisini stdio üzerinden bağlayın veya doğrudan CLI’dan görev gönderin.',
-    'install.req3': 'Platform: Windows, macOS, Linux',
-    'install.req4': 'Bağımlılık: Yalnızca 2 çalışma zamanı paketi',
-    'footer.note': 'Bağımsız yerel AI CLI görev havuzu · v2.42.3',
-    'footer.arch': 'Mimari',
-    'footer.api': 'Ajan API',
-    'footer.sec': 'Güvenlik',
-  },
-  en: {
-    skip: 'Skip to content',
-    'nav.features': 'Features',
-    'nav.adapters': 'Adapters',
-    'nav.interfaces': 'MCP & API',
-    'nav.security': 'Security',
-    'nav.install': 'Install',
-    'hero.title': 'One precision task pool for all your local AI CLIs.',
-    'hero.lead': 'Unify Codex, Claude Code, Antigravity, OpenCode, ZCode, Qwen, MiniMax, Kimi, LM Studio, and Ollama under a single local 127.0.0.1:43127 control plane without copying credentials. Monitor live quotas, curate strict model pools, and dispatch tasks from any MCP client.',
-    'hero.ctaInstall': 'Quick Install',
-    'hero.ctaGithub': 'View on GitHub',
-    copy: 'Copy',
-    copied: 'Copied',
-    'hero.fact1.k': '16+ CLI Adapters',
-    'hero.fact1.v': 'Auto local discovery & custom API slots',
-    'hero.fact2.k': 'Zero Credential Copying',
-    'hero.fact2.v': 'Reuses official CLI sessions in memory only',
-    'hero.fact3.k': 'Loopback 127.0.0.1 Only',
-    'hero.fact3.v': 'Optional Remote PWA & Tailscale bridge',
-    'demo.badge': 'Sample local preview',
-    'demo.online': 'Service ready',
-    'demo.poolHigh': 'High',
-    'demo.poolMedium': 'Medium',
-    'demo.poolLow': 'Light',
-    'demo.poolFree': 'Free',
-    'demo.run': 'Simulate Dispatch',
-    'features.title': 'Pool discipline, live quotas, and multi-account isolation',
-    'features.sub': 'External agents only see the curated pool categories you approve. Catalog, billing, and native permission walls are enforced server-side.',
-    'features.f1.t': 'Fail-closed pool boundary',
-    'features.f1.d': 'Discovered models stay private in the owner catalog. Unassigned models are hidden from agent discovery and rejected with MODEL_NOT_IN_POOL if called directly.',
-    'features.f2.t': 'Native live quota telemetry',
-    'features.f2.d': 'Reads 5h and 7d quota windows directly via src/quotas.js for Codex app-server, Claude OAuth, Antigravity Cloud Code + Argon, Z.AI monitor, Kimi, MiniMax, and OpenRouter.',
-    'features.f3.t': 'Isolated multi-account profiles',
-    'features.f3.d': 'Run multiple accounts for Codex (CODEX_HOME), Claude (CLAUDE_CONFIG_DIR), and native Windows Antigravity side-by-side without mixing sessions or copying tokens.',
-    'features.f4.t': 'Five explicit billing policies',
-    'features.f4.d': 'subscription, token_plan, free_credits, free, and paid_api. Metered paid_api routes never activate as an implicit fallback.',
-    'boundary.s1.t': '1. Local Catalog (Owner Only)',
-    'boundary.s1.b': 'Private',
-    'boundary.s1.d': 'All auto-discovered CLIs, multi-account routes, and custom API slots.',
-    'boundary.gate1': 'Owner curation & default effort',
-    'boundary.s2.t': '2. Curated Pools',
-    'boundary.s2.b': 'Agent Visible',
-    'boundary.s2.d': 'Each category enforces default effort, quota headroom, and billing order.',
-    'boundary.gate2': 'Unpooled call → MODEL_NOT_IN_POOL',
-    'boundary.s3.t': '3. SQLite Queue & Clients',
-    'boundary.s3.d': 'Idempotency keys, conversationId continuity, and reliable process-tree cancellation in one local queue.',
-    'adapters.title': 'Supported CLI adapters and custom providers',
-    'adapters.sub': 'Automatically discovers installed tools in one command, plus safe templates for any custom CLI or OpenAI/Anthropic-compatible API.',
-    'filter.all': 'All (16)',
-    'filter.sub': 'Subscription',
-    'filter.token': 'Token Plan',
-    'filter.free': 'Free / Local',
-    'filter.custom': 'Custom API & CLI',
-    'table.adapter': 'Adapter',
-    'table.modes': 'Plans / Modes',
-    'table.discovery': 'Discovery & Quotas',
-    'table.login': 'Official Login',
-    'iface.title': 'One local service, four standard interfaces',
-    'iface.sub': 'Even when stopped, clicking the desktop shortcut or calling via Skill or MCP stdio automatically boots the background service.',
-    'sec.title': 'Fail-closed local security by design',
-    'sec.sub': 'Production-grade local boundaries: shell-free execution, memory-only auth reuse, and strict origin checks.',
-    'sec.r1.k': 'Loopback & Origin Enforcement',
-    'sec.r1.v': 'Core service binds exclusively to 127.0.0.1:43127. Foreign Origin and Host headers are rejected; the dashboard uses one-time links exchanged for HttpOnly / SameSite=Strict session cookies.',
-    'sec.r2.k': 'Zero Credential Copying',
-    'sec.r2.v': 'Official CLI sessions are read in memory only and never written to config.json, MCP responses, or the browser. Custom API keys live in write-only local secrets/*.key files.',
-    'sec.r3.k': 'Shell-Free Process Supervision',
-    'sec.r3.v': 'Every subprocess launches without a shell. The Python supervisor uses Windows Job Objects or POSIX process groups for clean process-tree cancellation.',
-    'sec.r4.k': 'Native CLI Permissions Preserved',
-    'sec.r4.v': 'Permission bypass flags are never added. Submitting a task never creates project grants; read, text, and write scopes stay enforced by both Pool and the native CLI.',
-    'sec.r5.k': 'XSS-Free Rendering & Clean Repo',
-    'sec.r5.v': 'Model output is treated as untrusted text and rendered strictly via DOM textContent. SQLite state, task history, and secrets stay outside the repository.',
-    'install.title': 'Local setup in two minutes',
-    'install.sub': 'One command installs the global CLI, scans all local AI CLIs, creates the Desktop/Start Menu shortcut, and deploys the Skills Manager skill.',
-    'install.s1.t': 'Clone and install',
-    'install.s1.d': 'Clone the repository, install dependencies safely, and run the automated setup.',
-    'install.s2.t': 'Open the console',
-    'install.s2.d': 'Launch the CLI Agent Pool desktop shortcut or run open; the background daemon starts automatically.',
-    'install.s3.t': 'Connect your agents',
-    'install.s3.d': 'Attach any MCP client over stdio or dispatch tasks directly from the CLI.',
-    'install.req3': 'Platforms: Windows, macOS, Linux',
-    'install.req4': 'Dependencies: Only 2 runtime packages',
-    'footer.note': 'Standalone local AI CLI task pool · v2.42.3',
-    'footer.arch': 'Architecture',
-    'footer.api': 'Agent API',
-    'footer.sec': 'Security',
-  },
-};
+  const I18N = {
+    tr: {
+      skip: 'İçeriğe atla',
+      'nav.console': 'Konsol',
+      'nav.routing': 'Mimari',
+      'nav.features': 'Özellikler',
+      'nav.adapters': 'Adaptörler',
+      'nav.install': 'Kurulum',
+      'nav.star': 'Star',
+      'hero.releaseNote': 'Çoklu Antigravity OAuth & konuşma gruplama yayında',
+      'hero.title': 'Tüm yerel AI CLI’larınız için tek kontrol düzlemi.',
+      'hero.lead': 'Codex, Claude Code, Antigravity, OpenCode, ZCode, Qwen, MiniMax, Kimi, LM Studio ve Ollama aboneliklerinizi kimlik bilgisi kopyalamadan tek bir yerel MCP görev havuzunda birleştirin. Canlı kota izleyin, katı havuz duvarları koyun ve sürpriz API faturasını tarihe gömün.',
+      'hero.ctaInstall': 'Hızlı Kurulum',
+      'hero.ctaStar': 'GitHub’da Yıldızla',
+      'hero.m1': '16+ CLI Adaptörü',
+      'hero.m2': 'Sıfır Token Kopyalama',
+      'hero.m3': 'Yalnızca 127.0.0.1',
+      'hero.m4': 'Node ≥ 24.7 · Python ≥ 3.11',
+      'hero.m5': 'Sadece 2 Runtime Paket',
+      copy: 'Kopyala',
+      copied: 'Kopyalandı',
+      'console.tabPools': 'Havuzlar',
+      'console.tabQuotas': 'Canlı Kota',
+      'console.tabCalls': 'Çağrılar',
+      'console.tabRemote': 'Remote PWA',
+      'console.sample': 'Örnek görünüm',
+      'marquee.label': 'Zaten kullandığınız abonelik, token planı ve yerel modellerle kutudan çıktığı gibi çalışır',
+      'routing.title': 'Bir çağrı nasıl yönlendirilir?',
+      'routing.sub': 'Ücretli API sızıntısını engelleyen, kotası dolan hesabı atlayan ve havuz dışı modeli anında reddeden katı yerel yönlendiriciyi canlı test edin.',
+      'routing.mAuto': 'Otomatik Havuz (medium)',
+      'routing.mFree': '--free-only Modu',
+      'routing.mBlocked': 'Havuz Dışı İstek',
+      'routing.mCooldown': 'Kota Cooldown Geçişi',
+      'bento.title': 'Güçlü yerel mimari, gereksiz karmaşa yok.',
+      'bento.sub': 'Gerçek geliştiricilerin her gün yaşadığı çoklu hesap, kota körlüğü ve API faturası problemlerini kökten çözer.',
+      'bento.c1.t': 'Dağınık terminallerden tek hassas havuza',
+      'bento.c1.d': 'Aynı makinedeki tüm AI aboneliklerinizi tek SQLite kuyruğuna ve tek karar noktasına indirgeyin.',
+      'bento.before': 'Pool Olmadan',
+      'bento.after': 'CLI Agent Pool ile',
+      'bento.b1': 'Her araç için ayrı pencere, ayrı oturum, ayrı komut',
+      'bento.b2': 'Görev bitmeden patlayan görünmez 5s / 7g kota limitleri',
+      'bento.b3': 'İstemci config dosyalarına saçılan hassas API anahtarları',
+      'bento.b4': 'Farkında olmadan ücretli API’ye düşen pahalı fallback’ler',
+      'bento.a1': 'Tek yerel 127.0.0.1:43127 MCP/CLI/HTTP adresi',
+      'bento.a2': 'Canlı kota okuma, otomatik cooldown ve yedek rota seçimi',
+      'bento.a3': 'Bellek içi oturum okuma; sıfır token kopyalama',
+      'bento.a4': 'paid_api varsayılan kilitli; --free-only garantisi',
+      'bento.c2.t': 'Fail-closed havuz duvarı',
+      'bento.c2.d': 'Bir havuza eklenmemiş model dış ajanlara görünmez ve doğrudan çağrılsa bile sunucu tarafından reddedilir.',
+      'bento.c3.t': 'Beş açık faturalama katmanı',
+      'bento.c3.d': 'Ücretli API rotaları asla gizli fallback olarak kullanılmaz; her zaman en alt sıradadır.',
+      'bento.c4.t': 'İzole çoklu hesap profilleri',
+      'bento.c4.d': 'Aynı araçta birden fazla aboneliği birbirine karışmadan paralel çalıştırın. Kopya girişler DUPLICATE_ACCOUNT ile engellenir.',
+      'bento.c5.t': 'Sıfır kimlik kopyalama',
+      'bento.c5.d': 'Resmî CLI depolarındaki jetonlar yalnızca tek istek için bellekte okunur; diske, config’e veya tarayıcıya asla yazılmaz.',
+      'bento.v1': 'Resmî CLI Store',
+      'bento.v2': 'RAM (1 istek)',
+      'bento.c6.t': 'Shell-free süreç gözetmeni ve konuşma sürekliliği',
+      'bento.c6.d': 'Python gözetmeni Windows Job Object (gizli masaüstü izolasyonu) veya POSIX process group ile alt süreçleri güvenle yönetir. Varsayılan zaman aşımı sınırsızdır; iptal edildiğinde tüm süreç ağacı temiz kapanır ve conversationId ile eski metni tekrarlamadan aynı oturuma devam edilir.',
+      'lc.q': 'Kabul · 2ms',
+      'lc.s': 'Job Object',
+      'lc.r': 'Canlı akış',
+      'lc.ok': 'Doğrulandı',
+      'iface.title': 'Tek servis, dört standart arayüz.',
+      'iface.sub': 'Servis kapalı olsa bile masaüstü kısayoluna tıkladığınızda, Skill veya MCP stdio çağırdığınızda arka plan motoru otomatik başlar.',
+      'iface.flagsLabel': 'Komutu özelleştir:',
+      'adapters.title': '16+ desteklenen adaptör & özel API yuvası',
+      'adapters.sub': 'Kurulu araçları tek komutla tarar; listede olmayan herhangi bir CLI veya OpenAI/Anthropic uyumlu API’yi güvenli şablonlarla ekler.',
+      'adapters.search': 'Adaptör, model veya mod ara...',
+      'filter.all': 'Tümü',
+      'filter.sub': 'Abonelik',
+      'filter.token': 'Token Plan',
+      'filter.free': 'Ücretsiz / Yerel',
+      'filter.custom': 'Özel API & CLI',
+      'sec.title': 'Varsayılan olarak kapalı, kanıtlanabilir güvenlik.',
+      'sec.sub': 'Host eklentisi veya bulut aracısı yok. Her güvenlik sınırı yerel süreçte açıkça doğrulanır.',
+      'sec.r1.k': 'Loopback & Origin Koruması',
+      'sec.r1.v': 'Çekirdek servis yalnızca 127.0.0.1:43127 üzerinde dinler. Yabancı Origin ve Host başlıkları reddedilir; panel tek kullanımlık link sonrası HttpOnly / SameSite=Strict oturum çerezi kullanır.',
+      'sec.r2.k': 'Sıfır Kimlik Kopyalama',
+      'sec.r2.v': 'Resmî CLI oturumları yalnızca bellekte okunur; config.json, MCP veya tarayıcıya asla yazılmaz. Özel API anahtarları salt-yazılır secrets/*.key dosyalarında tutulur.',
+      'sec.r3.k': 'Shell-Free Süreç Yürütme',
+      'sec.r3.v': 'Tüm alt süreçler shell kullanmadan başlatılır. Windows Job Object (gizli masaüstü izolasyonu) veya POSIX process group ile tam süreç-ağacı iptali uygulanır.',
+      'sec.r4.k': 'Native CLI İzinleri Korunur',
+      'sec.r4.v': 'Hiçbir adaptörde izin atlama bayrağı açılmaz. Görev gönderimi yeni proje izni oluşturmaz; okuma, metin ve yazma kapsamı hem havuz hem CLI tarafından denetlenir.',
+      'sec.r5.k': 'XSS-Free Çıktı & Temiz Depo',
+      'sec.r5.v': 'Model çıktıları yalnızca DOM textContent ile işlenir. SQLite veritabanı, görev geçmişi ve gizli anahtarlar repo dışında yerel uygulama veri dizininde tutulur.',
+      'sec.r6.k': 'Otomatik Test & Gizlilik Kapısı',
+      'sec.r6.v': 'Her sürüm node:test (350 test), syntax kontrolü, gizli anahtar taraması (npm run secrets) ve npm audit ile doğrulanır.',
+      'install.title': 'İki dakikada yayına alın.',
+      'install.sub': 'Tek kurulum komutu global paketi yükler, kurulu tüm CLI’ları tarar, Masaüstü/Başlat kısayolunu açar ve Skills Manager yeteneğini dağıtır.',
+      'install.s1.t': 'Klonla ve kur',
+      'install.s1.d': 'Depoyu çekin, bağımlılıkları güvenle yükleyin ve otomatik kurulumu çalıştırın.',
+      'install.s2.t': 'Konsolu aç',
+      'install.s2.d': 'Masaüstündeki CLI Agent Pool kısayoluna tıklayın veya terminalden açın.',
+      'install.s3.t': 'Ajanlarını bağla',
+      'install.s3.d': 'Herhangi bir MCP istemcisini stdio ile bağlayın veya CLI’dan doğrudan görev gönderin.',
+      'cta.title': '12 terminal penceresini kapatın. Tek yerel havuz çalıştırın.',
+      'cta.sub': 'Projeyi beğendiyseniz GitHub’da bir yıldız vererek geliştirme sürecine ve yeni CLI adaptörlerine destek olun.',
+      'cta.star': 'GitHub’da Yıldız Ver',
+      'cta.copy': 'Kurulum Komutunu Kopyala',
+      'footer.note': 'Bağımsız yerel AI CLI görev havuzu · v2.42.3',
+      'footer.arch': 'Mimari',
+      'footer.api': 'Ajan API',
+      'footer.sec': 'Güvenlik',
+    },
+    en: {
+      skip: 'Skip to content',
+      'nav.console': 'Console',
+      'nav.routing': 'Architecture',
+      'nav.features': 'Features',
+      'nav.adapters': 'Adapters',
+      'nav.install': 'Install',
+      'nav.star': 'Star',
+      'hero.releaseNote': 'Multi-account Antigravity OAuth & conversation grouping live',
+      'hero.title': 'One local control plane for every AI CLI you own.',
+      'hero.lead': 'Unify Codex, Claude Code, Antigravity, OpenCode, ZCode, Qwen, MiniMax, Kimi, LM Studio, and Ollama under a single local MCP task pool without copying a single credential. Track live quotas, enforce strict pool walls, and eliminate surprise API bills.',
+      'hero.ctaInstall': 'Quick Install',
+      'hero.ctaStar': 'Star on GitHub',
+      'hero.m1': '16+ CLI Adapters',
+      'hero.m2': 'Zero Token Copy',
+      'hero.m3': '127.0.0.1 Loopback',
+      'hero.m4': 'Node ≥ 24.7 · Python ≥ 3.11',
+      'hero.m5': 'Only 2 Runtime Deps',
+      copy: 'Copy',
+      copied: 'Copied',
+      'console.tabPools': 'Pools',
+      'console.tabQuotas': 'Live Quotas',
+      'console.tabCalls': 'Calls',
+      'console.tabRemote': 'Remote PWA',
+      'console.sample': 'Sample preview',
+      'marquee.label': 'Works out of the box with the subscriptions, token plans, and local models you already run',
+      'routing.title': 'How a single task gets routed',
+      'routing.sub': 'Test the fail-closed local router live — see how it blocks paid API leaks, skips cooling-down accounts, and rejects unpooled models.',
+      'routing.mAuto': 'Auto Pool (medium)',
+      'routing.mFree': '--free-only Mode',
+      'routing.mBlocked': 'Unpooled Request',
+      'routing.mCooldown': 'Quota Cooldown Failover',
+      'bento.title': 'Serious local architecture. Zero bloat.',
+      'bento.sub': 'Fixes multi-account chaos, blind quota exhaustion, and surprise API billing directly on your own machine.',
+      'bento.c1.t': 'From scattered terminals to one precision pool',
+      'bento.c1.d': 'Collapse every AI subscription on your host into one SQLite queue and one decision gate.',
+      'bento.before': 'Without Pool',
+      'bento.after': 'With CLI Agent Pool',
+      'bento.b1': 'Separate windows, logins, and flags for every single CLI',
+      'bento.b2': 'Invisible 5h / 7d quotas failing mid-task',
+      'bento.b3': 'Sensitive API keys scattered across client configs',
+      'bento.b4': 'Silent fallbacks routing straight into metered paid APIs',
+      'bento.a1': 'One local 127.0.0.1:43127 MCP / CLI / HTTP endpoint',
+      'bento.a2': 'Live quota telemetry, cooldowns, and healthy route failover',
+      'bento.a3': 'In-memory session reuse with zero token copying',
+      'bento.a4': 'paid_api locked by default + strict --free-only guard',
+      'bento.c2.t': 'Fail-closed pool boundary',
+      'bento.c2.d': 'Unassigned catalog models stay invisible to external agents and fail closed with MODEL_NOT_IN_POOL.',
+      'bento.c3.t': 'Five explicit billing tiers',
+      'bento.c3.d': 'Metered paid_api routes never activate as implicit fallbacks — they always sit locked at the bottom.',
+      'bento.c4.t': 'Isolated multi-account profiles',
+      'bento.c4.d': 'Run multiple subscriptions per CLI side-by-side without collisions. Duplicate sign-ins are blocked with DUPLICATE_ACCOUNT.',
+      'bento.c5.t': 'Zero credential copying',
+      'bento.c5.d': 'Official CLI tokens are read in memory for a single request and never written to config, MCP, or browser.',
+      'bento.v1': 'Official CLI Store',
+      'bento.v2': 'RAM (1 request)',
+      'bento.c6.t': 'Shell-free supervision & session continuity',
+      'bento.c6.d': 'The Python supervisor owns Windows Job Objects or POSIX process groups for clean process-tree teardown. Tasks run without forced cutoffs, and conversationId continues turns without replaying prior text.',
+      'lc.q': 'Admitted · 2ms',
+      'lc.s': 'Job Object',
+      'lc.r': 'Live stream',
+      'lc.ok': 'Verified',
+      'iface.title': 'One local daemon. Four standard interfaces.',
+      'iface.sub': 'Even when stopped, clicking the desktop shortcut or calling via Skill or MCP stdio automatically starts the background daemon.',
+      'iface.flagsLabel': 'Toggle flags:',
+      'adapters.title': '16+ built-in adapters & custom API slots',
+      'adapters.sub': 'Discovers installed tools in one command, plus safe templates for any custom CLI or OpenAI/Anthropic-compatible API.',
+      'adapters.search': 'Search adapter, model, or mode...',
+      'filter.all': 'All',
+      'filter.sub': 'Subscription',
+      'filter.token': 'Token Plan',
+      'filter.free': 'Free / Local',
+      'filter.custom': 'Custom API & CLI',
+      'sec.title': 'Fail-closed by default. Verifiably local.',
+      'sec.sub': 'No host plugins, no cloud relay. Every boundary is enforced on your own machine.',
+      'sec.r1.k': 'Loopback & Origin Enforcement',
+      'sec.r1.v': 'Core service listens strictly on 127.0.0.1:43127. Foreign Origin and Host headers are rejected; dashboard uses one-time links exchanged for HttpOnly / SameSite=Strict cookies.',
+      'sec.r2.k': 'Zero Credential Copying',
+      'sec.r2.v': 'Official CLI sessions are read in memory only and never written to config.json, MCP, or browser. Custom API keys live in write-only secrets/*.key files.',
+      'sec.r3.k': 'Shell-Free Process Execution',
+      'sec.r3.v': 'Every subprocess runs without a shell. Windows Job Objects (hidden desktop isolation) or POSIX process groups guarantee clean tree teardown.',
+      'sec.r4.k': 'Native CLI Permissions Preserved',
+      'sec.r4.v': 'Permission bypass flags are never enabled. Task submission never creates project grants; read, text, and write scopes stay enforced.',
+      'sec.r5.k': 'XSS-Free Output & Clean Repo',
+      'sec.r5.v': 'Untrusted model output renders strictly through DOM textContent. SQLite state, history, and secrets stay outside the repository.',
+      'sec.r6.k': 'Automated Tests & Secret Gate',
+      'sec.r6.v': 'Every release passes node:test (350 tests), syntax checks, secret scanning (npm run secrets), and npm audit.',
+      'install.title': 'Running locally in two minutes.',
+      'install.sub': 'One setup command installs the global CLI, discovers installed AI CLIs, adds the Desktop/Start shortcut, and deploys the Skills Manager skill.',
+      'install.s1.t': 'Clone and install',
+      'install.s1.d': 'Clone the repo, install dependencies safely, and run automated setup.',
+      'install.s2.t': 'Open the console',
+      'install.s2.d': 'Click the CLI Agent Pool desktop shortcut or launch from your terminal.',
+      'install.s3.t': 'Connect your agents',
+      'install.s3.d': 'Attach any MCP client over stdio or dispatch directly from the CLI.',
+      'cta.title': 'Close 12 terminal windows. Run one local pool.',
+      'cta.sub': 'If CLI Agent Pool saves you time or money, drop a star on GitHub to support future adapters and releases.',
+      'cta.star': 'Star on GitHub',
+      'cta.copy': 'Copy Install Command',
+      'footer.note': 'Standalone local AI CLI task pool · v2.42.3',
+      'footer.arch': 'Architecture',
+      'footer.api': 'Agent API',
+      'footer.sec': 'Security',
+    },
+  };
 
-const DEMO_POOLS = {
-  high: [
-    {
-      model: 'gpt-5.4 · high',
-      route: 'codex-local · subscription',
-      billingTr: 'Abonelik',
-      billingEn: 'Subscription',
-      badgeTone: 'accent',
-      quotas: [
-        { p: '5s', pct: 84 },
-        { p: '7g', pct: 68 },
-      ],
-    },
-    {
-      model: 'claude-opus-4-6 · high',
-      route: 'claude-local · subscription',
-      billingTr: 'Abonelik',
-      billingEn: 'Subscription',
-      badgeTone: 'accent',
-      quotas: [
-        { p: '5s', pct: 62 },
-        { p: '7g', pct: 44 },
-      ],
-    },
-    {
-      model: 'gemini-4-argon · high',
-      route: 'agy-local · subscription',
-      billingTr: 'Abonelik',
-      billingEn: 'Subscription',
-      badgeTone: 'accent',
-      quotas: [
-        { p: '5s', pct: 91 },
-        { p: '7g', pct: 77 },
-      ],
-    },
-  ],
-  medium: [
-    {
-      model: 'claude-sonnet-4-6 · medium',
-      route: 'claude-acc2 · subscription',
-      billingTr: 'Abonelik',
-      billingEn: 'Subscription',
-      badgeTone: 'accent',
-      quotas: [
-        { p: '5s', pct: 79 },
-        { p: '7g', pct: 71 },
-      ],
-    },
-    {
-      model: 'qwen3.8-max · medium',
-      route: 'qwen-local · token_plan',
-      billingTr: 'Token Plan',
-      billingEn: 'Token Plan',
-      badgeTone: 'info',
-      quotas: [
-        { p: '5s', pct: 88 },
-        { p: '7g', pct: 82 },
-      ],
-    },
-    {
-      model: 'zcode-default · medium',
-      route: 'zcode-local · token_plan',
-      billingTr: 'Token Plan',
-      billingEn: 'Token Plan',
-      badgeTone: 'info',
-      quotas: [
-        { p: '5s', pct: 34 },
-        { p: '7g', pct: 56 },
-      ],
-    },
-  ],
-  low: [
-    {
-      model: 'gemini-3-flash · low',
-      route: 'agy-local · subscription',
-      billingTr: 'Abonelik',
-      billingEn: 'Subscription',
-      badgeTone: 'accent',
-      quotas: [
-        { p: '5s', pct: 96 },
-        { p: '7g', pct: 92 },
-      ],
-    },
-    {
-      model: 'MiniMax-M3 · low',
-      route: 'mcode-local · free_credits',
-      billingTr: 'Günlük Kredi',
-      billingEn: 'Free Credits',
-      badgeTone: 'warn',
-      quotas: [
-        { p: '5s', pct: 72 },
-      ],
-    },
-  ],
-  free: [
-    {
-      model: 'opencode/free-router',
-      route: 'opencode-local · free',
-      billingTr: 'Ücretsiz',
-      billingEn: 'Free',
-      badgeTone: 'ok',
-      quotas: [
-        { p: '24s', pct: 100 },
-      ],
-    },
-    {
-      model: 'qwen2.5-coder:32b',
-      route: 'ollama-local · free',
-      billingTr: 'Yerel Model',
-      billingEn: 'Local Model',
-      badgeTone: 'ok',
-      quotas: [
-        { p: 'GPU', pct: 100 },
-      ],
-    },
-  ],
-};
+  const MARQUEE_ITEMS = [
+    ['CX', 'Codex'],
+    ['CC', 'Claude Code'],
+    ['AG', 'Antigravity'],
+    ['OC', 'OpenCode'],
+    ['ZC', 'ZCode / GLM'],
+    ['QW', 'Qwen CLI'],
+    ['MC', 'MiniMax Code'],
+    ['MX', 'MiniMax CLI'],
+    ['KM', 'Kimi Code'],
+    ['QD', 'Qoder'],
+    ['MM', 'Xiaomi MiMo'],
+    ['OR', 'OmniRoute'],
+    ['LM', 'LM Studio'],
+    ['OL', 'Ollama'],
+    ['AD', 'Aider'],
+    ['KC', 'Kilo Code'],
+    ['HM', 'Hermes'],
+    ['DS', 'DeepSeek API'],
+    ['GM', 'Gemini API'],
+    ['RT', 'OpenRouter'],
+  ];
 
-const ADAPTERS = [
-  {
-    name: 'Codex',
-    id: 'codex',
-    modes: ['subscription'],
-    tags: ['subscription'],
-    discoveryTr: 'Canlı model/efor keşfi (~/.codex/models_cache.json + app-server) ve 5s/7g kota',
-    discoveryEn: 'Live model/effort discovery (~/.codex/models_cache.json + app-server) and 5h/7d quotas',
-    login: 'codex login',
-  },
-  {
-    name: 'Claude Code',
-    id: 'claude',
-    modes: ['subscription', 'token_plan', 'paid_api'],
-    tags: ['subscription', 'token_plan', 'custom'],
-    discoveryTr: 'Control init ile exact model kimlikleri + Anthropic OAuth 5s/7g kota, çoklu profil',
-    discoveryEn: 'Exact model IDs via control init + Anthropic OAuth 5h/7d quotas, multi-profile',
-    login: 'claude auth login',
-  },
-  {
-    name: 'Antigravity',
-    id: 'agy',
-    modes: ['subscription'],
-    tags: ['subscription'],
-    discoveryTr: 'agy models + Cloud Code & /usage paralel kota (Gemini, Claude/GPT, Argon), native çoklu profil',
-    discoveryEn: 'agy models + parallel Cloud Code & /usage quotas (Gemini, Claude/GPT, Argon), native multi-profile',
-    login: 'agy',
-  },
-  {
-    name: 'OpenCode',
-    id: 'opencode',
-    modes: ['free', 'token_plan', 'subscription', 'paid_api'],
-    tags: ['free', 'token_plan', 'subscription', 'custom'],
-    discoveryTr: 'opencode models --verbose ile otomatik ücretsiz model keşfi + OpenAI uyumlu özel API yuvası',
-    discoveryEn: 'Auto free-model discovery via opencode models --verbose + OpenAI-compatible custom API slot',
-    login: 'opencode providers login',
-  },
-  {
-    name: 'ZCode / Z.AI',
-    id: 'zcode',
-    modes: ['token_plan', 'free', 'subscription'],
-    tags: ['token_plan', 'free', 'subscription'],
-    discoveryTr: 'ZCode varsayılan GLM + Z.AI monitor 5s/haftalık kota ve izole hesap sağlayıcı yapılandırması',
-    discoveryEn: 'ZCode default GLM + Z.AI monitor 5h/weekly quota and isolated account provider config',
-    login: 'zcode login zai',
-  },
-  {
-    name: 'Qwen CLI',
-    id: 'qwen',
-    modes: ['token_plan', 'subscription', 'free'],
-    tags: ['token_plan', 'subscription', 'free'],
-    discoveryTr: '~/.qwen/settings.json çoklu sağlayıcı model keşfi ve stream-json görev yürütme',
-    discoveryEn: '~/.qwen/settings.json multi-provider model discovery and stream-json execution',
-    login: 'qwen (/auth)',
-  },
-  {
-    name: 'MiniMax Code',
-    id: 'mcode',
-    modes: ['token_plan', 'free_credits', 'subscription'],
-    tags: ['token_plan', 'free', 'subscription'],
-    discoveryTr: '~/.minimax/config.yaml keşfi + Token Plan kotası ve MiniMax Credits desteği',
-    discoveryEn: '~/.minimax/config.yaml discovery + Token Plan quota and MiniMax Credits support',
-    login: 'mcode login --region global',
-  },
-  {
-    name: 'MiniMax CLI',
-    id: 'mmx',
-    modes: ['token_plan', 'subscription'],
-    tags: ['token_plan', 'subscription'],
-    discoveryTr: 'mmx quota show Token Plan kotası ve mmx auth status doğrulaması',
-    discoveryEn: 'mmx quota show Token Plan quota and mmx auth status verification',
-    login: 'mmx auth login --recommend',
-  },
-  {
-    name: 'Kimi Code',
-    id: 'kimi',
-    modes: ['token_plan', 'subscription'],
-    tags: ['token_plan', 'subscription'],
-    discoveryTr: '~/.kimi-code/config.toml model keşfi ve Kimi Code kullanım kotası',
-    discoveryEn: '~/.kimi-code/config.toml model discovery and Kimi Code usage quota',
-    login: 'kimi login --region global',
-  },
-  {
-    name: 'Qoder',
-    id: 'qoder',
-    modes: ['free_credits', 'free'],
-    tags: ['free'],
-    discoveryTr: 'qodercli status native giriş ve --list-models exact model kataloğu',
-    discoveryEn: 'qodercli status native auth and --list-models exact catalog',
-    login: 'qodercli login',
-  },
-  {
-    name: 'Xiaomi MiMo',
-    id: 'mimo',
-    modes: ['token_plan', 'subscription'],
-    tags: ['token_plan', 'subscription'],
-    discoveryTr: '~/.mimocode yerel CLI ve model keşfi',
-    discoveryEn: '~/.mimocode local CLI and model discovery',
-    login: 'mimo providers login',
-  },
-  {
-    name: 'OmniRoute',
-    id: 'omniroute',
-    modes: ['token_plan', 'free'],
-    tags: ['token_plan', 'free'],
-    discoveryTr: 'Yerel OmniRoute yönlendirici keşfi',
-    discoveryEn: 'Local OmniRoute router discovery',
-    login: 'omniroute',
-  },
-  {
-    name: 'LM Studio',
-    id: 'lmstudio',
-    modes: ['free'],
-    tags: ['free'],
-    discoveryTr: 'lms ls --json yerel model kataloğu (sıfır maliyet)',
-    discoveryEn: 'lms ls --json local model catalog (zero cost)',
-    login: 'lms status',
-  },
-  {
-    name: 'Ollama',
-    id: 'ollama',
-    modes: ['free'],
-    tags: ['free'],
-    discoveryTr: '~/.ollama/models yerel model kataloğu (sıfır maliyet)',
-    discoveryEn: '~/.ollama/models local model catalog (zero cost)',
-    login: 'ollama list',
-  },
-  {
-    name: 'Aider / Kilo / Hermes',
-    id: 'aider · kilocode · hermes',
-    modes: ['subscription', 'token_plan', 'free'],
-    tags: ['subscription', 'token_plan', 'free'],
-    discoveryTr: 'Otomatik ikili keşfi ve shell kullanmayan güvenli yürütme',
-    discoveryEn: 'Automatic binary discovery and shell-free execution',
-    login: 'native CLI',
-  },
-  {
-    name: 'Özel API & Özel CLI',
-    id: 'anthropic · openai · custom',
-    modes: ['paid_api', 'token_plan', 'free'],
-    tags: ['custom'],
-    discoveryTr: 'Anthropic/OpenAI yuvaları (DeepSeek, Gemini, OpenRouter vb.) veya argsTemplate özel CLI',
-    discoveryEn: 'Anthropic/OpenAI slots (DeepSeek, Gemini, OpenRouter, etc.) or argsTemplate custom CLI',
-    login: 'secrets/*.key',
-  },
-];
-
-const INTERFACES = {
-  mcp: {
-    titleTr: 'Standart MCP (Streamable HTTP & stdio)',
-    titleEn: 'Standard MCP (Streamable HTTP & stdio)',
-    descTr: 'Codex, Claude Code, Antigravity, Cursor veya herhangi bir MCP istemcisi tek yerel SQLite görev sahibine bağlanır. İstemci dosyasına hiçbir sağlayıcı anahtarı yazılmaz.',
-    descEn: 'Codex, Claude Code, Antigravity, Cursor, or any MCP client connects to the same local SQLite task owner. No provider keys are ever placed in client configs.',
-    pointsTr: [
-      'pool_list_pools ve pool_catalog yalnızca onaylı havuzları döndürür',
-      'pool_submit + pool_get_task(compact: true) ile düşük token tüketimi',
-      'Servis kapalıysa stdio proxy havuzu otomatik başlatır',
+  const POOL_DATA = {
+    high: [
+      { mg: 'CX', tone: 'accent', name: 'gpt-5.4 · high', route: 'codex-local', billTr: 'Abonelik', billEn: 'Subscription', q: [['5s', 84], ['7g', 68]] },
+      { mg: 'CC', tone: 'accent', name: 'claude-opus-4-6 · high', route: 'claude-local', billTr: 'Abonelik', billEn: 'Subscription', q: [['5s', 62], ['7g', 44]] },
+      { mg: 'AG', tone: 'accent', name: 'gemini-4-argon · high', route: 'agy-local', billTr: 'Abonelik', billEn: 'Subscription', q: [['5s', 91], ['7g', 77]] },
     ],
-    pointsEn: [
-      'pool_list_pools and pool_catalog expose curated pools only',
-      'pool_submit + pool_get_task(compact: true) keeps token usage minimal',
-      'stdio proxy auto-starts the background daemon if stopped',
+    medium: [
+      { mg: 'CC', tone: 'accent', name: 'claude-sonnet-4-6 · med', route: 'claude-acc2', billTr: 'Abonelik', billEn: 'Subscription', q: [['5s', 79], ['7g', 71]] },
+      { mg: 'QW', tone: 'info', name: 'qwen3.8-max · med', route: 'qwen-local', billTr: 'Token Plan', billEn: 'Token Plan', q: [['5s', 88], ['7g', 82]] },
+      { mg: 'ZC', tone: 'warn', name: 'zcode-default · med', route: 'zcode-local', billTr: 'Token Plan', billEn: 'Token Plan', q: [['5s', 34], ['7g', 56]] },
     ],
-    lang: 'PowerShell',
-    code: `# Codex veya herhangi bir MCP istemcisine ekleyin
-codex mcp add cli-agent-pool -- node D:\\repositories\\cli-agent-pool\\bin\\pool.js stdio
-
-# MCP araç akışı
-# 1) pool_list_pools()
-# 2) pool_submit({ group: "medium", kind: "write", mode: "execute", workspace, prompt, idempotencyKey })
-# 3) pool_get_task({ taskId, compact: true })`,
-  },
-  cli: {
-    titleTr: 'CLI & Skills Manager Entegrasyonu',
-    titleEn: 'CLI & Skills Manager Integration',
-    descTr: 'Doğrudan terminalden veya ajan yeteneklerinden (SKILL.md) havuz sorgulayın, görev çalıştırın ve aynı sohbet oturumuna (conversationId) devam edin.',
-    descEn: 'Query pools, run tasks, and continue multi-turn sessions via conversationId directly from your terminal or coding agent skills.',
-    pointsTr: [
-      '--free-only bayrağı ile katı sıfır-maliyet garantisi',
-      '--conversation ID ile oturum sürekliliği (eski metin tekrarlanmaz)',
-      'npm run setup yeteneği tüm kurulu ajanlara otomatik dağıtır',
+    low: [
+      { mg: 'AG', tone: 'ok', name: 'gemini-3-flash · low', route: 'agy-local', billTr: 'Abonelik', billEn: 'Subscription', q: [['5s', 96], ['7g', 92]] },
+      { mg: 'MC', tone: 'warn', name: 'MiniMax-M3 · low', route: 'mcode-local', billTr: 'Günlük Kredi', billEn: 'Free Credits', q: [['5s', 72]] },
+      { mg: 'KM', tone: 'info', name: 'kimi-k3-256k · low', route: 'kimi-local', billTr: 'Token Plan', billEn: 'Token Plan', q: [['5s', 65], ['7g', 80]] },
     ],
-    pointsEn: [
-      'Strict zero-cost guarantee via --free-only',
-      'Session continuity with --conversation ID without replaying raw text',
-      'npm run setup automatically deploys SKILL.md to installed agents',
+    free: [
+      { mg: 'OC', tone: 'ok', name: 'opencode/free-router', route: 'opencode-free', billTr: 'Ücretsiz', billEn: 'Free', q: [['24s', 100]] },
+      { mg: 'OL', tone: 'ok', name: 'qwen2.5-coder:32b', route: 'ollama-local', billTr: 'Yerel GPU', billEn: 'Local GPU', q: [['GPU', 100]] },
+      { mg: 'LM', tone: 'ok', name: 'lmstudio/local', route: 'lmstudio-local', billTr: 'Yerel GPU', billEn: 'Local GPU', q: [['GPU', 100]] },
     ],
-    lang: 'PowerShell',
-    code: `# Havuzdaki bir modelle kodlama görevi çalıştır
-cli-agent-pool run \\
-  --client "Proje ajanı" \\
-  --mode execute \\
-  --kind write \\
-  --group medium \\
-  --workspace "D:\\projeler\\uygulama" \\
-  --prompt "İstenen değişikliği uygula ve testleri çalıştır"
+  };
 
-# Yalnızca ücretsiz modellerden seç
-cli-agent-pool select --kind text --free-only`,
-  },
-  http: {
-    titleTr: 'Düşük Gecikmeli Yerel HTTP API',
-    titleEn: 'Low-Latency Local HTTP API',
-    descTr: 'MCP handshake yükü olmadan doğrudan 127.0.0.1:43127/api uç noktalarından havuzları, canlı kotaları ve model seçimini sorgulayın.',
-    descEn: 'Query pools, live quotas, and route selection directly over 127.0.0.1:43127/api without MCP handshake overhead.',
-    pointsTr: [
-      'GET /api/pools, /api/quotas, /api/catalog, /api/select, /api/help',
-      'Yalnızca 127.0.0.1 loopback üzerinde çalışır',
-      'Token’sız çağrılarda hesap e-posta adresleri otomatik gizlenir',
-    ],
-    pointsEn: [
-      'GET /api/pools, /api/quotas, /api/catalog, /api/select, /api/help',
-      'Strictly bound to 127.0.0.1 loopback',
-      'Account emails are automatically redacted on unauthenticated calls',
-    ],
-    lang: 'HTTP',
-    code: `GET http://127.0.0.1:43127/api/pools
-GET http://127.0.0.1:43127/api/quotas
-GET http://127.0.0.1:43127/api/select?kind=write&group=high
-GET http://127.0.0.1:43127/api/model?route=codex-local&model=gpt-5.4`,
-  },
-  remote: {
-    titleTr: 'CLI Agent Remote (Yardımcı PWA)',
-    titleEn: 'CLI Agent Remote (Companion PWA)',
-    descTr: 'Çekirdek havuz portunu dışarı açmadan, eşleştirilmiş telefon veya masaüstü tarayıcısından sohbet edin, çağrıları izleyin ve kotaları yönetin.',
-    descEn: 'Chat with pooled models, inspect live calls, and check quotas from paired phones or desktop browsers without exposing the core Pool port.',
-    pointsTr: [
-      'Varsayılan 127.0.0.1:43128, isteğe bağlı Tailscale HTTPS (--host tailscale)',
-      'Tek seferlik eşleştirme kodu ve CSRF koruması',
-      'Masaüstü yan menü + mobil alt gezinme çubuğu (PWA)',
-    ],
-    pointsEn: [
-      'Default 127.0.0.1:43128, opt-in Tailscale HTTPS (--host tailscale)',
-      'One-time device pairing code and CSRF protection',
-      'Responsive desktop sidebar + mobile bottom navigation PWA',
-    ],
-    lang: 'PowerShell',
-    code: `# Yerel ağda veya Tailscale üzerinden yardımcı PWA'yı başlat
-cli-agent-pool remote
-cli-agent-pool remote --host tailscale`,
-  },
-};
+  const ADAPTERS = [
+    { mg: 'CX', tone: 'accent', name: 'Codex', id: 'codex', modes: ['subscription'], tags: ['subscription'], dTr: 'Canlı model/efor keşfi (models_cache.json + app-server) ve 5s/7g kota', dEn: 'Live model/effort discovery + app-server 5h/7d quotas', login: 'codex login' },
+    { mg: 'CC', tone: 'accent', name: 'Claude Code', id: 'claude', modes: ['subscription', 'token_plan', 'paid_api'], tags: ['subscription', 'token_plan', 'custom'], dTr: 'Control init ile exact model kimlikleri + OAuth 5s/7g kota, çoklu profil', dEn: 'Exact model IDs via control init + OAuth 5h/7d quotas, multi-profile', login: 'claude auth login' },
+    { mg: 'AG', tone: 'accent', name: 'Antigravity', id: 'agy', modes: ['subscription'], tags: ['subscription'], dTr: 'Cloud Code + /usage paralel kota (Gemini, Claude/GPT, Argon), native Windows profil', dEn: 'Parallel Cloud Code & /usage quotas (Gemini, Claude/GPT, Argon), Windows profiles', login: 'agy' },
+    { mg: 'OC', tone: 'ok', name: 'OpenCode', id: 'opencode', modes: ['free', 'token_plan', 'paid_api'], tags: ['free', 'token_plan', 'custom'], dTr: 'Otomatik ücretsiz model keşfi + OpenAI uyumlu özel API yuvası', dEn: 'Auto free-model discovery + OpenAI-compatible custom API slot', login: 'opencode providers login' },
+    { mg: 'ZC', tone: 'info', name: 'ZCode / Z.AI', id: 'zcode', modes: ['token_plan', 'free'], tags: ['token_plan', 'free'], dTr: 'Varsayılan GLM + Z.AI monitor 5s/haftalık kota ve izole hesap ayarı', dEn: 'Default GLM + Z.AI monitor 5h/weekly quota and isolated account config', login: 'zcode login zai' },
+    { mg: 'QW', tone: 'info', name: 'Qwen CLI', id: 'qwen', modes: ['token_plan', 'free'], tags: ['token_plan', 'free'], dTr: '~/.qwen/settings.json çoklu sağlayıcı keşfi ve stream-json yürütme', dEn: '~/.qwen/settings.json multi-provider discovery and stream-json execution', login: 'qwen' },
+    { mg: 'MC', tone: 'warn', name: 'MiniMax Code', id: 'mcode', modes: ['token_plan', 'free_credits'], tags: ['token_plan', 'free'], dTr: 'Token Plan kotası + MiniMax Credits desteği (standard/lightweight mod)', dEn: 'Token Plan quota + MiniMax Credits support (standard/lightweight)', login: 'mcode login --region global' },
+    { mg: 'MX', tone: 'info', name: 'MiniMax CLI', id: 'mmx', modes: ['token_plan', 'subscription'], tags: ['token_plan', 'subscription'], dTr: 'mmx quota show Token Plan kotası ve mmx auth status doğrulaması', dEn: 'mmx quota show Token Plan quota and auth status verification', login: 'mmx auth login --recommend' },
+    { mg: 'KM', tone: 'info', name: 'Kimi Code', id: 'kimi', modes: ['token_plan', 'subscription'], tags: ['token_plan', 'subscription'], dTr: '~/.kimi-code/config.toml model keşfi ve Kimi kullanım kotası', dEn: '~/.kimi-code/config.toml model discovery and usage quota', login: 'kimi login --region global' },
+    { mg: 'QD', tone: 'ok', name: 'Qoder', id: 'qoder', modes: ['free_credits', 'free'], tags: ['free'], dTr: 'qodercli status native giriş ve --list-models exact kataloğu', dEn: 'qodercli status native auth and --list-models exact catalog', login: 'qodercli login' },
+    { mg: 'MM', tone: 'info', name: 'Xiaomi MiMo', id: 'mimo', modes: ['token_plan', 'subscription'], tags: ['token_plan', 'subscription'], dTr: '~/.mimocode yerel CLI ve model keşfi', dEn: '~/.mimocode local CLI and model discovery', login: 'mimo providers login' },
+    { mg: 'OR', tone: 'ok', name: 'OmniRoute', id: 'omniroute', modes: ['token_plan', 'free'], tags: ['token_plan', 'free'], dTr: 'Yerel OmniRoute yönlendirici keşfi', dEn: 'Local OmniRoute router discovery', login: 'omniroute' },
+    { mg: 'LM', tone: 'ok', name: 'LM Studio', id: 'lmstudio', modes: ['free'], tags: ['free'], dTr: 'lms ls --json yerel GPU model kataloğu (sıfır maliyet)', dEn: 'lms ls --json local GPU catalog (zero cost)', login: 'lms status' },
+    { mg: 'OL', tone: 'ok', name: 'Ollama', id: 'ollama', modes: ['free'], tags: ['free'], dTr: '~/.ollama/models yerel GPU model kataloğu (sıfır maliyet)', dEn: '~/.ollama/models local GPU catalog (zero cost)', login: 'ollama list' },
+    { mg: 'AK', tone: 'accent', name: 'Aider / Kilo / Hermes', id: 'aider · kilocode · hermes', modes: ['subscription', 'free'], tags: ['subscription', 'free'], dTr: 'Otomatik ikili keşfi ve shell kullanmayan güvenli yürütme', dEn: 'Auto binary discovery and shell-free execution', login: 'native CLI' },
+    { mg: 'AP', tone: 'warn', name: 'Custom API & CLI', id: 'anthropic · openai · custom', modes: ['paid_api', 'token_plan', 'free'], tags: ['custom'], dTr: 'DeepSeek, Gemini, OpenRouter veya argsTemplate ile özel CLI aracı', dEn: 'DeepSeek, Gemini, OpenRouter or argsTemplate custom CLI', login: 'secrets/*.key' },
+  ];
 
-let currentLang = localStorage.getItem('cap_site_lang') === 'en' ? 'en' : 'tr';
-let currentTheme = localStorage.getItem('cap_site_theme') || (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
-let currentPool = 'high';
-let currentFilter = 'all';
-let currentIface = 'mcp';
+  const TOPO_MODES = {
+    auto: {
+      activeEdges: ['codex', 'claude', 'agy', 'out-mcp'],
+      activeNodes: { codex: 'hot', claude: 'hot', agy: 'hot', 'out-mcp': 'hot', opencode: 'dim', paid: 'dim', 'out-cli': 'dim', 'out-http': 'dim', 'out-pwa': 'dim' },
+      gates: ['pass', 'pass', 'pass'],
+      pill: '200 · ROUTED → agy-local',
+      pillErr: false,
+      claudeMeta: 'subscription · 62%',
+      sumTr: 'Havuz: medium · En yüksek sağlıklı kota seçildi (Antigravity 91%). paid_api kilitli kaldı.',
+      sumEn: 'Pool: medium · Picked highest healthy quota (Antigravity 91%). paid_api stayed locked.',
+      json: `{\n  "routeId": "agy-local",\n  "modelId": "gemini-4-argon",\n  "effort": "medium",\n  "billing": "subscription",\n  "quotaRemaining": 91,\n  "paidApiFallback": false\n}`,
+    },
+    free: {
+      activeEdges: ['opencode', 'out-cli'],
+      freeEdges: true,
+      activeNodes: { opencode: 'hot-free', 'out-cli': 'hot-free', codex: 'dim', claude: 'dim', agy: 'dim', paid: 'dim', 'out-mcp': 'dim', 'out-http': 'dim', 'out-pwa': 'dim' },
+      gates: ['pass', 'pass', 'pass'],
+      pill: '200 · FREE ONLY → ollama-local',
+      pillErr: false,
+      claudeMeta: 'subscription · skipped',
+      sumTr: 'Katı sıfır-maliyet kuralı devrede. Yalnızca free ve yerel GPU modelleri seçilebilir.',
+      sumEn: 'Strict zero-cost guard active. Only free and local GPU models are eligible.',
+      json: `{\n  "routeId": "ollama-local",\n  "modelId": "qwen2.5-coder:32b",\n  "billing": "free",\n  "freeOnly": true,\n  "costEstimate": "$0.00"\n}`,
+    },
+    blocked: {
+      activeEdges: [],
+      blockedEdges: ['paid'],
+      activeNodes: { paid: 'err', codex: 'dim', claude: 'dim', agy: 'dim', opencode: 'dim', 'out-mcp': 'dim', 'out-cli': 'dim', 'out-http': 'dim', 'out-pwa': 'dim' },
+      gates: ['fail', 'pass', 'fail'],
+      coreErr: true,
+      pill: '403 · MODEL_NOT_IN_POOL',
+      pillErr: true,
+      claudeMeta: 'subscription · 62%',
+      sumTr: 'Havuz dışı model veya kilitli paid_api rotası doğrudan reddedildi.',
+      sumEn: 'Unpooled model or locked paid_api route rejected immediately.',
+      json: `{\n  "error": "MODEL_NOT_IN_POOL",\n  "message": "Model must belong to an owner-curated pool category.",\n  "fallbackUsed": false\n}`,
+    },
+    cooldown: {
+      activeEdges: ['codex', 'out-http'],
+      blockedEdges: ['claude'],
+      activeNodes: { claude: 'err', codex: 'hot', 'out-http': 'hot', agy: 'dim', opencode: 'dim', paid: 'dim', 'out-mcp': 'dim', 'out-cli': 'dim', 'out-pwa': 'dim' },
+      gates: ['pass', 'pass', 'pass'],
+      pill: '200 · FAILOVER → codex-local',
+      pillErr: false,
+      claudeMeta: 'QUOTA_COOLDOWN · 18m',
+      sumTr: 'Claude geçici kota reddi verdi (QUOTA_COOLDOWN). Yeni iş başlamadan Codex rotasına aktarıldı.',
+      sumEn: 'Claude reported temporary cooldown (QUOTA_COOLDOWN). New job cleanly routed to Codex.',
+      json: `{\n  "skipped": [{ "routeId": "claude-local", "reason": "QUOTA_COOLDOWN" }],\n  "selected": { "routeId": "codex-local", "modelId": "gpt-5.4", "quotaRemaining": 84 },\n  "retryAfterStart": false\n}`,
+    },
+  };
 
-function t(key) {
-  return (I18N[currentLang] && I18N[currentLang][key]) || I18N.tr[key] || key;
-}
+  let lang = localStorage.getItem('cap_site_lang') === 'en' ? 'en' : 'tr';
+  let theme = localStorage.getItem('cap_site_theme') || (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  let consoleView = 'pools';
+  let activePool = 'high';
+  let activeOs = 'win';
+  let activeTopo = 'auto';
+  let activeIface = 'mcp';
+  let activeFilter = 'all';
+  let searchQuery = '';
+  let cliFlags = new Set(['execute']);
 
-function applyTheme(theme) {
-  currentTheme = theme === 'light' ? 'light' : 'dark';
-  document.documentElement.setAttribute('data-theme', currentTheme);
-  localStorage.setItem('cap_site_theme', currentTheme);
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', currentTheme === 'light' ? '#f5f7fb' : '#0c0f15');
-}
-
-function applyLang(lang) {
-  currentLang = lang === 'en' ? 'en' : 'tr';
-  document.documentElement.lang = currentLang;
-  localStorage.setItem('cap_site_lang', currentLang);
-  const langBtn = document.getElementById('langToggle');
-  if (langBtn) langBtn.textContent = currentLang === 'tr' ? 'EN' : 'TR';
-
-  document.querySelectorAll('[data-i18n]').forEach((el) => {
-    const key = el.getAttribute('data-i18n');
-    const val = t(key);
-    if (val) el.textContent = val;
-  });
-
-  renderDemoPool();
-  renderAdapters();
-  renderInterface();
-}
-
-function quotaTone(pct) {
-  if (pct >= 50) return 'ok';
-  if (pct >= 20) return 'warn';
-  return 'danger';
-}
-
-function renderDemoPool(highlightIndex = -1) {
-  const wrap = document.getElementById('demoCards');
-  const rpc = document.getElementById('demoRpcText');
-  if (!wrap) return;
-
-  const items = DEMO_POOLS[currentPool] || DEMO_POOLS.high;
-  if (rpc) {
-    const extra = currentPool === 'free' ? ', freeOnly: true' : '';
-    rpc.textContent = `pool_submit({ group: "${currentPool}", kind: "write", mode: "execute"${extra} })`;
+  function t(k) {
+    return (I18N[lang] && I18N[lang][k]) || I18N.tr[k] || k;
   }
 
-  const frag = document.createDocumentFragment();
-  items.forEach((item, idx) => {
-    const card = document.createElement('div');
-    card.className = idx === highlightIndex ? 'demo-card selected-route' : 'demo-card';
-
-    const top = document.createElement('div');
-    top.className = 'demo-card-top';
-
-    const left = document.createElement('div');
-    const title = document.createElement('div');
-    title.className = 'demo-model';
-    title.textContent = item.model;
-    const meta = document.createElement('div');
-    meta.className = 'demo-route-meta';
-    meta.textContent = item.route;
-    left.append(title, meta);
-
-    const badges = document.createElement('div');
-    badges.className = 'demo-badges';
-    const b = document.createElement('span');
-    b.className = `badge ${item.badgeTone}`;
-    b.textContent = currentLang === 'en' ? item.billingEn : item.billingTr;
-    badges.append(b);
-
-    top.append(left, badges);
-
-    const qWrap = document.createElement('div');
-    qWrap.className = 'quota-rows';
-    item.quotas.forEach((q) => {
-      const row = document.createElement('div');
-      row.className = 'quota-line';
-
-      const period = document.createElement('span');
-      period.className = 'quota-period';
-      period.textContent = q.p;
-
-      const track = document.createElement('div');
-      track.className = 'quota-track';
-      const fill = document.createElement('div');
-      fill.className = `quota-fill ${quotaTone(q.pct)}`;
-      fill.style.width = `${q.pct}%`;
-      track.append(fill);
-
-      const pct = document.createElement('span');
-      pct.className = 'quota-pct';
-      pct.textContent = `${q.pct}%`;
-
-      row.append(period, track, pct);
-      qWrap.append(row);
-    });
-
-    card.append(top, qWrap);
-    frag.append(card);
-  });
-
-  wrap.replaceChildren(frag);
-}
-
-function renderTrace(steps) {
-  const trace = document.getElementById('demoTrace');
-  if (!trace) return;
-  const frag = document.createDocumentFragment();
-  steps.forEach((s) => {
-    const row = document.createElement('div');
-    row.className = 'trace-line';
-    const left = document.createElement('span');
-    const strong = document.createElement('strong');
-    strong.textContent = s.label;
-    left.append(strong, document.createTextNode(` · ${s.detail}`));
-    const right = document.createElement('span');
-    right.className = `trace-state ${s.tone}`;
-    right.textContent = s.state;
-    row.append(left, right);
-    frag.append(row);
-  });
-  trace.replaceChildren(frag);
-}
-
-let simTimer = null;
-function runSimulation() {
-  if (simTimer) clearTimeout(simTimer);
-  const items = DEMO_POOLS[currentPool] || DEMO_POOLS.high;
-  let bestIdx = 0;
-  let bestPct = -1;
-  items.forEach((it, idx) => {
-    const p = it.quotas[0]?.pct ?? 0;
-    if (p > bestPct) {
-      bestPct = p;
-      bestIdx = idx;
-    }
-  });
-  const chosen = items[bestIdx];
-  renderDemoPool(bestIdx);
-
-  const isEn = currentLang === 'en';
-  renderTrace([
-    {
-      label: isEn ? 'Admission' : 'Kabul',
-      detail: `${chosen.route.split(' · ')[0]} (${bestPct}%)`,
-      state: 'queued · 2ms',
-      tone: 'info',
-    },
-  ]);
-
-  simTimer = setTimeout(() => {
-    renderTrace([
-      {
-        label: isEn ? 'Admission' : 'Kabul',
-        detail: `${chosen.route.split(' · ')[0]} (${bestPct}%)`,
-        state: '2ms',
-        tone: 'ok',
-      },
-      {
-        label: isEn ? 'Supervisor' : 'Gözetmen',
-        detail: `shell-free · ${chosen.model}`,
-        state: 'running',
-        tone: 'info',
-      },
-    ]);
-
-    simTimer = setTimeout(() => {
-      renderTrace([
-        {
-          label: isEn ? 'Admission' : 'Kabul',
-          detail: `${chosen.route.split(' · ')[0]} (${bestPct}%)`,
-          state: '2ms',
-          tone: 'ok',
-        },
-        {
-          label: isEn ? 'Result' : 'Sonuç',
-          detail: `compact report · outcomeVerified=true`,
-          state: 'succeeded',
-          tone: 'ok',
-        },
-      ]);
-    }, 520);
-  }, 360);
-}
-
-function renderAdapters() {
-  const tbody = document.getElementById('adapterRows');
-  if (!tbody) return;
-  const filtered = currentFilter === 'all'
-    ? ADAPTERS
-    : ADAPTERS.filter((a) => a.tags.includes(currentFilter));
-
-  const frag = document.createDocumentFragment();
-  filtered.forEach((a) => {
-    const tr = document.createElement('tr');
-
-    const tdName = document.createElement('td');
-    const name = document.createElement('span');
-    name.className = 'adapter-name';
-    name.textContent = a.name;
-    const id = document.createElement('span');
-    id.className = 'adapter-id';
-    id.textContent = a.id;
-    tdName.append(name, id);
-
-    const tdModes = document.createElement('td');
-    const modeList = document.createElement('div');
-    modeList.className = 'mode-list';
-    a.modes.forEach((m) => {
-      const b = document.createElement('span');
-      const tone = m === 'free' ? 'ok' : m === 'paid_api' ? 'warn' : m === 'subscription' ? 'accent' : 'neutral';
-      b.className = `badge ${tone}`;
-      b.textContent = m;
-      modeList.append(b);
-    });
-    tdModes.append(modeList);
-
-    const tdDisc = document.createElement('td');
-    tdDisc.className = 'discovery-cell';
-    tdDisc.textContent = currentLang === 'en' ? a.discoveryEn : a.discoveryTr;
-
-    const tdLogin = document.createElement('td');
-    const code = document.createElement('code');
-    code.textContent = a.login;
-    tdLogin.append(code);
-
-    tr.append(tdName, tdModes, tdDisc, tdLogin);
-    frag.append(tr);
-  });
-
-  tbody.replaceChildren(frag);
-}
-
-function renderInterface() {
-  const data = INTERFACES[currentIface] || INTERFACES.mcp;
-  const titleEl = document.getElementById('ifaceTitle');
-  const descEl = document.getElementById('ifaceDesc');
-  const ptsEl = document.getElementById('ifacePoints');
-  const langEl = document.getElementById('ifaceLang');
-  const codeEl = document.getElementById('ifaceCode');
-
-  if (titleEl) titleEl.textContent = currentLang === 'en' ? data.titleEn : data.titleTr;
-  if (descEl) descEl.textContent = currentLang === 'en' ? data.descEn : data.descTr;
-  if (langEl) langEl.textContent = data.lang;
-  if (codeEl) codeEl.textContent = data.code;
-
-  if (ptsEl) {
-    const frag = document.createDocumentFragment();
-    const pts = currentLang === 'en' ? data.pointsEn : data.pointsTr;
-    pts.forEach((p) => {
-      const li = document.createElement('li');
-      li.textContent = p;
-      frag.append(li);
-    });
-    ptsEl.replaceChildren(frag);
+  function applyTheme(next) {
+    theme = next === 'light' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('cap_site_theme', theme);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', theme === 'light' ? '#f6f8fc' : '#080a0f');
   }
-}
 
-function setupEvents() {
-  document.getElementById('themeToggle')?.addEventListener('click', () => {
-    applyTheme(currentTheme === 'dark' ? 'light' : 'dark');
-  });
+  function applyLang(next) {
+    lang = next === 'en' ? 'en' : 'tr';
+    document.documentElement.lang = lang;
+    localStorage.setItem('cap_site_lang', lang);
+    const btn = document.getElementById('langToggle');
+    if (btn) btn.textContent = lang === 'tr' ? 'EN' : 'TR';
 
-  document.getElementById('langToggle')?.addEventListener('click', () => {
-    applyLang(currentLang === 'tr' ? 'en' : 'tr');
-  });
-
-  document.getElementById('demoPoolTabs')?.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-pool]');
-    if (!btn) return;
-    currentPool = btn.getAttribute('data-pool');
-    document.querySelectorAll('#demoPoolTabs .pool-tab').forEach((b) => {
-      const active = b === btn;
-      b.classList.toggle('active', active);
-      b.setAttribute('aria-selected', String(active));
+    document.querySelectorAll('[data-i18n]').forEach((el) => {
+      el.textContent = t(el.getAttribute('data-i18n'));
     });
-    renderDemoPool();
-    renderTrace([]);
-  });
-
-  document.getElementById('demoRunBtn')?.addEventListener('click', runSimulation);
-
-  document.getElementById('adapterFilters')?.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-filter]');
-    if (!btn) return;
-    currentFilter = btn.getAttribute('data-filter');
-    document.querySelectorAll('#adapterFilters .filter-chip').forEach((b) => {
-      b.classList.toggle('active', b === btn);
+    document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
+      el.setAttribute('placeholder', t(el.getAttribute('data-i18n-placeholder')));
     });
-    renderAdapters();
-  });
 
-  document.getElementById('ifaceTabs')?.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-iface]');
-    if (!btn) return;
-    currentIface = btn.getAttribute('data-iface');
-    document.querySelectorAll('#ifaceTabs .iface-tab').forEach((b) => {
-      const active = b === btn;
-      b.classList.toggle('active', active);
-      b.setAttribute('aria-selected', String(active));
-    });
+    renderConsole();
+    renderTopo();
     renderInterface();
-  });
+    renderAdapters();
+    renderWall('pooled');
+  }
 
-  document.addEventListener('click', async (e) => {
-    const btn = e.target.closest('[data-copy-target]');
-    if (!btn) return;
-    const targetId = btn.getAttribute('data-copy-target');
-    const source = document.getElementById(targetId);
-    if (!source) return;
-    try {
-      await navigator.clipboard.writeText(source.textContent.trim());
-      btn.classList.add('copied');
-      btn.textContent = t('copied');
-      setTimeout(() => {
-        btn.classList.remove('copied');
-        btn.textContent = t('copy');
-      }, 1500);
-    } catch {
-      /* Clipboard unavailable in non-secure context */
+  function buildMarquee() {
+    const track = document.getElementById('marqueeTrack');
+    if (!track) return;
+    const frag = document.createDocumentFragment();
+    [...MARQUEE_ITEMS, ...MARQUEE_ITEMS].forEach(([code, name]) => {
+      const chip = document.createElement('div');
+      chip.className = 'marquee-chip';
+      const span = document.createElement('span');
+      span.textContent = code;
+      chip.append(span, document.createTextNode(name));
+      frag.append(chip);
+    });
+    track.replaceChildren(frag);
+  }
+
+  function quotaTone(p) {
+    return p >= 50 ? 'ok' : p >= 20 ? 'warn' : 'danger';
+  }
+
+  function renderConsole() {
+    const stage = document.getElementById('consoleStage');
+    if (!stage) return;
+
+    if (consoleView === 'pools') {
+      const wrap = document.createElement('div');
+      const bar = document.createElement('div');
+      bar.className = 'pools-toolbar';
+
+      const pills = document.createElement('div');
+      pills.className = 'pool-pills';
+      const defs = [
+        ['high', lang === 'en' ? 'High' : 'Yüksek'],
+        ['medium', lang === 'en' ? 'Medium' : 'Orta'],
+        ['low', lang === 'en' ? 'Light' : 'Hafif'],
+        ['free', lang === 'en' ? 'Free' : 'Ücretsiz'],
+      ];
+      defs.forEach(([id, label]) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = id === activePool ? 'pool-pill active' : 'pool-pill';
+        b.textContent = label;
+        b.addEventListener('click', () => {
+          activePool = id;
+          renderConsole();
+        });
+        pills.append(b);
+      });
+
+      const simBtn = document.createElement('button');
+      simBtn.type = 'button';
+      simBtn.className = 'btn btn-primary btn-sm';
+      simBtn.textContent = lang === 'en' ? 'Simulate Dispatch' : 'Görevi Simüle Et';
+
+      bar.append(pills, simBtn);
+
+      const grid = document.createElement('div');
+      grid.className = 'model-cards-grid';
+      const items = POOL_DATA[activePool] || POOL_DATA.high;
+      let bestIdx = 0;
+      let bestPct = -1;
+      items.forEach((it, i) => {
+        if (it.q[0][1] > bestPct) {
+          bestPct = it.q[0][1];
+          bestIdx = i;
+        }
+      });
+
+      items.forEach((item, idx) => {
+        const card = document.createElement('div');
+        card.className = idx === bestIdx ? 'm-card chosen' : 'm-card';
+
+        const head = document.createElement('div');
+        head.className = 'm-card-head';
+
+        const titleWrap = document.createElement('div');
+        titleWrap.className = 'm-card-title';
+        const mg = document.createElement('span');
+        mg.className = `monogram ${item.tone}`;
+        mg.textContent = item.mg;
+        const txt = document.createElement('div');
+        const nm = document.createElement('div');
+        nm.className = 'm-name';
+        nm.textContent = item.name;
+        const rt = document.createElement('div');
+        rt.className = 'm-route';
+        rt.textContent = item.route;
+        txt.append(nm, rt);
+        titleWrap.append(mg, txt);
+
+        const badge = document.createElement('span');
+        badge.className = `badge ${item.tone}`;
+        badge.textContent = lang === 'en' ? item.billEn : item.billTr;
+        head.append(titleWrap, badge);
+
+        const qList = document.createElement('div');
+        qList.className = 'q-list';
+        item.q.forEach(([period, pct]) => {
+          const row = document.createElement('div');
+          row.className = 'q-row';
+          const pEl = document.createElement('span');
+          pEl.className = 'q-period';
+          pEl.textContent = period;
+          const trk = document.createElement('div');
+          trk.className = 'q-track';
+          const fill = document.createElement('div');
+          fill.className = `q-fill ${quotaTone(pct)}`;
+          fill.style.width = `${pct}%`;
+          trk.append(fill);
+          const pctEl = document.createElement('span');
+          pctEl.className = 'q-pct';
+          pctEl.textContent = `${pct}%`;
+          row.append(pEl, trk, pctEl);
+          qList.append(row);
+        });
+
+        card.append(head, qList);
+        grid.append(card);
+      });
+
+      const dBar = document.createElement('div');
+      dBar.className = 'dispatch-bar';
+      const dTop = document.createElement('div');
+      dTop.className = 'dispatch-top';
+      const cmd = document.createElement('code');
+      cmd.className = 'dispatch-cmd';
+      const extra = activePool === 'free' ? ', freeOnly: true' : '';
+      cmd.textContent = `pool_submit({ group: "${activePool}", kind: "write", mode: "execute"${extra} })`;
+      dTop.append(cmd);
+
+      const dSteps = document.createElement('div');
+      dSteps.className = 'dispatch-steps';
+      const chosen = items[bestIdx];
+      const makeStep = (label, status, tone) => {
+        const s = document.createElement('div');
+        s.className = 'd-step';
+        const st = document.createElement('strong');
+        st.textContent = label;
+        const sp = document.createElement('span');
+        sp.className = tone;
+        sp.textContent = status;
+        s.append(st, sp);
+        return s;
+      };
+      dSteps.append(
+        makeStep(lang === 'en' ? '1. Admitted' : '1. Kabul', `${chosen.route} · 2ms`, 'ok'),
+        makeStep(lang === 'en' ? '2. Quota Check' : '2. Kota', `${bestPct}% healthy`, 'ok'),
+        makeStep(lang === 'en' ? '3. Supervisor' : '3. Gözetmen', 'outcomeVerified', 'info')
+      );
+
+      simBtn.addEventListener('click', () => {
+        const all = dSteps.querySelectorAll('span');
+        all.forEach((s) => { s.textContent = '...'; s.className = 'info'; });
+        setTimeout(() => { all[0].textContent = `${chosen.route} · 2ms`; all[0].className = 'ok'; }, 160);
+        setTimeout(() => { all[1].textContent = `${bestPct}% healthy`; all[1].className = 'ok'; }, 380);
+        setTimeout(() => { all[2].textContent = 'succeeded'; all[2].className = 'ok'; }, 640);
+      });
+
+      dBar.append(dTop, dSteps);
+      wrap.append(bar, grid, dBar);
+      stage.replaceChildren(wrap);
+      return;
     }
-  });
-}
 
-applyTheme(currentTheme);
-applyLang(currentLang);
-setupEvents();
-runSimulation();
+    if (consoleView === 'quotas') {
+      const grid = document.createElement('div');
+      grid.className = 'quota-matrix';
+      const accounts = [
+        { name: 'Codex · acc-1', sub: 'codex-local', badge: 'OK', bt: 'ok', q: [['5s', 84], ['7g', 68]], reset: lang === 'en' ? 'Resets in 2h 14m' : 'Yenilenme: 2s 14dk' },
+        { name: 'Claude · Max', sub: 'claude-local', badge: 'OK', bt: 'ok', q: [['5s', 62], ['7g', 44]], reset: lang === 'en' ? 'Resets in 3h 08m' : 'Yenilenme: 3s 08dk' },
+        { name: 'Antigravity · Gemini', sub: 'agy-local', badge: 'OK', bt: 'ok', q: [['5s', 91], ['7g', 77]], reset: lang === 'en' ? 'Resets in 4h 22m' : 'Yenilenme: 4s 22dk' },
+        { name: 'Antigravity · Argon', sub: 'gemini-4-argon', badge: 'OK', bt: 'accent', q: [['5s', 88], ['7g', 80]], reset: lang === 'en' ? 'Separate bucket' : 'Ayrı kota kovası' },
+        { name: 'Z.AI · GLM Plan', sub: 'zcode-local', badge: lang === 'en' ? 'Low' : 'Düşük', bt: 'warn', cls: 'warn-state', q: [['5s', 28], ['7g', 56]], reset: lang === 'en' ? 'Resets in 42m' : 'Yenilenme: 42dk' },
+        { name: 'Antigravity · acc-2', sub: 'agy-acc2', badge: 'VERIFY', bt: 'danger', cls: 'err-state', q: [['5s', 0]], reset: 'VERIFICATION_REQUIRED' },
+      ];
+      accounts.forEach((acc) => {
+        const card = document.createElement('div');
+        card.className = `q-card ${acc.cls || ''}`;
+        const h = document.createElement('div');
+        h.className = 'q-card-head';
+        const l = document.createElement('div');
+        const t1 = document.createElement('div');
+        t1.className = 'q-card-title';
+        t1.textContent = acc.name;
+        const s1 = document.createElement('div');
+        s1.className = 'q-card-sub';
+        s1.textContent = acc.sub;
+        l.append(t1, s1);
+        const b = document.createElement('span');
+        b.className = `badge ${acc.bt}`;
+        b.textContent = acc.badge;
+        h.append(l, b);
+
+        const ql = document.createElement('div');
+        ql.className = 'q-list';
+        acc.q.forEach(([p, pct]) => {
+          const r = document.createElement('div');
+          r.className = 'q-row';
+          const pe = document.createElement('span');
+          pe.className = 'q-period';
+          pe.textContent = p;
+          const tk = document.createElement('div');
+          tk.className = 'q-track';
+          const fl = document.createElement('div');
+          fl.className = `q-fill ${quotaTone(pct)}`;
+          fl.style.width = `${pct}%`;
+          tk.append(fl);
+          const pc = document.createElement('span');
+          pc.className = 'q-pct';
+          pc.textContent = `${pct}%`;
+          r.append(pe, tk, pc);
+          ql.append(r);
+        });
+
+        const rs = document.createElement('div');
+        rs.className = 'q-reset';
+        rs.textContent = acc.reset;
+        card.append(h, ql, rs);
+        grid.append(card);
+      });
+      stage.replaceChildren(grid);
+      return;
+    }
+
+    if (consoleView === 'calls') {
+      const list = document.createElement('div');
+      list.className = 'calls-list';
+      const calls = [
+        {
+          title: lang === 'en' ? 'Refactor auth middleware + run unit tests' : 'Auth middleware düzenle + birim testleri çalıştır',
+          meta: 'conv_9f2a · codex-local · gpt-5.4 · mode: execute',
+          badge: 'succeeded',
+          bt: 'ok',
+          legend: lang === 'en' ? ['accept 2ms', 'queue 4ms', 'cli 18.4s', 'verified ✓'] : ['kabul 2ms', 'kuyruk 4ms', 'cli 18.4s', 'doğrulandı ✓'],
+        },
+        {
+          title: lang === 'en' ? 'Review PR diff for security regressions' : 'PR diff güvenlik gerileme incelemesi',
+          meta: 'conv_4b1c · agy-local · gemini-4-argon · kind: read',
+          badge: 'running',
+          bt: 'info',
+          legend: lang === 'en' ? ['accept 1ms', 'queue 0ms', 'first line 0.9s', 'streaming...'] : ['kabul 1ms', 'kuyruk 0ms', 'ilk satır 0.9s', 'akış aktif...'],
+        },
+        {
+          title: lang === 'en' ? 'Summarize release notes in TR/EN' : 'Sürüm notlarını TR/EN özetle',
+          meta: 'conv_77e0 · ollama-local · qwen2.5-coder:32b · freeOnly',
+          badge: 'succeeded',
+          bt: 'ok',
+          legend: lang === 'en' ? ['accept 1ms', 'queue 0ms', 'cli 4.2s', 'cost $0.00'] : ['kabul 1ms', 'kuyruk 0ms', 'cli 4.2s', 'maliyet $0.00'],
+        },
+      ];
+      calls.forEach((c) => {
+        const g = document.createElement('div');
+        g.className = 'call-group';
+        const top = document.createElement('div');
+        top.className = 'call-top';
+        const left = document.createElement('div');
+        const tt = document.createElement('div');
+        tt.className = 'call-title';
+        tt.textContent = c.title;
+        const mm = document.createElement('div');
+        mm.className = 'call-meta';
+        mm.textContent = c.meta;
+        left.append(tt, mm);
+        const bg = document.createElement('span');
+        bg.className = `badge ${c.bt}`;
+        bg.textContent = c.badge;
+        top.append(left, bg);
+
+        const wf = document.createElement('div');
+        wf.className = 'waterfall';
+        ['accept', 'queue', 'run', 'done'].forEach((k) => {
+          const seg = document.createElement('div');
+          seg.className = `wf-seg ${k}`;
+          wf.append(seg);
+        });
+
+        const lg = document.createElement('div');
+        lg.className = 'wf-legend';
+        c.legend.forEach((l) => {
+          const sp = document.createElement('span');
+          sp.textContent = l;
+          lg.append(sp);
+        });
+
+        g.append(top, wf, lg);
+        list.append(g);
+      });
+      stage.replaceChildren(list);
+      return;
+    }
+
+    // Remote PWA view
+    const wrap = document.createElement('div');
+    wrap.className = 'remote-showcase';
+    const info = document.createElement('div');
+    info.className = 'remote-info';
+    const h3 = document.createElement('h3');
+    h3.textContent = lang === 'en' ? 'Your local pool, right in your pocket.' : 'Yerel havuzunuz cebinizde.';
+    const p = document.createElement('p');
+    p.textContent = lang === 'en'
+      ? 'CLI Agent Remote (127.0.0.1:43128) pairs your phone or laptop browser over optional Tailscale HTTPS without exposing the core Pool port.'
+      : 'CLI Agent Remote (127.0.0.1:43128), çekirdek havuz portunu dışarı açmadan isteğe bağlı Tailscale HTTPS ile telefon veya masaüstü tarayıcınızdan güvenli erişim sağlar.';
+    const ul = document.createElement('ul');
+    ul.className = 'remote-points';
+    (lang === 'en'
+      ? ['One-time device pairing code & CSRF protection', 'Same DESIGN.md tokens, Dark & Light themes', 'Manage pools, inspect calls, and continue chats']
+      : ['Tek seferlik cihaz eşleştirme kodu ve CSRF koruması', 'Aynı DESIGN.md token sistemi, Koyu ve Açık tema', 'Havuz yönetimi, canlı çağrı takibi ve sohbet sürekliliği']
+    ).forEach((text) => {
+      const li = document.createElement('li');
+      li.textContent = text;
+      ul.append(li);
+    });
+    info.append(h3, p, ul);
+
+    const phone = document.createElement('div');
+    phone.className = 'phone-frame';
+    const notch = document.createElement('div');
+    notch.className = 'phone-notch';
+    const ph = document.createElement('div');
+    ph.className = 'phone-head';
+    const pht = document.createElement('span');
+    pht.textContent = 'CLI Agent Remote';
+    const phb = document.createElement('span');
+    phb.className = 'badge ok';
+    phb.textContent = 'Paired';
+    ph.append(pht, phb);
+
+    const b1 = document.createElement('div');
+    b1.className = 'chat-bubble user';
+    b1.textContent = lang === 'en' ? 'Run tests on main and summarize failures.' : 'Testleri çalıştır ve hataları özetle.';
+    const b2 = document.createElement('div');
+    b2.className = 'chat-bubble bot';
+    b2.textContent = lang === 'en' ? 'codex-local · 350/350 passed in 4.8s. Zero warnings.' : 'codex-local · 350/350 test geçti (4.8s). Hata yok.';
+
+    const pnav = document.createElement('div');
+    pnav.className = 'phone-nav';
+    (lang === 'en' ? ['Chat', 'Calls', 'Quotas'] : ['Sohbet', 'Çağrılar', 'Kotalar']).forEach((lbl, idx) => {
+      const s = document.createElement('span');
+      if (idx === 0) s.className = 'active';
+      s.textContent = lbl;
+      pnav.append(s);
+    });
+
+    phone.append(notch, ph, b1, b2, pnav);
+    wrap.append(info, phone);
+    stage.replaceChildren(wrap);
+  }
+
+  function renderTopo() {
+    const mode = TOPO_MODES[activeTopo] || TOPO_MODES.auto;
+    const claudeMeta = document.getElementById('topoClaudeMeta');
+    if (claudeMeta) claudeMeta.textContent = mode.claudeMeta;
+
+    document.querySelectorAll('.topo-path').forEach((path) => {
+      const edge = path.getAttribute('data-edge');
+      path.classList.remove('active', 'active-free', 'blocked');
+      if (mode.activeEdges?.includes(edge)) {
+        path.classList.add(mode.freeEdges ? 'active-free' : 'active');
+      }
+      if (mode.blockedEdges?.includes(edge)) {
+        path.classList.add('blocked');
+      }
+    });
+
+    document.querySelectorAll('.topo-node').forEach((node) => {
+      const id = node.getAttribute('data-node');
+      node.classList.remove('dim', 'hot', 'hot-free', 'err');
+      const cls = mode.activeNodes[id];
+      if (cls) node.classList.add(cls);
+    });
+
+    const core = document.getElementById('topoCore');
+    core?.classList.toggle('err', Boolean(mode.coreErr));
+
+    const gateIds = ['gatePool', 'gateQuota', 'gateBill'];
+    gateIds.forEach((gid, idx) => {
+      const el = document.getElementById(gid);
+      if (!el) return;
+      el.classList.remove('pass', 'fail');
+      el.classList.add(mode.gates[idx]);
+    });
+
+    const pill = document.getElementById('topoStatusPill');
+    if (pill) {
+      pill.textContent = mode.pill;
+      pill.classList.toggle('err', Boolean(mode.pillErr));
+    }
+    const sum = document.getElementById('topoOutputSummary');
+    if (sum) sum.textContent = lang === 'en' ? mode.sumEn : mode.sumTr;
+    const out = document.getElementById('topoOutputJson');
+    if (out) out.textContent = mode.json;
+  }
+
+  function renderWall(kind) {
+    const screen = document.getElementById('wallScreen');
+    if (!screen) return;
+    if (kind === 'pooled') {
+      screen.textContent = `GET /api/select?group=medium\n\n200 OK\n{\n  "routeId": "codex-local",\n  "modelId": "gpt-5.4",\n  "pool": "medium",\n  "effort": "medium"\n}`;
+      screen.style.color = 'var(--success)';
+    } else {
+      screen.textContent = `POST /api/tasks { modelId: "experimental-v9" }\n\n403 FORBIDDEN\n{\n  "error": "MODEL_NOT_IN_POOL",\n  "message": "${lang === 'en' ? 'Add model to a pool category first.' : 'Önce modeli bir havuz kategorisine ekleyin.'}"\n}`;
+      screen.style.color = 'var(--danger)';
+    }
+  }
+
+  function appendHighlightedCode(container, lines) {
+    const frag = document.createDocumentFragment();
+    lines.forEach((tokens, idx) => {
+      tokens.forEach(([cls, text]) => {
+        if (!cls) {
+          frag.append(document.createTextNode(text));
+        } else {
+          const sp = document.createElement('span');
+          sp.className = cls;
+          sp.textContent = text;
+          frag.append(sp);
+        }
+      });
+      if (idx < lines.length - 1) frag.append(document.createTextNode('\n'));
+    });
+    container.replaceChildren(frag);
+  }
+
+  function renderInterface() {
+    const titleEl = document.getElementById('ifaceTitle');
+    const descEl = document.getElementById('ifaceDesc');
+    const ptsEl = document.getElementById('ifacePoints');
+    const flagBox = document.getElementById('cliFlagBox');
+    const viewEl = document.getElementById('ifaceCodeView');
+    const rawEl = document.getElementById('ifaceCodeRaw');
+    if (!viewEl || !rawEl) return;
+
+    if (flagBox) flagBox.hidden = activeIface !== 'cli';
+
+    let title = '';
+    let desc = '';
+    let pts = [];
+    let lines = [];
+
+    if (activeIface === 'mcp') {
+      title = lang === 'en' ? 'Standard MCP (Streamable HTTP & stdio)' : 'Standart MCP (Streamable HTTP & stdio)';
+      desc = lang === 'en'
+        ? 'Any coding CLI or editor connects to one shared local SQLite task owner. No provider credentials are ever placed in client config.'
+        : 'Herhangi bir kodlama CLI’ı veya editör tek yerel SQLite görev sahibine bağlanır. İstemci config dosyasına asla anahtar yazılmaz.';
+      pts = lang === 'en'
+        ? ['pool_list_pools exposes owner-curated pools only', 'pool_get_task(compact: true) keeps token usage low', 'stdio proxy auto-boots daemon if stopped']
+        : ['pool_list_pools yalnızca onaylı havuzları döndürür', 'pool_get_task(compact: true) ile düşük token tüketimi', 'Servis kapalıysa stdio proxy otomatik başlatır'];
+      lines = [
+        [['tok-comment', '# Add to Codex or any MCP client']],
+        [['tok-cmd', 'codex'], ['', ' mcp add cli-agent-pool '], ['tok-flag', '--'], ['', ' node bin/pool.js stdio']],
+        [],
+        [['tok-comment', '# Bounded agent-only flow']],
+        [['tok-key', 'pool_list_pools'], ['', '()']],
+        [['tok-key', 'pool_submit'], ['', '({ '], ['tok-flag', 'group'], ['', ': '], ['tok-str', '"medium"'], ['', ', '], ['tok-flag', 'kind'], ['', ': '], ['tok-str', '"write"'], ['', ', '], ['tok-flag', 'mode'], ['', ': '], ['tok-str', '"execute"'], ['', ' })']],
+        [['tok-key', 'pool_get_task'], ['', '({ taskId, '], ['tok-flag', 'compact'], ['', ': '], ['tok-str', 'true'], ['', ' })']],
+      ];
+    } else if (activeIface === 'cli') {
+      title = lang === 'en' ? 'CLI & Skills Manager Integration' : 'CLI & Skills Manager Entegrasyonu';
+      desc = lang === 'en'
+        ? 'Run pooled tasks directly from your terminal or agent skills. Toggle flags below to build your exact command.'
+        : 'Doğrudan terminalden veya ajan yeteneklerinden havuz görevi çalıştırın. Aşağıdaki bayraklarla komutu özelleştirin.';
+      pts = lang === 'en'
+        ? ['Zero-cost guarantee via --free-only', 'Multi-turn continuity with --conversation ID', 'Auto-deployed SKILL.md via npm run setup']
+        : ['--free-only ile katı sıfır-maliyet garantisi', '--conversation ID ile oturum sürekliliği', 'npm run setup yeteneği tüm ajanlara dağıtır'];
+      const cmdLines = [
+        [['tok-comment', '# Dispatch a task through the pool']],
+        [['tok-cmd', 'cli-agent-pool'], ['', ' run '], ['tok-flag', '--group'], ['', ' '], ['tok-str', cliFlags.has('free') ? 'free' : 'medium']],
+      ];
+      if (cliFlags.has('execute')) cmdLines.push([['', '  '], ['tok-flag', '--kind'], ['', ' write '], ['tok-flag', '--mode'], ['', ' execute']]);
+      if (cliFlags.has('free')) cmdLines.push([['', '  '], ['tok-flag', '--free-only']]);
+      if (cliFlags.has('conv')) cmdLines.push([['', '  '], ['tok-flag', '--conversation'], ['', ' '], ['tok-str', 'conv_9f2a']]);
+      cmdLines.push([['', '  '], ['tok-flag', '--workspace'], ['', ' '], ['tok-str', '"D:\\projects\\app"']]);
+      cmdLines.push([['', '  '], ['tok-flag', '--prompt'], ['', ' '], ['tok-str', '"Implement the feature and run tests"']]);
+      lines = cmdLines;
+    } else if (activeIface === 'http') {
+      title = lang === 'en' ? 'Zero-Handshake Local HTTP API' : 'Düşük Gecikmeli Yerel HTTP API';
+      desc = lang === 'en'
+        ? 'Query cached catalogs, pools, and live quotas straight over loopback without MCP handshake overhead.'
+        : 'MCP handshake yükü olmadan doğrudan loopback üzerinden katalog, havuz ve canlı kota sorgulayın.';
+      pts = lang === 'en'
+        ? ['Strictly bound to 127.0.0.1 loopback', 'Redacts account emails on unauthenticated calls', 'Returns compact JSON ready for orchestrators']
+        : ['Yalnızca 127.0.0.1 loopback üzerinde çalışır', 'Token’sız çağrılarda e-posta adresleri gizlenir', 'Orkestratörler için kompakt JSON döndürür'];
+      lines = [
+        [['tok-cmd', 'GET'], ['', ' http://127.0.0.1:43127/api/pools']],
+        [['tok-cmd', 'GET'], ['', ' http://127.0.0.1:43127/api/quotas']],
+        [['tok-cmd', 'GET'], ['', ' http://127.0.0.1:43127/api/select'], ['tok-flag', '?kind=write&group=high']],
+        [['tok-cmd', 'GET'], ['', ' http://127.0.0.1:43127/api/model'], ['tok-flag', '?route=codex-local&model=gpt-5.4']],
+      ];
+    } else {
+      title = lang === 'en' ? 'CLI Agent Remote (Companion PWA)' : 'CLI Agent Remote (Yardımcı PWA)';
+      desc = lang === 'en'
+        ? 'Chat with pooled models and inspect live calls from paired phones or laptops over optional Tailscale HTTPS.'
+        : 'Çekirdek portu açmadan, eşleştirilmiş telefon veya bilgisayardan isteğe bağlı Tailscale HTTPS ile erişin.';
+      pts = lang === 'en'
+        ? ['Default 127.0.0.1:43128 · opt-in Tailscale bind', 'One-time pairing code + CSRF protection', 'Mobile bottom bar & desktop sidebar PWA']
+        : ['Varsayılan 127.0.0.1:43128 · isteğe bağlı Tailscale', 'Tek seferlik eşleştirme kodu + CSRF koruması', 'Mobil alt çubuk ve masaüstü yan menülü PWA'];
+      lines = [
+        [['tok-comment', '# Localhost only']],
+        [['tok-cmd', 'cli-agent-pool'], ['', ' remote']],
+        [],
+        [['tok-comment', '# Opt-in encrypted Tailscale access']],
+        [['tok-cmd', 'cli-agent-pool'], ['', ' remote '], ['tok-flag', '--host'], ['', ' '], ['tok-str', 'tailscale']],
+      ];
+    }
+
+    if (titleEl) titleEl.textContent = title;
+    if (descEl) descEl.textContent = desc;
+    if (ptsEl) {
+      const f = document.createDocumentFragment();
+      pts.forEach((p) => {
+        const li = document.createElement('li');
+        li.textContent = p;
+        f.append(li);
+      });
+      ptsEl.replaceChildren(f);
+    }
+
+    appendHighlightedCode(viewEl, lines);
+    rawEl.textContent = viewEl.textContent;
+  }
+
+  function renderAdapters() {
+    const grid = document.getElementById('adapterGrid');
+    if (!grid) return;
+    const q = searchQuery.trim().toLowerCase();
+    const list = ADAPTERS.filter((a) => {
+      if (activeFilter !== 'all' && !a.tags.includes(activeFilter)) return false;
+      if (!q) return true;
+      return (
+        a.name.toLowerCase().includes(q) ||
+        a.id.toLowerCase().includes(q) ||
+        a.modes.join(' ').toLowerCase().includes(q) ||
+        a.dTr.toLowerCase().includes(q) ||
+        a.dEn.toLowerCase().includes(q)
+      );
+    });
+
+    const frag = document.createDocumentFragment();
+    list.forEach((a) => {
+      const card = document.createElement('article');
+      card.className = 'ad-card';
+
+      const top = document.createElement('div');
+      top.className = 'ad-top';
+      const mg = document.createElement('span');
+      mg.className = `monogram ${a.tone}`;
+      mg.textContent = a.mg;
+      const meta = document.createElement('div');
+      const nm = document.createElement('div');
+      nm.className = 'ad-name';
+      nm.textContent = a.name;
+      const id = document.createElement('div');
+      id.className = 'ad-id';
+      id.textContent = a.id;
+      meta.append(nm, id);
+      top.append(mg, meta);
+
+      const desc = document.createElement('p');
+      desc.className = 'ad-desc';
+      desc.textContent = lang === 'en' ? a.dEn : a.dTr;
+
+      const modes = document.createElement('div');
+      modes.className = 'ad-modes';
+      a.modes.forEach((m) => {
+        const b = document.createElement('span');
+        const tone = m === 'free' ? 'ok' : m === 'paid_api' ? 'warn' : m === 'subscription' ? 'accent' : 'neutral';
+        b.className = `badge ${tone}`;
+        b.textContent = m;
+        modes.append(b);
+      });
+
+      const loginBtn = document.createElement('button');
+      loginBtn.type = 'button';
+      loginBtn.className = 'ad-login-btn';
+      loginBtn.setAttribute('aria-label', `${lang === 'en' ? 'Copy login command' : 'Giriş komutunu kopyala'}: ${a.login}`);
+      loginBtn.setAttribute('title', a.login);
+      const code = document.createElement('code');
+      code.textContent = a.login;
+      const iconWrap = document.createElement('span');
+      iconWrap.className = 'ad-login-icon';
+      const svgNS = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(svgNS, 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('width', '14');
+      svg.setAttribute('height', '14');
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', 'currentColor');
+      svg.setAttribute('stroke-width', '2');
+      svg.setAttribute('stroke-linecap', 'round');
+      svg.setAttribute('stroke-linejoin', 'round');
+      const rect = document.createElementNS(svgNS, 'rect');
+      rect.setAttribute('x', '9');
+      rect.setAttribute('y', '9');
+      rect.setAttribute('width', '13');
+      rect.setAttribute('height', '13');
+      rect.setAttribute('rx', '2');
+      const path = document.createElementNS(svgNS, 'path');
+      path.setAttribute('d', 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1');
+      svg.append(rect, path);
+      iconWrap.append(svg);
+      loginBtn.append(code, iconWrap);
+      loginBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(a.login);
+          loginBtn.classList.add('copied');
+          iconWrap.textContent = '✓';
+          setTimeout(() => {
+            loginBtn.classList.remove('copied');
+            iconWrap.replaceChildren(svg);
+          }, 1200);
+        } catch {
+          /* ignore */
+        }
+      });
+
+      card.append(top, desc, modes, loginBtn);
+      frag.append(card);
+    });
+
+    grid.replaceChildren(frag);
+  }
+
+  async function fetchLiveStars() {
+    try {
+      const res = await fetch('https://api.github.com/repos/XPersPective/cli-agent-pool', {
+        headers: { Accept: 'application/vnd.github+json' },
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (typeof data.stargazers_count === 'number' && data.stargazers_count > 0) {
+        const text = String(data.stargazers_count);
+        ['navStarCount', 'heroStarCount'].forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) {
+            el.textContent = text;
+            el.hidden = false;
+          }
+        });
+      }
+    } catch {
+      /* offline or rate-limited — silent graceful fallback */
+    }
+  }
+
+  function setupInteractions() {
+    document.getElementById('themeToggle')?.addEventListener('click', () => {
+      applyTheme(theme === 'dark' ? 'light' : 'dark');
+    });
+
+    document.getElementById('langToggle')?.addEventListener('click', () => {
+      applyLang(lang === 'tr' ? 'en' : 'tr');
+    });
+
+    document.getElementById('heroOsTabs')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-os]');
+      if (!btn) return;
+      activeOs = btn.getAttribute('data-os');
+      document.querySelectorAll('#heroOsTabs .cmd-os-tab').forEach((b) => {
+        const act = b === btn;
+        b.classList.toggle('active', act);
+        b.setAttribute('aria-selected', String(act));
+      });
+      const code = document.getElementById('heroInstallCmd');
+      if (code) {
+        code.textContent = activeOs === 'win'
+          ? 'npm ci --ignore-scripts; npm run setup'
+          : 'npm ci --ignore-scripts && npm run setup';
+      }
+    });
+
+    document.getElementById('consoleViewTabs')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-view]');
+      if (!btn) return;
+      consoleView = btn.getAttribute('data-view');
+      document.querySelectorAll('#consoleViewTabs .view-tab').forEach((b) => {
+        const act = b === btn;
+        b.classList.toggle('active', act);
+        b.setAttribute('aria-selected', String(act));
+      });
+      renderConsole();
+    });
+
+    document.getElementById('topoModeBtns')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-topo]');
+      if (!btn) return;
+      activeTopo = btn.getAttribute('data-topo');
+      document.querySelectorAll('#topoModeBtns .topo-btn').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
+      renderTopo();
+    });
+
+    document.getElementById('wallTesterBtns')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-wall]');
+      if (!btn) return;
+      document.querySelectorAll('#wallTesterBtns .wall-btn').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
+      renderWall(btn.getAttribute('data-wall'));
+    });
+
+    document.getElementById('ifaceTabs')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-iface]');
+      if (!btn) return;
+      activeIface = btn.getAttribute('data-iface');
+      document.querySelectorAll('#ifaceTabs .ide-tab').forEach((b) => {
+        const act = b === btn;
+        b.classList.toggle('active', act);
+        b.setAttribute('aria-selected', String(act));
+      });
+      renderInterface();
+    });
+
+    document.getElementById('cliFlagBox')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-flag]');
+      if (!btn) return;
+      const fl = btn.getAttribute('data-flag');
+      if (cliFlags.has(fl)) cliFlags.delete(fl);
+      else cliFlags.add(fl);
+      btn.classList.toggle('active', cliFlags.has(fl));
+      renderInterface();
+    });
+
+    document.getElementById('adapterFilters')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-filter]');
+      if (!btn) return;
+      activeFilter = btn.getAttribute('data-filter');
+      document.querySelectorAll('#adapterFilters .filter-chip').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
+      renderAdapters();
+    });
+
+    document.getElementById('adapterSearch')?.addEventListener('input', (e) => {
+      searchQuery = e.target.value;
+      renderAdapters();
+    });
+
+    document.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-copy-target]');
+      if (!btn) return;
+      const target = document.getElementById(btn.getAttribute('data-copy-target'));
+      if (!target) return;
+      try {
+        await navigator.clipboard.writeText(target.textContent.trim());
+        const prev = btn.textContent;
+        btn.classList.add('copied');
+        btn.textContent = t('copied');
+        setTimeout(() => {
+          btn.classList.remove('copied');
+          btn.textContent = prev;
+        }, 1400);
+      } catch {
+        /* ignore */
+      }
+    });
+
+    // Pointer spotlight on bento cards
+    document.querySelectorAll('.bento-card.spotlight').forEach((card) => {
+      card.addEventListener('pointermove', (e) => {
+        const r = card.getBoundingClientRect();
+        card.style.setProperty('--mx', `${e.clientX - r.left}px`);
+        card.style.setProperty('--my', `${e.clientY - r.top}px`);
+      });
+    });
+
+    // Scroll progress bar
+    const progress = document.getElementById('scrollProgress');
+    window.addEventListener('scroll', () => {
+      if (!progress) return;
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      const pct = max > 0 ? Math.min(100, (window.scrollY / max) * 100) : 0;
+      progress.style.width = `${pct}%`;
+    }, { passive: true });
+
+    // Scroll reveal
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('in');
+          io.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.12 });
+    document.querySelectorAll('.reveal').forEach((el) => io.observe(el));
+  }
+
+  buildMarquee();
+  applyTheme(theme);
+  applyLang(lang);
+  setupInteractions();
+  fetchLiveStars();
 })();
