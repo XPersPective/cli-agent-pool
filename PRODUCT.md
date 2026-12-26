@@ -26,7 +26,7 @@ Standalone, local-first, credential-free multi-CLI router and dashboard. It reus
 
 - **Primary surface (Pool Dashboard — `web/`):** Operate-mode desktop-first control console (also responsive down to `390×844` mobile) for managing model pools, catalog memberships, hidden filters, active/recent calls, accounts, quotas, updates, and custom providers.
 - **Companion surface (Remote PWA — `remote/public/`):** Operate-mode desktop + mobile chat and monitoring workspace (sidebar on desktop, bottom bar on phone) connected to the same local Pool service.
-- **Language:** Turkish (`lang="tr"`) UI with exact technical identifiers (`routeId`, `modelId`, effort levels, API paths) kept verbatim.
+- **Language:** Bilingual English (`lang="en"`, default) and Turkish (`tr`) UI via shared `web/i18n.js` with exact technical identifiers (`routeId`, `modelId`, effort levels, API paths) kept verbatim.
 
 ## Capabilities and Constraints
 

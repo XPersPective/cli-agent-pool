@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="tr">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -18,6 +18,7 @@
       <nav class="main-tabs" aria-label="Ana ekranlar"><button id="pool-tab" type="button" aria-current="page">Modeller</button><button id="calls-tab" type="button">Çağrılar</button><button id="open-settings" type="button">Ayarlar</button></nav>
       <button id="discard-settings" class="quiet-icon" type="button" aria-label="Değişiklikleri geri al" title="Değişiklikleri geri al" hidden>↶</button>
       <button id="save-pool" class="quiet-icon" type="button" aria-label="Değişiklikleri kaydet" title="Değişiklikleri kaydet" hidden disabled>✓</button>
+      <button id="lang-toggle" class="topbar-btn" type="button" data-lang-toggle data-no-i18n aria-label="Switch language">TR</button>
       <button id="refresh" class="quiet-icon" type="button" aria-label="Bağlantı ve kotaları yenile" title="Bağlantı ve kotaları yenile">↻</button>
       <button id="open-remote" class="topbar-btn" type="button" title="CLI Agent Remote sohbet ve telefon QR penceresini aç">Remote Sohbet</button>
       <button id="update-app" class="topbar-btn" type="button" title="Kurulumu, kısayolları ve skill dağıtımını yenile; sürüm değişirse servis otomatik yeniden başlar">Güncelle</button>
@@ -200,7 +201,7 @@
       <section class="calls-section" aria-labelledby="recent-heading"><div class="section-heading"><h3 id="recent-heading">Son çağrılar</h3><span id="recent-call-count" class="badge subtle">0</span><details class="history-actions"><summary>Geçmişi yönet</summary><div class="actions"><select id="clear-history-category" aria-label="Silinecek çağrılar"><option value="all">Bitmiş çağrılar</option><option value="succeeded">Başarılı çağrılar</option><option value="failed">Başarısız ve iptal edilen çağrılar</option></select><button id="clear-history" type="button">Geçmişi temizle</button><button id="clear-all-history" type="button" class="danger-soft">İnceleme bekleyenler dahil tümünü temizle</button></div></details></div><div id="recent-calls"></div><button id="more-calls" type="button" hidden>Daha fazla göster</button></section>
     </section>
     <section id="settings" class="settings-page" aria-labelledby="settings-heading" hidden>
-      <div class="section-heading"><h2 id="settings-heading">Ayarlar</h2><label class="theme-field" for="theme"><span>Tema</span><select id="theme" aria-label="Tema"><option value="system">Sistem</option><option value="light">Açık</option><option value="dark" selected>Koyu</option></select></label></div>
+      <div class="section-heading"><h2 id="settings-heading">Ayarlar</h2><div class="actions"><label class="theme-field" for="lang-select"><span>Dil</span><select id="lang-select" data-lang-select data-no-i18n aria-label="Language"><option value="en">English</option><option value="tr">Türkçe</option></select></label><label class="theme-field" for="theme"><span>Tema</span><select id="theme" aria-label="Tema"><option value="system">Sistem</option><option value="light">Açık</option><option value="dark" selected>Koyu</option></select></label></div></div>
       <details class="settings-section" open><summary>Uygulama ve güncellemeler</summary><div id="settings-updates" class="settings-body"></div></details>
       <div class="routes-toolbar">
         <h3>Bağlantı ve hesap ayarları</h3>

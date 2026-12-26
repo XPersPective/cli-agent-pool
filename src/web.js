@@ -304,6 +304,7 @@ export function browserUI(pool, management, { openLogin = openCliLogin, openUrl 
   const cookieSecret = createHmac('sha256', Buffer.from(management.token, 'hex')).update('cli-agent-pool-browser-cookie-v1').digest();
   const assets = new Map([
     ['/categories.js', ['text/javascript; charset=utf-8', readFileSync(new URL('../web/categories.js', import.meta.url))]],
+    ['/i18n.js', ['text/javascript; charset=utf-8', readFileSync(new URL('../web/i18n.js', import.meta.url))]],
     ['/capabilities.js', ['text/javascript; charset=utf-8', readFileSync(new URL('../web/capabilities.js', import.meta.url))]],
     ['/dialogs.js', ['text/javascript; charset=utf-8', readFileSync(new URL('../web/dialogs.js', import.meta.url))]],
     ['/', ['text/html; charset=utf-8', readFileSync(new URL('../web/index.html', import.meta.url))]],

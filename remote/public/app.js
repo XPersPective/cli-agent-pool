@@ -1,4 +1,5 @@
 import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatAccountQuotaGroups, formatObservedAgo, timingCard, timingSummary, durationLabel, lastChatTurn, chatSelection, sessionLabel, groupTasksByConversation } from '/pool-state.js';
+import { installDomTranslator, bindLangControls } from '/i18n.js';
 
 (() => {
   'use strict';
@@ -3059,6 +3060,8 @@ import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatA
   initDialogLightDismiss();
   initMobileBackNavigation();
   bindEvents();
+  installDomTranslator(document.body);
+  bindLangControls();
   updateSendButton();
   void refreshState(true);
   const wakeSync = () => {

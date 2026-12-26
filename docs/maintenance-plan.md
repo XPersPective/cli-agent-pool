@@ -4,12 +4,13 @@ Bu dosya projenin güncel durumunu ve bekleyen iş kuyruğunu tutar (Project Bra
 
 ## Güncel Durum
 
-- **Yayınlı sürüm:** `v2.43.0` (26 Aralık 2026) — yerel Pool (`127.0.0.1:43127`), Remote PWA (`127.0.0.1:43128`) ve GitHub Pages tanıtım sitesi (`https://xperspective.github.io/cli-agent-pool/`) güncel ve sağlıklı.
-- **Son doğrulama:** `npm test` **350/350** (0 başarısız), `npm run check` (`site/` dahil), `npm run secrets` (141 dosya, 0 bulgu), `npm audit` (0 açık), derin gizli anahtar/PII taraması (0 bulgu), `site/` masaüstü (`1440×900` Koyu/Açık) & mobil (`390×844`) görsel doğrulama.
+- **Yayınlı sürüm:** `v2.44.0` (26 Aralık 2026) — yerel Pool (`127.0.0.1:43127`), Remote PWA (`127.0.0.1:43128`) ve GitHub Pages tanıtım sitesi (`https://xperspective.github.io/cli-agent-pool/`) güncel, varsayılan İngilizce + canlı `EN / TR` iki dilli.
+- **Son doğrulama:** `npm test` **353/353** (0 başarısız — `test/i18n.test.js` dahil), `npm run check`, `npm run secrets` (143 dosya, 0 bulgu), `npm audit` (0 açık).
 - **Tek kaynak sözleşmeleri:**
   - Mimari & sınırlar: [docs/architecture.md](architecture.md), [docs/agent-api.md](agent-api.md), [docs/errors.md](errors.md), [skills/cli-agent-pool/SKILL.md](../skills/cli-agent-pool/SKILL.md)
   - UI tasarım sistemi: [PRODUCT.md](../PRODUCT.md), [DESIGN.md](../DESIGN.md), [web/tokens.css](../web/tokens.css) (Pool ve Remote tarafından `/tokens.css` olarak paylaşılır)
-  - Paylaşılan UI durum/efor/kota/oturum mantığı: [web/pool-state.js](../web/pool-state.js), [web/categories.js](../web/categories.js)
+  - Paylaşılan UI durum/efor/kota/oturum/yerelleştirme mantığı: [web/pool-state.js](../web/pool-state.js), [web/categories.js](../web/categories.js), [web/i18n.js](../web/i18n.js)
+- **`v2.44.0`:** Ana uygulama (**Pool Dashboard `web/`** ve **Remote PWA `remote/public/`**) ile tanıtım sitesi (`site/`) artık **varsayılan İngilizce (`en`) + canlı `EN / TR` iki dilli**. Paylaşılan XSS-güvenli `web/i18n.js` modülü `src/web.js` ve `remote/server.js` üzerinden `/i18n.js` olarak sunulur; kod, prompt, çıktı, model/rota ID ve e-postalar çevrilmeden korunur (`test/i18n.test.js`).
 - **`v2.43.0`:** Statik GitHub Pages tanıtım sitesi (`site/` + `.github/workflows/pages.yml` — `Mona Sans` + `IBM Plex Mono`, Koyu/Açık tema, `TR/EN` geçişi, 4 sekmeli etkileşimli konsol önizlemesi, canlı yönlendirme topolojisi, `MODEL_NOT_IN_POOL` test kutusu ve aranabilir 16+ adaptör kataloğu), `scripts/check.js` kapsamına `site/` eklenmesi, gereksiz boş `Microsoft/` klasörünün temizlenmesi ve derin gizlilik/anahtar denetimi.
 - **`v2.42.3`:** Birleşik Antigravity oturumunu yalnız CLI'nin kendi OAuth istemcisi yenileyebiliyor; Google Pool'un isteğine `unauthorized_client` diyor ve Pool girişten bir saat sonra hesabı yanlışlıkla "oturum yok" sayıyordu. Artık `agyLogin` bir kez `agy models` çalıştırır (model kullanmaz), CLI oturumu yeniler; yalnız CLI giriş isterse `auth_required` olur.
 - **`v2.42.2`:** Antigravity CLI 1.6 birleşik Google girişi oturumu `antigravity-oauth-token-unified` dosyasına ve `gemini:antigravity-unified` Windows kaydına yazıyor; Pool yalnız eski adı aradığı için başarılı giriş "oturum yok" görünüyor ve hesap eklenemiyordu. `src/agy-token.js` iki adı tek yerde tanır, en son yazılan geçerlidir (`test/agy-token.test.js`).

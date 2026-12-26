@@ -1,4 +1,5 @@
 import { categoriesOf, isCategoryId, removeCategory } from '/categories.js';
+import { installDomTranslator, bindLangControls } from '/i18n.js';
 import {
   timingCard, timingSummary, durationLabel, sessionLabel, groupTasksByConversation,
   memberships,
@@ -4212,6 +4213,9 @@ function fillOriginPlaceholders() {
   const origin = location.origin;
   for (const node of document.querySelectorAll('[data-origin]')) node.textContent = origin;
 }
+
+installDomTranslator(document.body);
+bindLangControls();
 
 void refresh().then(() => {
   fillOriginPlaceholders();

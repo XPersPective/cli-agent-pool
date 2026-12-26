@@ -442,6 +442,7 @@ export function createRemoteServer({
     ['/app.js', ['text/javascript; charset=utf-8', () => readFileSync(path.join(publicDir, 'app.js'))]],
     ['/pool-state.js', ['text/javascript; charset=utf-8', () => readFileSync(new URL('../web/pool-state.js', import.meta.url))]],
     ['/categories.js', ['text/javascript; charset=utf-8', () => readFileSync(new URL('../web/categories.js', import.meta.url))]],
+    ['/i18n.js', ['text/javascript; charset=utf-8', () => readFileSync(new URL('../web/i18n.js', import.meta.url))]],
     ['/manifest.webmanifest', ['application/manifest+json; charset=utf-8', () => readFileSync(path.join(publicDir, 'manifest.webmanifest'))]],
     ['/icon.svg', ['image/svg+xml; charset=utf-8', () => readFileSync(path.join(publicDir, 'icon.svg'))]],
   ]);

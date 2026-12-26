@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="tr">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -81,6 +81,7 @@
           </div>
         </div>
         <div class="topbar-right">
+          <button id="remote-lang-toggle" type="button" class="status-chip" data-lang-toggle data-no-i18n aria-label="Switch language">TR</button>
           <button id="quick-pool-btn" type="button" class="status-chip" title="CLI Agent Pool durumu ve kotalar">
             <span id="pool-dot" class="status-dot"></span>
             <span id="pool-chip-label">Pool</span>
@@ -291,6 +292,16 @@
               <button id="add-shared-folder-btn" type="button" class="btn btn-primary btn-sm"><svg class="svg-ic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg><span>Klasör Seç</span></button>
             </div>
             <div id="shared-folders-list" class="device-list"></div>
+          </div>
+
+          <!-- Language Card -->
+          <div class="panel-card">
+            <h3>Dil</h3>
+            <p class="muted">Varsayılan İngilizcedir; Türkçe ve İngilizce arasında anında geçiş yapabilirsiniz.</p>
+            <div class="segmented segmented-wide" role="group" aria-label="Language">
+              <button type="button" class="seg-btn" data-lang-btn="en" data-no-i18n>English</button>
+              <button type="button" class="seg-btn" data-lang-btn="tr" data-no-i18n>Türkçe</button>
+            </div>
           </div>
 
           <!-- Theme Card -->
