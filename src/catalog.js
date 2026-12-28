@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { PoolError } from './config.js';
-import { accountQuotaState, activeQuotaWindows, matchingQuotaWindows, cleanModelDisplayName, sortEfforts } from '../web/pool-state.js';
+import { accountQuotaState, activeQuotaWindows, matchingQuotaWindows, quotaApplies, cleanModelDisplayName, sortEfforts } from '../web/pool-state.js';
 
 const page = { limit: z.number().int().min(1).max(40).default(12), offset: z.number().int().min(0).max(100000).default(0) };
 const kind = z.enum(['text', 'read', 'write']).optional();
@@ -18,6 +18,15 @@ function windowResetMs(resetsAt) {
   return typeof resetsAt === 'number' ? (resetsAt < 1e12 ? resetsAt * 1000 : resetsAt) : Date.parse(resetsAt);
 }
 
+// API readers match scopes as plain text, where the family scope 'gemini' would also catch Argon and
+// models with their own bucket. They get the pooled model IDs that the window really measures.
+function reportedScopes(window, models) {
+  if (!window.models?.length) return {};
+  if (!window.models.includes('gemini')) return { models: window.models };
+  const covered = models.map(model => model.id).filter(id => quotaApplies(window, id));
+  return { models: [...new Set([...window.models.filter(scope => scope !== 'gemini'), ...covered])] };
+}
+
 // Cached per-connection status for quick agent checks; never invokes a CLI.
 export function quotaOverview(pool, input = {}) {
   const request = quotaOverviewSchema.parse(input);
@@ -29,6 +38,7 @@ export function quotaOverview(pool, input = {}) {
   const connections = routes.map(route => {
     const q = pool.store.quota(route.id);
     const duplicateOf = duplicateRoutes.get(route.id) || null;
+    const routeModels = models.filter(m => m.routeId === route.id);
     const windows = activeQuotaWindows(q?.windows, now).filter(w => Number.isFinite(w.remainingPercent));
     // Never misrepresent a single model's depleted window (e.g. Argon 0%) as the whole account's balance.
     const accountLevelWindows = q?.scope === 'model' ? windows.filter(w => !w.models?.length) : windows;
@@ -40,12 +50,12 @@ export function quotaOverview(pool, input = {}) {
     return { routeId: route.id, accountLabel: accountLabelOf(pool, route.id), adapter: route.adapter, billing: route.billing,
       ...(route.profile ? { account: route.profile } : {}), ...(q?.email || route.email ? { email: q?.email || route.email } : {}),
       ...(duplicateOf ? { duplicateOf, note: `Paylaşımlı oturum ${duplicateOf} ile aynı hesaba geçti; kopya modeller gizlendi. Ayarlar'dan izole profile geçin.` } : {}),
-      models: duplicateOf ? 0 : models.filter(m => m.routeId === route.id).length,
+      models: duplicateOf ? 0 : routeModels.length,
       status,
       ...(q?.scope ? { scope: q.scope } : {}),
       ...(tightest ? { remainingPercent: tightest.remainingPercent, resetsAt: tightest.resetsAt ?? null } : {}),
       ...(q ? { observedAt: q.observedAt, stale: Boolean(q.stale) || (now - Date.parse(q.observedAt) >= 60000) } : {}),
-      ...(request.routeId || request.includeWindows ? { windows: windows.map(w => ({ name: w.name, remainingPercent: w.remainingPercent, resetsAt: w.resetsAt ?? null, ...(w.models?.length ? { models: w.models } : {}), ...(w.excludeModels?.length ? { excludeModels: w.excludeModels } : {}) })) } : {}) };
+      ...(request.routeId || request.includeWindows ? { windows: windows.map(w => ({ name: w.name, remainingPercent: w.remainingPercent, resetsAt: w.resetsAt ?? null, ...reportedScopes(w, routeModels) })) } : {}) };
   });
   return { total: connections.length, connections, live: 'pool_get_quotas {routeId} or GET /api/quotas/<routeId>?live=1' };
 }

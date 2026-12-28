@@ -48,8 +48,8 @@ for (const [source, parse] of [['/usage', usage], ['Cloud Code', cloud]]) {
 test('the catalog reports Helium quota with remaining percent and reset time', () => {
   const route = { id: 'agy-local', adapter: 'agy', billing: 'subscription', enabled: true };
   const helium = fraction => {
-    const pool = { config: { routes: [route] }, pooledModels: () => [], store: { quota: () => ({ status: 'available', scope: 'model', observedAt: new Date().toISOString(), windows: usage([['Gemini Models', fraction], ['Gemini 4 Argon', 0.3]]) }) } };
-    assert.deepEqual(quotaOverview(pool, { includeWindows: true }).connections[0].windows[0].excludeModels, ['argon'], 'Remote matches the same way');
+    const pool = { config: { routes: [route] }, pooledModels: () => ['gemini-helium', 'gemini-4-argon'].map(id => ({ id, routeId: route.id, enabled: true })), store: { quota: () => ({ status: 'available', scope: 'model', observedAt: new Date().toISOString(), windows: usage([['Gemini Models', fraction], ['Gemini 4 Argon', 0.3]]) }) } };
+    assert.deepEqual(quotaOverview(pool, { includeWindows: true }).connections[0].windows.map(window => window.models), [['gemini-flash', 'gemini-pro', 'hydrogen', 'neon', 'gemini-helium'], ['gemini-4-argon']], 'plain-text readers never match Argon to the shared group');
     const { status, remainingPercent, resetsAt } = compactModel(pool, { id: 'gemini-helium', routeId: route.id }).quota;
     return { status, remainingPercent, resetsAt };
   };

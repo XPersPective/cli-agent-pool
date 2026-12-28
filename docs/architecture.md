@@ -64,7 +64,8 @@ kept in the owner snapshot and stripped from public API, MCP and task output. Ac
 `<Tool> — giriş yapılmamış hesap`); route ids never change. Quota windows map to models after
 stripping effort suffixes: direct scope match first, then a dash-boundary prefix match. The shared Antigravity Gemini
 group carries the `gemini` scope: it covers every Gemini model, including names released later,
-except Argon and the models listed in the window's `excludeModels` (metered in their own bucket).
+except Argon and the models listed in the window's `excludeModels` (metered in their own bucket). The quota
+overview reports the covered pooled model IDs in place of the family scope.
 
 ## Verified capabilities
 
