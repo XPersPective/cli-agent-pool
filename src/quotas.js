@@ -241,23 +241,42 @@ export function antigravityModelWindows(body) {
   return [...byModel.values()];
 }
 
+// 'gemini' is the family scope: it covers every Gemini model without a bucket of its own, so a
+// newly released name (Helium, ...) needs no change here. The rest are kept for API readers.
+const GEMINI_SCOPES = ['gemini-flash', 'gemini-pro', 'hydrogen', 'neon', 'gemini'];
+const CLAUDE_GPT_SCOPES = ['claude', 'gpt', 'opus', 'sonnet', 'haiku', 'fable'];
+
+// "Gemini 4 Argon" or "Gemini Xenon" is one model's own bucket; "Gemini Models" is the shared group.
+function ownGeminiBucket(name) {
+  const word = /^gemini\s+(?:\d[\d.]*\s+)?([a-z]+)$/i.exec(String(name || '').trim())?.[1].toLowerCase();
+  return word && !['model', 'models', 'family', 'quota', 'flash', 'pro'].includes(word) ? word : null;
+}
+
+// The shared Gemini group must not measure a model that the same report meters separately.
+function geminiExclusions(groups, models) {
+  if (!models?.includes('gemini')) return {};
+  const own = groups.map(group => ownGeminiBucket(group?.displayName || group?.name)).filter(Boolean);
+  return own.length ? { excludeModels: [...new Set(own)] } : {};
+}
+
 export function antigravityGroupWindows(body) {
-  return (body?.groups || []).flatMap(group => {
+  const groups = body?.groups || [];
+  return groups.flatMap(group => {
+    const own = ownGeminiBucket(group.displayName || group.name);
     const label = `${group.displayName || group.name || ''} ${group.description || ''}`.toLowerCase();
-    const explicit = [...label.matchAll(/gemini\s+(flash|pro)|\b(argon|hydrogen|neon|claude|opus|sonnet|haiku|fable|gpt)\b/g)].map(match => match[1] ? `gemini-${match[1]}` : match[2]);
+    const explicit = [...label.matchAll(/gemini\s+(flash|pro)|\b(argon|hydrogen|neon|helium|claude|opus|sonnet|haiku|fable|gpt)\b/g)].map(match => match[1] ? `gemini-${match[1]}` : match[2]);
     const expanded = [...explicit];
-    if (explicit.some(item => item === 'gemini-flash' || item === 'gemini-pro') && !explicit.includes('argon')) {
-      expanded.push('hydrogen', 'neon');
+    const sharedGemini = /^gemini(?:\s+models?)?$/i.test(String(group.displayName || group.name || '').trim());
+    if (sharedGemini || (explicit.some(item => item === 'gemini-flash' || item === 'gemini-pro') && !explicit.includes('argon'))) {
+      expanded.push(...GEMINI_SCOPES);
     }
-    if (explicit.some(item => ['claude', 'gpt', 'opus', 'sonnet', 'haiku', 'fable'].includes(item))) {
-      expanded.push('claude', 'gpt', 'opus', 'sonnet', 'haiku', 'fable');
-    }
-    const models = [...new Set(expanded.length ? expanded : label.match(/gemini|claude|gpt/g) || [])];
+    if (explicit.some(item => CLAUDE_GPT_SCOPES.includes(item))) expanded.push(...CLAUDE_GPT_SCOPES);
+    const models = own ? [own] : [...new Set(expanded.length ? expanded : label.match(/gemini|claude|gpt/g) || [])];
     return (group.buckets || []).flatMap(bucket => {
       const remaining = typeof bucket?.remainingFraction === 'number' ? percent(bucket.remainingFraction * 100) : null;
       if (remaining == null) return [];
       const minutes = bucket.window === '5h' ? 300 : bucket.window === 'weekly' ? 10_080 : null;
-      return [{ name: `${group.displayName || group.name || 'grup'}:${bucket.window || 'pencere'}`, remainingPercent: remaining, resetsAt: isoTime(bucket.resetTime), ...(minutes ? { windowMinutes: minutes } : {}), ...(models.length ? { models } : {}) }];
+      return [{ name: `${group.displayName || group.name || 'grup'}:${bucket.window || 'pencere'}`, remainingPercent: remaining, resetsAt: isoTime(bucket.resetTime), ...(minutes ? { windowMinutes: minutes } : {}), ...(models.length ? { models } : {}), ...geminiExclusions(groups, models) }];
     });
   });
 }
@@ -320,20 +339,21 @@ export async function antigravityQuota(home = homedir(), options = {}) {
 // separate Gemini 4 Argon bucket; the Cloud Code API below is the fallback.
 const AGY_GROUP_MODELS = [
   [/argon/i, ['gemini-4-argon']],
-  [/gemini/i, ['gemini-flash', 'gemini-pro', 'hydrogen', 'neon']],
-  [/claude|gpt/i, ['claude', 'gpt', 'opus', 'sonnet', 'haiku', 'fable']],
+  [/gemini/i, GEMINI_SCOPES],
+  [/claude|gpt/i, CLAUDE_GPT_SCOPES],
 ];
 export function agyUsageWindows(report) {
   const groups = report?.command?.data?.groups;
   if (!Array.isArray(groups)) return [];
   const windows = [];
   for (const group of groups) {
-    const models = AGY_GROUP_MODELS.find(([pattern]) => pattern.test(group?.name || ''))?.[1];
+    const isArgon = /argon/i.test(group?.name || '');
+    const own = isArgon ? null : ownGeminiBucket(group?.name);
+    const models = own ? [own] : AGY_GROUP_MODELS.find(([pattern]) => pattern.test(group?.name || ''))?.[1];
     for (const bucket of group?.buckets || []) {
       const fraction = Number(bucket?.remaining_fraction);
       if (!Number.isFinite(fraction)) continue;
       const kind = bucket.window === '5h' || bucket.window === 'weekly' ? bucket.window : null;
-      const isArgon = /argon/i.test(group.name || '');
       const resetsAt = typeof bucket.reset_time === 'number' ? isoTime(bucket.reset_time) : bucket.reset_time;
       windows.push({
         name: isArgon ? `${group.name}:${kind || bucket.window || 'limit'}` : `${group.name}:${kind || bucket.name}`,
@@ -341,6 +361,7 @@ export function agyUsageWindows(report) {
         ...(resetsAt ? { resetsAt } : {}),
         ...(kind ? { windowMinutes: kind === '5h' ? 300 : 10080 } : {}),
         ...(models ? { models } : {}),
+        ...geminiExclusions(groups, models),
       });
     }
   }
@@ -368,8 +389,6 @@ export function parseResetDurationMs(text) {
   return Number.isFinite(total) ? total : 0;
 }
 
-const CLAUDE_GPT_SCOPES = ['claude', 'gpt', 'opus', 'sonnet', 'haiku', 'fable'];
-const GEMINI_SCOPES = ['gemini-flash', 'gemini-pro', 'hydrogen', 'neon'];
 const PROVIDER_REJECTIONS = [
   { kind: 'third_party_5h', pattern: /\b5[- ]?(?:hour|h)\s+third[- ]party\s+(?:usage\s+)?(?:quota|limit)\s+reached\b/i, name: 'Üçüncü taraf 5 sa kotası', shortName: 'Üçüncü taraf 5 sa', fallbackMs: 5 * 3_600_000, family: 'claude' },
   { kind: 'third_party', pattern: /\bthird[- ]party\s+(?:usage\s+)?(?:quota|limit)\s+reached\b/i, name: 'Üçüncü taraf kotası', shortName: 'Üçüncü taraf', fallbackMs: 3_600_000, family: 'claude' },
@@ -380,7 +399,7 @@ function familyScopes(modelId) {
   const id = stripEffortSuffix(modelId);
   if (/claude|gpt|opus|sonnet|haiku|fable/.test(id)) return CLAUDE_GPT_SCOPES;
   if (/argon/.test(id)) return ['gemini-4-argon'];
-  if (/gemini|hydrogen|neon/.test(id)) return GEMINI_SCOPES;
+  if (/gemini|hydrogen|neon|helium/.test(id)) return GEMINI_SCOPES;
   return [];
 }
 

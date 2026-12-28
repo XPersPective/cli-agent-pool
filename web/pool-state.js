@@ -205,9 +205,19 @@ function scopeMatch(scopeRaw, cleanModel) {
   if (scope === 'gemini-flash' || scope === 'gemini-pro') {
     return cleanModel.includes('gemini') && cleanModel.includes(scope.slice(7)) ? 'direct' : null;
   }
+  // The shared Gemini group covers every Gemini model, including names released later. Argon is
+  // never measured by it: it has its own bucket, and without one its quota stays unknown.
+  if (scope === 'gemini') return cleanModel.includes('gemini') && !cleanModel.includes('argon') ? 'direct' : null;
   if (cleanModel.includes(scope)) return 'direct';
   if (scope.startsWith(`${cleanModel}-`)) return 'prefix';
   return null;
+}
+
+// excludeModels: models the provider meters in a bucket of their own next to a shared group.
+function windowMatch(window, cleanModel) {
+  if (window.excludeModels?.some(scope => cleanModel.includes(scope))) return null;
+  const kinds = window.models.map(scope => scopeMatch(scope, cleanModel));
+  return kinds.includes('direct') ? 'direct' : kinds.includes('prefix') ? 'prefix' : null;
 }
 
 export function matchingQuotaWindows(snapshot, modelId = '', now = Date.now()) {
@@ -217,9 +227,9 @@ export function matchingQuotaWindows(snapshot, modelId = '', now = Date.now()) {
   const general = [], direct = [], prefix = [];
   for (const window of active) {
     if (!Array.isArray(window?.models) || !window.models.length) { general.push(window); continue; }
-    const kinds = window.models.map(scope => scopeMatch(scope, cleanModel));
-    if (kinds.includes('direct')) direct.push(window);
-    else if (kinds.includes('prefix')) prefix.push(window);
+    const kind = windowMatch(window, cleanModel);
+    if (kind === 'direct') direct.push(window);
+    else if (kind === 'prefix') prefix.push(window);
   }
   // Group and exact windows keep priority; internal per-model IDs fill only uncovered models.
   const selected = new Set([...general, ...(direct.length ? direct : prefix)]);
@@ -658,7 +668,7 @@ export function normalizeDisplayMode(mode) {
 export function quotaApplies(window, modelId = '') {
   const cleanModel = stripEffortSuffix(modelId);
   if (!cleanModel || !Array.isArray(window?.models) || !window.models.length) return true;
-  return window.models.some(scope => scopeMatch(scope, cleanModel) !== null);
+  return windowMatch(window, cleanModel) !== null;
 }
 
 // The quota toggle must never claim a state the page does not have: without an

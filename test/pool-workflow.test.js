@@ -484,7 +484,8 @@ test('failed Codex quota control distinguishes missing login from an unknown quo
 
 test('Antigravity vendor quota groups never block or display unrelated model families',()=>{
  const windows=antigravityGroupWindows({groups:[{displayName:'Gemini',buckets:[{window:'5h',remainingFraction:0.96}]},{displayName:'Claude/GPT',buckets:[{window:'5h',remainingFraction:0},{window:'weekly',remainingFraction:0.5}]},{name:'Unknown',buckets:[{window:'5h',remainingFraction:null}]}]});
- assert.deepEqual(quotaWindows({windows},'gemini-4-argon-low').map(w=>w.remaining),[96]);
+ assert.deepEqual(quotaWindows({windows},'gemini-4-hydrogen-low').map(w=>w.remaining),[96]);
+ assert.deepEqual(quotaWindows({windows},'gemini-4-argon-low'),[],'Argon is measured only by its own bucket');
  assert.deepEqual(quotaWindows({windows},'claude-opus-5-5-high').map(w=>w.remaining),[0,50]);
  assert.deepEqual(quotaWindows({windows},'gpt-oss-120b-medium').map(w=>w.remaining),[0,50]);
  assert.equal(antigravityGroupWindows({groups:[{name:'Shared',buckets:[{window:'5h',remainingFraction:1.2}]}]})[0].remainingPercent,100);

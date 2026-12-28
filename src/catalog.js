@@ -45,7 +45,7 @@ export function quotaOverview(pool, input = {}) {
       ...(q?.scope ? { scope: q.scope } : {}),
       ...(tightest ? { remainingPercent: tightest.remainingPercent, resetsAt: tightest.resetsAt ?? null } : {}),
       ...(q ? { observedAt: q.observedAt, stale: Boolean(q.stale) || (now - Date.parse(q.observedAt) >= 60000) } : {}),
-      ...(request.routeId || request.includeWindows ? { windows: windows.map(w => ({ name: w.name, remainingPercent: w.remainingPercent, resetsAt: w.resetsAt ?? null, ...(w.models?.length ? { models: w.models } : {}) })) } : {}) };
+      ...(request.routeId || request.includeWindows ? { windows: windows.map(w => ({ name: w.name, remainingPercent: w.remainingPercent, resetsAt: w.resetsAt ?? null, ...(w.models?.length ? { models: w.models } : {}), ...(w.excludeModels?.length ? { excludeModels: w.excludeModels } : {}) })) } : {}) };
   });
   return { total: connections.length, connections, live: 'pool_get_quotas {routeId} or GET /api/quotas/<routeId>?live=1' };
 }

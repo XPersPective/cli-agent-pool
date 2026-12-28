@@ -62,7 +62,9 @@ until reset (`QUOTA_COOLDOWN`). Google account verification is `verification_req
 kept in the owner snapshot and stripped from public API, MCP and task output. Account identity is
 `accountLabel` (owner label, then known e-mail persisted in route config, else
 `<Tool> — giriş yapılmamış hesap`); route ids never change. Quota windows map to models after
-stripping effort suffixes: direct scope match first, then a dash-boundary prefix match.
+stripping effort suffixes: direct scope match first, then a dash-boundary prefix match. The shared Antigravity Gemini
+group carries the `gemini` scope: it covers every Gemini model, including names released later,
+except Argon and the models listed in the window's `excludeModels` (metered in their own bucket).
 
 ## Verified capabilities
 
