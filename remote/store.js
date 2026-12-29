@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { existsSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync, fsyncSync, closeSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 
 const MAX_RECENT_FOLDERS = 16;
@@ -25,6 +26,37 @@ function emptyState() {
     favoriteFolders: [],
     recentFolders: [],
     chats: [],
+  };
+}
+
+function sanitizeParsedState(parsed) {
+  const base = emptyState();
+  const cleanPaths = list => (Array.isArray(list) ? list : []).filter(p => typeof p === 'string' && p.trim() && p.trim() !== '[object Object]');
+  const cleanSession = s => (s && typeof s === 'object' && typeof s.sessionId === 'string' && s.sessionId.trim()
+    ? {
+        sessionId: s.sessionId.trim(),
+        routeId: typeof s.routeId === 'string' ? s.routeId : '',
+        modelId: typeof s.modelId === 'string' ? s.modelId : '',
+        adapter: typeof s.adapter === 'string' ? s.adapter : '',
+        group: typeof s.group === 'string' ? s.group : '',
+        workspace: (typeof s.workspace === 'string' && s.workspace.trim() !== '[object Object]') ? s.workspace.trim() : '',
+        updatedAt: typeof s.updatedAt === 'string' ? s.updatedAt : '',
+      }
+    : null);
+  const cleanChats = (Array.isArray(parsed?.chats) ? parsed.chats : []).map(c => ({
+    ...c,
+    workspace: (typeof c?.workspace === 'string' && c.workspace.trim() !== '[object Object]') ? c.workspace.trim() : '',
+    nativeSession: cleanSession(c?.nativeSession),
+  }));
+  return {
+    version: 1,
+    cookieKey: typeof parsed?.cookieKey === 'string' && /^[a-f0-9]{64}$/i.test(parsed.cookieKey) ? parsed.cookieKey : base.cookieKey,
+    devices: Array.isArray(parsed?.devices) ? parsed.devices : [],
+    sharedFolders: cleanPaths(parsed?.sharedFolders),
+    favoriteFolders: cleanPaths(parsed?.favoriteFolders),
+    recentFolders: cleanPaths(parsed?.recentFolders),
+    chats: cleanChats,
+    pendingTurns: Array.isArray(parsed?.pendingTurns) ? parsed.pendingTurns : [],
   };
 }
 
@@ -73,70 +105,98 @@ const LIVE_STATES = new Set(['queued', 'starting', 'running', 'cancelling']);
 export class RemoteStore {
   constructor(directory) {
     this.directory = directory;
-    this.file = path.join(directory, 'remote-state.json');
+    this.legacyFile = path.join(directory, 'remote-state.json');
+    this.file = path.join(directory, 'remote.sqlite');
     this.pendingWrite = null;
     this.dirty = false;
+    this.dirtyChatIds = new Set();
+    this.db = null;
     this.state = this.load();
   }
 
-  load() {
+  openDb() {
+    if (this.db) return this.db;
     mkdirSync(this.directory, { recursive: true, mode: 0o700 });
-    if (!existsSync(this.file)) {
-      const initial = emptyState();
-      this.writeState(initial);
-      return initial;
+    const db = new DatabaseSync(this.file);
+    db.exec(`
+      PRAGMA journal_mode = WAL;
+      PRAGMA synchronous = NORMAL;
+      PRAGMA busy_timeout = 5000;
+      CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS chats (id TEXT PRIMARY KEY, updated_at TEXT NOT NULL, data TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS idx_chats_updated ON chats(updated_at DESC);
+      CREATE TABLE IF NOT EXISTS pending_turns (chat_id TEXT PRIMARY KEY, data TEXT NOT NULL);
+    `);
+    this.db = db;
+    return db;
+  }
+
+  close() {
+    clearTimeout(this.pendingWrite);
+    this.pendingWrite = null;
+    if (this.db) {
+      try { this.db.close(); } catch { /* ignore */ }
+      this.db = null;
     }
-    try {
-      const parsed = JSON.parse(readFileSync(this.file, 'utf8'));
-      const base = emptyState();
-      const cleanPaths = list => (Array.isArray(list) ? list : []).filter(p => typeof p === 'string' && p.trim() && p.trim() !== '[object Object]');
-      const cleanSession = s => (s && typeof s === 'object' && typeof s.sessionId === 'string' && s.sessionId.trim()
-        ? {
-            sessionId: s.sessionId.trim(),
-            routeId: typeof s.routeId === 'string' ? s.routeId : '',
-            modelId: typeof s.modelId === 'string' ? s.modelId : '',
-            adapter: typeof s.adapter === 'string' ? s.adapter : '',
-            group: typeof s.group === 'string' ? s.group : '',
-            workspace: (typeof s.workspace === 'string' && s.workspace.trim() !== '[object Object]') ? s.workspace.trim() : '',
-            updatedAt: typeof s.updatedAt === 'string' ? s.updatedAt : '',
-          }
-        : null);
-      const cleanChats = (Array.isArray(parsed.chats) ? parsed.chats : []).map(c => ({
-        ...c,
-        workspace: (typeof c?.workspace === 'string' && c.workspace.trim() !== '[object Object]') ? c.workspace.trim() : '',
-        nativeSession: cleanSession(c?.nativeSession),
-      }));
-      return {
-        version: 1,
-        cookieKey: typeof parsed.cookieKey === 'string' && /^[a-f0-9]{64}$/i.test(parsed.cookieKey) ? parsed.cookieKey : base.cookieKey,
-        devices: Array.isArray(parsed.devices) ? parsed.devices : [],
-        sharedFolders: cleanPaths(parsed.sharedFolders),
-        favoriteFolders: cleanPaths(parsed.favoriteFolders),
-        recentFolders: cleanPaths(parsed.recentFolders),
-        chats: cleanChats,
-        pendingTurns: Array.isArray(parsed.pendingTurns) ? parsed.pendingTurns : [],
+  }
+
+  load() {
+    const db = this.openDb();
+    const metaRows = db.prepare('SELECT key, value FROM meta').all();
+    if (metaRows.length > 0) {
+      const meta = Object.fromEntries(metaRows.map(r => [r.key, r.value]));
+      const parseJson = (raw, fallback) => {
+        try { return JSON.parse(raw); } catch { return fallback; }
       };
-    } catch (error) {
-      if (error instanceof SyntaxError) {
-        try { renameSync(this.file, `${this.file}.corrupt.${Date.now()}`); } catch { /* ignore */ }
-        const fallback = emptyState();
-        this.writeState(fallback);
-        return fallback;
-      }
-      throw error;
+      return sanitizeParsedState({
+        version: 1,
+        cookieKey: meta.cookieKey,
+        sharedFolders: parseJson(meta.sharedFolders, []),
+        favoriteFolders: parseJson(meta.favoriteFolders, []),
+        recentFolders: parseJson(meta.recentFolders, []),
+        devices: db.prepare('SELECT data FROM devices').all().map(r => parseJson(r.data, null)).filter(Boolean),
+        chats: db.prepare('SELECT data FROM chats ORDER BY updated_at DESC').all().map(r => parseJson(r.data, null)).filter(Boolean),
+        pendingTurns: db.prepare('SELECT data FROM pending_turns').all().map(r => parseJson(r.data, null)).filter(Boolean),
+      });
     }
+
+    // Automatic zero-data-loss migration from legacy remote-state.json
+    if (existsSync(this.legacyFile)) {
+      let migrated;
+      try {
+        migrated = sanitizeParsedState(JSON.parse(readFileSync(this.legacyFile, 'utf8')));
+      } catch (error) {
+        if (error instanceof SyntaxError) {
+          try { renameSync(this.legacyFile, `${this.legacyFile}.corrupt.${Date.now()}`); } catch { /* ignore */ }
+          migrated = emptyState();
+        } else {
+          throw error;
+        }
+      }
+      this.writeState(migrated);
+      try { renameSync(this.legacyFile, `${this.legacyFile}.migrated`); } catch { /* ignore if already moved */ }
+      return migrated;
+    }
+
+    const initial = emptyState();
+    this.writeState(initial);
+    return initial;
   }
 
   // Live output changes a chat several times a second; one write per second is enough for it,
   // because the Pool keeps the task itself. Any other change still reaches the disk at once.
-  scheduleWrite(delayMs = LIVE_WRITE_DELAY_MS, retry = 0) {
+  scheduleWrite(delayMs = LIVE_WRITE_DELAY_MS, retry = 0, chatId = null) {
     this.dirty = true;
+    if (chatId) this.dirtyChatIds.add(chatId);
     if (this.pendingWrite) return;
     this.pendingWrite = setTimeout(() => {
       this.pendingWrite = null;
-      try { this.writeState(); }
-      catch {
-        if (retry < 2) this.scheduleWrite(LIVE_WRITE_DELAY_MS * (retry + 1), retry + 1);
+      const singleChatId = this.dirtyChatIds.size === 1 ? [...this.dirtyChatIds][0] : null;
+      try {
+        this.writeState(this.state, singleChatId ? { chatId: singleChatId } : undefined);
+      } catch {
+        if (retry < 2) this.scheduleWrite(LIVE_WRITE_DELAY_MS * (retry + 1), retry + 1, singleChatId);
         else process.emitWarning('Remote live state is still pending after three write attempts.');
       }
     }, delayMs);
@@ -146,34 +206,61 @@ export class RemoteStore {
   flush() {
     clearTimeout(this.pendingWrite);
     this.pendingWrite = null;
-    if (this.dirty) this.writeState();
+    if (this.dirty) {
+      const singleChatId = this.dirtyChatIds.size === 1 ? [...this.dirtyChatIds][0] : null;
+      this.writeState(this.state, singleChatId ? { chatId: singleChatId } : undefined);
+    }
   }
 
-  writeState(state = this.state) {
+  writeState(state = this.state, options = {}) {
     if (state === this.state) this.dirty = true;
-    mkdirSync(this.directory, { recursive: true, mode: 0o700 });
-    const tmp = `${this.file}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`;
-    let fd;
-    try {
-      fd = openSync(tmp, 'wx', 0o600);
-      writeFileSync(fd, JSON.stringify(state));
-      fsyncSync(fd);
-      closeSync(fd);
-      fd = undefined;
-      for (let attempt = 0; attempt < 4; attempt++) {
-        try {
-          renameSync(tmp, this.file);
+    const db = this.openDb();
+
+    // Fast O(1) incremental single-chat update when only one chat's messages changed
+    if (options?.chatId && state === this.state) {
+      const chat = state.chats.find(c => c.id === options.chatId);
+      if (chat) {
+        db.prepare('INSERT OR REPLACE INTO chats (id, updated_at, data) VALUES (?, ?, ?)')
+          .run(chat.id, chat.updatedAt || '', JSON.stringify(chat));
+        this.dirtyChatIds.delete(options.chatId);
+        if (this.dirtyChatIds.size === 0) {
           clearTimeout(this.pendingWrite);
           this.pendingWrite = null;
           this.dirty = false;
-          return;
-        } catch (err) {
-          if (attempt === 3 || !['EPERM', 'EBUSY', 'EACCES'].includes(err?.code)) throw err;
         }
+        return;
       }
-    } finally {
-      if (fd !== undefined) { try { closeSync(fd); } catch { /* ignore */ } }
-      if (existsSync(tmp)) { try { unlinkSync(tmp); } catch { /* ignore */ } }
+    }
+
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const upsertMeta = db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)');
+      upsertMeta.run('version', String(state.version || 1));
+      upsertMeta.run('cookieKey', String(state.cookieKey));
+      upsertMeta.run('sharedFolders', JSON.stringify(state.sharedFolders || []));
+      upsertMeta.run('favoriteFolders', JSON.stringify(state.favoriteFolders || []));
+      upsertMeta.run('recentFolders', JSON.stringify(state.recentFolders || []));
+
+      db.exec('DELETE FROM devices');
+      const insDevice = db.prepare('INSERT INTO devices (id, data) VALUES (?, ?)');
+      for (const dev of state.devices || []) insDevice.run(dev.id, JSON.stringify(dev));
+
+      db.exec('DELETE FROM chats');
+      const insChat = db.prepare('INSERT INTO chats (id, updated_at, data) VALUES (?, ?, ?)');
+      for (const chat of state.chats || []) insChat.run(chat.id, chat.updatedAt || '', JSON.stringify(chat));
+
+      db.exec('DELETE FROM pending_turns');
+      const insTurn = db.prepare('INSERT INTO pending_turns (chat_id, data) VALUES (?, ?)');
+      for (const turn of state.pendingTurns || []) insTurn.run(turn.chatId, JSON.stringify(turn));
+
+      db.exec('COMMIT');
+      clearTimeout(this.pendingWrite);
+      this.pendingWrite = null;
+      this.dirty = false;
+      this.dirtyChatIds.clear();
+    } catch (err) {
+      try { db.exec('ROLLBACK'); } catch { /* ignore */ }
+      throw err;
     }
   }
 
@@ -199,7 +286,6 @@ export class RemoteStore {
       expiresAt,
     });
     if (this.state.devices.length > 30) {
-      // Preserve the oldest owner device at index 0 while trimming excess devices.
       this.state.devices = [this.state.devices[0], ...this.state.devices.slice(-29)];
     }
     this.writeState();
@@ -307,7 +393,7 @@ export class RemoteStore {
     };
     this.state.chats.unshift(chat);
     if (chat.workspace) this.recordRecentFolder(chat.workspace);
-    else this.writeState();
+    else this.writeState(this.state, { chatId: chat.id });
     return chat;
   }
 
@@ -324,7 +410,7 @@ export class RemoteStore {
       if (chat.workspace) this.recordRecentFolder(chat.workspace);
     }
     chat.updatedAt = new Date().toISOString();
-    this.writeState();
+    this.writeState(this.state, { chatId });
     return chat;
   }
 
@@ -359,7 +445,7 @@ export class RemoteStore {
     if (shouldPromote) chat.nativeSession = nextSession;
     if (changedMsg || changedChat) {
       chat.updatedAt = new Date().toISOString();
-      this.writeState();
+      this.writeState(this.state, { chatId });
     }
     return chat.nativeSession;
   }
@@ -370,7 +456,7 @@ export class RemoteStore {
     if (onlyIfSessionId && chat.nativeSession.sessionId !== onlyIfSessionId) return false;
     chat.nativeSession = null;
     chat.updatedAt = new Date().toISOString();
-    this.writeState();
+    this.writeState(this.state, { chatId });
     return true;
   }
 
@@ -410,8 +496,15 @@ export class RemoteStore {
       next.title = String(user.text || '').replace(/\s+/g, ' ').trim().slice(0, 52) || chat.title;
     }
     if (assistant.sessionId) {
-      next.nativeSession = { sessionId: assistant.sessionId, routeId: assistant.routeId, modelId: assistant.modelId,
-        adapter: assistant.adapter || '', group: assistant.group || '', workspace, updatedAt: now };
+      next.nativeSession = {
+        sessionId: assistant.sessionId,
+        routeId: assistant.routeId,
+        modelId: assistant.modelId,
+        adapter: assistant.adapter || '',
+        group: assistant.group || '',
+        workspace,
+        updatedAt: now,
+      };
     } else if (workspace !== chat.workspace || !assistant.resumedSession) {
       next.nativeSession = null;
     }
@@ -436,7 +529,7 @@ export class RemoteStore {
       chat.title = String(entry.text || 'Yeni sohbet').replace(/\s+/g, ' ').trim().slice(0, 52) || 'Yeni sohbet';
     }
     chat.updatedAt = now;
-    this.writeState();
+    this.writeState(this.state, { chatId });
     return entry;
   }
 
@@ -447,8 +540,8 @@ export class RemoteStore {
     if (!msg) return null;
     Object.assign(msg, patch);
     chat.updatedAt = new Date().toISOString();
-    if (LIVE_STATES.has(msg.state)) this.scheduleWrite();
-    else this.writeState();
+    if (LIVE_STATES.has(msg.state)) this.scheduleWrite(LIVE_WRITE_DELAY_MS, 0, chatId);
+    else this.writeState(this.state, { chatId });
     return msg;
   }
 }

@@ -1,16 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-
-const remoteApp = readFileSync(new URL('../remote/public/app.js', import.meta.url), 'utf8');
-const fnMatch = /^export function remoteSendBlock\([\s\S]+?^}/m.exec(remoteApp);
-assert.ok(fnMatch, 'remote/public/app.js exports remoteSendBlock');
-const remoteSendBlock = vm.runInNewContext(`${fnMatch[0].replace(/^export /, '')}\nremoteSendBlock`, {});
+import { remoteSendBlock } from '../remote/public/send-policy.js';
 
 const baseState = () => ({
   availability: 'ready',
-  poolHealth: { status: 'ok', version: '2.44.4', models: 1, connections: 1, active: 0 },
+  poolHealth: { status: 'ok', version: '2.46.0', models: 1, connections: 1, active: 0 },
   poolsLoaded: true,
   pools: [
     {

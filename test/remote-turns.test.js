@@ -9,7 +9,11 @@ import { turnJournal } from '../remote/turn-journal.js';
 
 async function interrupt(t) {
   const directory = mkdtempSync(path.join(tmpdir(), 'remote-turns-'));
-  t.after(() => rmSync(directory, { recursive: true, force: true, maxRetries: 4 }));
+  let next = null;
+  t.after(() => {
+    try { next?.close(); } catch { /* ignore */ }
+    rmSync(directory, { recursive: true, force: true, maxRetries: 4 });
+  });
   const store = new RemoteStore(directory);
   const chat = store.createChat({});
   const request = { prompt: 'fixture', idempotencyKey: 'first-key' };
@@ -20,7 +24,8 @@ async function interrupt(t) {
     user: { role: 'user', text: request.prompt },
     context: { requestKey: prepared.requestKey, requestDigest: prepared.requestDigest },
   }, request), /disconnected/);
-  const next = new RemoteStore(directory);
+  store.close();
+  next = new RemoteStore(directory);
   return { store: next, chat: next.getChat(chat.id), request, originalKey: prepared.key };
 }
 

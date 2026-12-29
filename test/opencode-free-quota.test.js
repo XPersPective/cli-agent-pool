@@ -228,11 +228,15 @@ test('Remote joins live task updates into one write and stores the final state a
   assert.equal(writes, 0);
   store.flush();
   assert.equal(writes, 1);
-  const saved = () => JSON.parse(readFileSync(path.join(dir, 'remote-state.json'), 'utf8')).chats[0].messages[0];
+  const saved = () => {
+    const reopened = new RemoteStore(dir);
+    try { return reopened.getChat(chat.id).messages[0]; } finally { reopened.close(); }
+  };
   assert.equal(saved().result, 'part 19');
   store.updateTaskMessage(chat.id, 'task', { state: 'succeeded', result: 'done' });
   assert.equal(writes, 2);
   assert.equal(saved().result, 'done');
   store.flush();
   assert.equal(writes, 2, 'nothing is left to write');
+  store.close();
 });

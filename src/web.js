@@ -309,8 +309,11 @@ export function browserUI(pool, management, { openLogin = openCliLogin, openUrl 
     ['/dialogs.js', ['text/javascript; charset=utf-8', readFileSync(new URL('../web/dialogs.js', import.meta.url))]],
     ['/', ['text/html; charset=utf-8', readFileSync(new URL('../web/index.html', import.meta.url))]],
     ['/pool-state.js', ['text/javascript; charset=utf-8', readFileSync(new URL('../web/pool-state.js', import.meta.url))]],
+    ['/ui-catalog.js', ['text/javascript; charset=utf-8', readFileSync(new URL('../web/ui-catalog.js', import.meta.url))]],
+    ['/view-focus.js', ['text/javascript; charset=utf-8', readFileSync(new URL('../web/view-focus.js', import.meta.url))]],
     ['/app.js', ['text/javascript; charset=utf-8', readFileSync(new URL('../web/app.js', import.meta.url))]],
     ['/tokens.css', ['text/css; charset=utf-8', readFileSync(new URL('../web/tokens.css', import.meta.url))]],
+    ['/ui-catalog.css', ['text/css; charset=utf-8', readFileSync(new URL('../web/ui-catalog.css', import.meta.url))]],
     ['/style.css', ['text/css; charset=utf-8', readFileSync(new URL('../web/style.css', import.meta.url))]],
   ]);
   const equal = (a, b) => typeof a === 'string' && typeof b === 'string' && Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b));

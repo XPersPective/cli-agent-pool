@@ -1,5 +1,7 @@
 import { categoriesOf, isCategoryId, removeCategory } from '/categories.js';
-import { installDomTranslator, bindLangControls } from '/i18n.js';
+import { installDomTranslator, bindLangControls, getLang } from '/i18n.js';
+import { getViewFocus, handlePageTabKeys, apiSettingsErrors, setApiFieldError } from '/view-focus.js';
+import { loadUiCatalogPrefs, saveUiCatalogPrefs, applyUiCatalogPrefs, renderUiCatalogPreview } from '/ui-catalog.js';
 import {
   quotaLevel, timingCard, timingSummary, durationLabel, sessionLabel, groupTasksByConversation,
   memberships,
@@ -361,12 +363,35 @@ function applyTheme() {
   const theme = ['light', 'dark', 'system'].includes($('theme').value) ? $('theme').value : 'dark';
   document.documentElement.dataset.theme = theme;
   document.documentElement.style.colorScheme = theme === 'system' ? 'light dark' : theme;
+  applyUiCatalogPrefs(loadUiCatalogPrefs());
 }
 applyTheme();
 $('theme').addEventListener('change', () => {
   applyTheme();
   try { localStorage.setItem('pool-theme-v2', $('theme').value); } catch { /* Current-page theme still works. */ }
 });
+
+function syncUiCatalogControls() {
+  const prefs = applyUiCatalogPrefs(loadUiCatalogPrefs());
+  if ($('ui-palette')) $('ui-palette').value = prefs.palette;
+  if ($('ui-card-variant')) $('ui-card-variant').value = prefs.cardVariant;
+  if ($('ui-layout-variant')) $('ui-layout-variant').value = prefs.layoutVariant;
+  if (prefs.cardVariant === 'mini' && displayMode !== 'mini') displayMode = 'mini';
+  else if (prefs.cardVariant !== 'mini' && displayMode === 'mini') displayMode = 'detailed';
+}
+syncUiCatalogControls();
+$('ui-palette')?.addEventListener('change', () => {
+  applyUiCatalogPrefs(saveUiCatalogPrefs({ palette: $('ui-palette').value }));
+});
+$('ui-card-variant')?.addEventListener('change', () => {
+  const variant = $('ui-card-variant').value;
+  applyUiCatalogPrefs(saveUiCatalogPrefs({ cardVariant: variant }));
+  setDisplayMode(variant === 'mini' ? 'mini' : 'detailed');
+});
+$('ui-layout-variant')?.addEventListener('change', () => {
+  applyUiCatalogPrefs(saveUiCatalogPrefs({ layoutVariant: $('ui-layout-variant').value }));
+});
+renderUiCatalogPreview($('ui-catalog-preview'));
 
 function updateSave() {
   $('save-pool').hidden = !poolDirty;
@@ -1547,27 +1572,6 @@ function renderSettingsSubscriptionPane(route, sub, email, issue) {
 
 // Bir liste yeniden kurulurken sayfa kaydırma konumu, odak ve açık paneller korunur;
 // kullanıcı yerini kaybetmez.
-const viewControls = 'button, input, select, textarea, a[href], summary, [tabindex]';
-function getViewFocus(active) {
-  const owner = active?.closest('[data-view-key]');
-  const scope = (owner?.parentElement || active?.parentElement)?.closest('[id]');
-  const controlType = node => [node.tagName, node.type, [...node.classList].filter(name => name !== 'selected').join(' ')].join(':');
-  const matchingControls = row => [...row.querySelectorAll(viewControls)].filter(node => controlType(node) === controlType(active));
-  const controlIndex = owner && owner !== active ? matchingControls(owner).indexOf(active) : -1;
-  const label = active?.getAttribute('aria-label');
-
-  return () => {
-    if (!active || active.isConnected) return;
-    const root = scope && $(scope.id);
-    const row = owner && root && [...root.querySelectorAll('[data-view-key]')].find(node => node.dataset.viewKey === owner.dataset.viewKey);
-    const replacement = active.id ? $(active.id)
-      : row ? (owner === active ? row : matchingControls(row)[controlIndex] || row.querySelector('.model-select'))
-      : !owner && label && root ? [...root.querySelectorAll(viewControls)].find(node => node.getAttribute('aria-label') === label)
-      : null;
-    replacement?.focus({ preventScroll: true });
-  };
-}
-
 function withStableView(render) {
   const scrollY = window.scrollY;
   const scrollContainers = ['pool-panel', 'settings', 'calls-panel', 'group-summary'].map(id => [id, $(id)?.scrollTop || 0, $(id)?.scrollLeft || 0]);
@@ -1915,31 +1919,6 @@ const apiProviderPresets = Object.freeze({
 });
 
 const apiFieldIds = ['api-id', 'api-base-url', 'api-key', 'api-provider-confirm', 'api-models'];
-function setApiFieldError(id, message = '') {
-  const field = $(id);
-  const messageId = `${id}-error`;
-  const error = $(messageId);
-  error.textContent = message;
-  error.hidden = !message;
-  if (message) {
-    field.setAttribute('aria-invalid', 'true');
-    field.setAttribute('aria-describedby', messageId);
-  } else {
-    field.removeAttribute('aria-invalid');
-    field.removeAttribute('aria-describedby');
-  }
-}
-
-function apiSettingsErrors({ id, baseUrl, modelNames, preset, apiKey, confirmed }, routes) {
-  const errors = {};
-  if (!/^[a-zA-Z0-9_-]+$/.test(id)) errors['api-id'] = 'Bağlantı kimliği yalnızca harf, rakam, tire ve alt çizgi içermelidir.';
-  else if (routes.some(route => route.id === id)) errors['api-id'] = 'Bu bağlantı kimliği zaten tanımlı.';
-  if (!baseUrl) errors['api-base-url'] = 'API Base URL girin.';
-  if (preset && !apiKey) errors['api-key'] = 'API anahtarını girin.';
-  if (preset && !confirmed) errors['api-provider-confirm'] = 'Devam etmek için plan türünü onaylayın.';
-  if (!modelNames.length) errors['api-models'] = 'En az bir model kimliği girin.';
-  return errors;
-}
 
 function updateApiPreset() {
   const preset = apiProviderPresets[$('api-provider-preset').value];
@@ -2073,20 +2052,6 @@ function switchPage(page) {
 document.querySelector('.skip').addEventListener('click', () => { switchPage('pool'); $('toggle-pool').focus(); });
 $('pool-tab').addEventListener('click', () => switchPage('pool'));
 $('calls-tab').addEventListener('click', () => switchPage('calls'));
-function handlePageTabKeys(event) {
-  const tabs = [...event.currentTarget.querySelectorAll('[role=tab]')];
-  const index = tabs.indexOf(event.target);
-  if (index === -1) return;
-  let next;
-  if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
-  else if (event.key === 'ArrowLeft') next = (index + tabs.length - 1) % tabs.length;
-  else if (event.key === 'Home') next = 0;
-  else if (event.key === 'End') next = tabs.length - 1;
-  else return;
-  event.preventDefault();
-  tabs[next].focus();
-  tabs[next].click();
-}
 document.querySelector('.main-tabs').addEventListener('keydown', handlePageTabKeys);
 $('pool-more-filters').addEventListener('click', event => {
   const toggle = event.currentTarget;
@@ -2118,6 +2083,13 @@ function updateDisplayModeUI() {
 function setDisplayMode(mode) {
   displayMode = normalizeDisplayMode(mode);
   expandedMiniCards.clear();
+  const prefs = loadUiCatalogPrefs();
+  if (displayMode === 'mini' && prefs.cardVariant !== 'mini') {
+    applyUiCatalogPrefs(saveUiCatalogPrefs({ cardVariant: 'mini' }));
+  } else if (displayMode === 'detailed' && prefs.cardVariant === 'mini') {
+    applyUiCatalogPrefs(saveUiCatalogPrefs({ cardVariant: 'detailed' }));
+  }
+  if ($('ui-card-variant')) $('ui-card-variant').value = loadUiCatalogPrefs().cardVariant;
   updateDisplayModeUI();
   rememberView();
   renderPool();
@@ -2181,7 +2153,7 @@ function formatResetShort(resetsAt) {
   if (resetsAt == null || resetsAt === '') return '';
   const ms = typeof resetsAt === 'number' && resetsAt < 1e12 ? resetsAt * 1000 : Date.parse(resetsAt);
   if (!Number.isFinite(ms)) return '';
-  return new Date(ms).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return new Date(ms).toLocaleString(getLang() === 'en' ? 'en-US' : 'tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
 function formatResetLabel(resetsAt) {
@@ -2208,9 +2180,11 @@ function compactQuotaPills(q, modelId = '', error = '', issue = null, billing) {
   if (items.length) {
     for (const item of items) {
       const pill = element('span', null, `quota-pill level-${item.level}`);
+      const resetShort = formatResetShort(item.resetsAt);
       pill.append(
         element('span', item.label, 'quota-pill-period'),
         element('span', `%${item.remaining}`, 'quota-pill-pct'),
+        ...(resetShort ? [element('span', `↻ ${resetShort}`, 'quota-pill-reset')] : []),
       );
       const resetText = formatResetLabel(item.resetsAt);
       pill.title = `${item.fullLabel || item.name}: %${item.remaining} kalan${resetText ? ` · ${resetText}` : ''}`;

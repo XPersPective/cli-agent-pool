@@ -45,8 +45,9 @@ test('qr.js encodes pairing URLs into valid square QR matrix and SVG', () => {
 
 test('RemoteStore manages device cookies, revocation, folders, and compact context', () => {
   const dir = makeTempDir();
+  let store = null;
   try {
-    const store = new RemoteStore(dir);
+    store = new RemoteStore(dir);
     const paired = store.pairDevice('Pixel 9');
     assert.ok(paired.cookieValue.includes('.'));
     const verified = store.verifyCookie(paired.cookieValue);
@@ -89,6 +90,7 @@ test('RemoteStore manages device cookies, revocation, folders, and compact conte
     assert.ok(withContext.endsWith('[Güncel istek]\nYeni görev'));
     assert.ok(withContext.length <= 3400);
   } finally {
+    store?.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });

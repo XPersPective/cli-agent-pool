@@ -139,12 +139,15 @@ export function createRemoteServer({
   const staticFiles = new Map([
     ['/', ['text/html; charset=utf-8', () => readFileSync(path.join(publicDir, 'index.html'))]],
     ['/tokens.css', ['text/css; charset=utf-8', () => readFileSync(new URL('../web/tokens.css', import.meta.url))]],
+    ['/ui-catalog.css', ['text/css; charset=utf-8', () => readFileSync(new URL('../web/ui-catalog.css', import.meta.url))]],
     ['/style.css', ['text/css; charset=utf-8', () => readFileSync(path.join(publicDir, 'style.css'))]],
     ['/theme-init.js', ['text/javascript; charset=utf-8', () => readFileSync(path.join(publicDir, 'theme-init.js'))]],
     ['/redeem.js', ['text/javascript; charset=utf-8', () => readFileSync(path.join(publicDir, 'redeem.js'))]],
+    ['/send-policy.js', ['text/javascript; charset=utf-8', () => readFileSync(path.join(publicDir, 'send-policy.js'))]],
     ['/app.js', ['text/javascript; charset=utf-8', () => readFileSync(path.join(publicDir, 'app.js'))]],
     ['/chat-drafts.js', ['text/javascript; charset=utf-8', () => readFileSync(path.join(publicDir, 'chat-drafts.js'))]],
     ['/pool-state.js', ['text/javascript; charset=utf-8', () => readFileSync(new URL('../web/pool-state.js', import.meta.url))]],
+    ['/ui-catalog.js', ['text/javascript; charset=utf-8', () => readFileSync(new URL('../web/ui-catalog.js', import.meta.url))]],
     ['/categories.js', ['text/javascript; charset=utf-8', () => readFileSync(new URL('../web/categories.js', import.meta.url))]],
     ['/i18n.js', ['text/javascript; charset=utf-8', () => readFileSync(new URL('../web/i18n.js', import.meta.url))]],
     ['/manifest.webmanifest', ['application/manifest+json; charset=utf-8', () => readFileSync(path.join(publicDir, 'manifest.webmanifest'))]],
@@ -1279,6 +1282,7 @@ export function createRemoteServer({
     })));
     servers.clear();
     remoteStore.flush();
+    remoteStore.close?.();
   };
 
   return {

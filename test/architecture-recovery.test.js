@@ -278,7 +278,12 @@ test('R01 • after an interrupted message commit retry reconnects the original 
     assert.equal((await next.send('changed')).ok, false);
     assert.equal(submits, 1);
     assert.equal(store.getChat(chat.id).messages.length, 2);
-    assert.equal(new RemoteStore(directory).getChat(chat.id).messages.length, 2);
+    const verifyStore = new RemoteStore(directory);
+    try {
+      assert.equal(verifyStore.getChat(chat.id).messages.length, 2);
+    } finally {
+      verifyStore.close();
+    }
     assert.ok(!store.pendingTurn(chat.id));
   } finally {
     await next.remote.close();
@@ -309,7 +314,13 @@ test('R02 • flush retries a failed scheduled live write', async (t) => {
   }
   s.writeState = orig;
   s.flush();
-  assert.equal(new RemoteStore(dir).getChat(chat.id).messages[0].state, 'running');
+  s.close();
+  const reopened = new RemoteStore(dir);
+  try {
+    assert.equal(reopened.getChat(chat.id).messages[0].state, 'running');
+  } finally {
+    reopened.close();
+  }
 });
 
 test('C01 • stdin RPC recognizes the task recovery and follow-up names', async () => {

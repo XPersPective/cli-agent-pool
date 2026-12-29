@@ -1,0 +1,267 @@
+/* ============================================================================
+   CLI Agent Pool — Single-Source UI Element & Theme Catalog
+   Shared by Pool Dashboard (web/) and Companion Remote PWA (remote/public/).
+   Edit any palette, dropdown/menu surface, card variation, or layout variation
+   here once and both clients update together.
+   ============================================================================ */
+
+@layer reset, tokens, base, layout, components, utilities;
+
+@layer tokens {
+  :root {
+    /* Centralized Dropdown / Select / Popover Menu Catalog Tokens */
+    --menu-bg: var(--surface);
+    --menu-surface: var(--raised);
+    --menu-border: var(--border-strong);
+    --menu-text: var(--text);
+    --menu-muted: var(--muted);
+    --menu-hover-bg: var(--accent-soft);
+    --menu-hover-text: var(--text);
+    --menu-shadow: var(--shadow-md);
+    --select-option-bg: var(--surface);
+    --select-option-text: var(--text);
+
+    /* Model Card Catalog Tokens */
+    --card-pad-y: 12px;
+    --card-pad-x: 14px;
+    --card-gap: 8px;
+    --card-radius: var(--r-md);
+    --card-grid-min: 300px;
+  }
+
+  /* -------------------------------------------------------------------------
+     PALETTE CATALOG (data-palette on <html>; works with light / dark / system)
+     1. studio (default): Obsidian Slate / Cool Alabaster (canonical DESIGN.md)
+     2. sage: Adaçayı & Keten (soft warm daylight + deep pine dark)
+     3. carbon: Nordik Karbon & Bakır (warm neutral charcoal + crisp mist)
+     ------------------------------------------------------------------------- */
+  :root[data-palette="sage"] {
+    --c-bg-l: #f4f2ec;            --c-bg-d: #101513;
+    --c-bg2-l: #ebe8df;           --c-bg2-d: #151c19;
+    --c-surface-l: #fcfbf8;       --c-surface-d: #19221e;
+    --c-raised-l: #f6f4ee;        --c-raised-d: #202b26;
+    --c-sunken-l: #ece9e0;        --c-sunken-d: #121916;
+    --c-text-l: #1d2521;          --c-text-d: #edf3ef;
+    --c-muted-l: #47554e;         --c-muted-d: #a6b8ae;
+    --c-border-l: #dcd8cc;        --c-border-d: #283630;
+    --c-border-strong-l: #9a9484; --c-border-strong-d: #3e5249;
+
+    --c-accent-l: #186452;        --c-accent-d: #6bd4b1;
+    --c-accent-solid-l: #1b6e5a;  --c-accent-solid-d: #237f67;
+    --c-accent-hover-l: #145445;  --c-accent-hover-d: #1c6a55;
+    --c-accent-text-l: #ffffff;   --c-accent-text-d: #ffffff;
+
+    --c-success-l: #116642;       --c-success-d: #5cd8a2;
+    --c-warning-l: #8a4b04;       --c-warning-d: #f1be64;
+    --c-danger-l: #a52430;        --c-danger-d: #ff9c9c;
+    --c-info-l: #12588c;          --c-info-d: #7fc7f5;
+  }
+
+  :root[data-palette="carbon"] {
+    --c-bg-l: #f2f3f6;            --c-bg-d: #121316;
+    --c-bg2-l: #e7e9ef;           --c-bg2-d: #17181d;
+    --c-surface-l: #ffffff;       --c-surface-d: #1b1d23;
+    --c-raised-l: #f7f8fa;        --c-raised-d: #22252d;
+    --c-sunken-l: #ecedf2;        --c-sunken-d: #14151a;
+    --c-text-l: #15171d;          --c-text-d: #f0f2f6;
+    --c-muted-l: #474d5c;         --c-muted-d: #aab2c2;
+    --c-border-l: #d8dce4;        --c-border-d: #2a2e38;
+    --c-border-strong-l: #8e96a6; --c-border-strong-d: #414756;
+
+    --c-accent-l: #964f16;        --c-accent-d: #e8b07b;
+    --c-accent-solid-l: #9c5318;  --c-accent-solid-d: #9e5418;
+    --c-accent-hover-l: #7f4212;  --c-accent-hover-d: #844512;
+    --c-accent-text-l: #ffffff;   --c-accent-text-d: #ffffff;
+
+    --c-success-l: #0a6842;       --c-success-d: #4ad49a;
+    --c-warning-l: #8a4900;       --c-warning-d: #f2bc5e;
+    --c-danger-l: #a81c2b;        --c-danger-d: #ff9898;
+    --c-info-l: #1559a6;          --c-info-d: #85b8ff;
+  }
+}
+
+@layer components {
+  /* -------------------------------------------------------------------------
+     UNIFIED DROPDOWN / SELECT / MENU CATALOG (Pool + Remote)
+     Fixes native option & dropdown popover backgrounds in every theme.
+     ------------------------------------------------------------------------- */
+  select {
+    background-color: var(--menu-surface);
+    color: var(--menu-text);
+    border-color: var(--menu-border);
+  }
+  select option,
+  select optgroup {
+    background-color: var(--select-option-bg);
+    color: var(--select-option-text);
+  }
+  .history-actions[open] > .actions,
+  .dropdown-menu,
+  .menu-panel {
+    background: var(--menu-bg);
+    color: var(--menu-text);
+    border: 1px solid var(--menu-border);
+    box-shadow: var(--menu-shadow);
+    border-radius: var(--r-md);
+  }
+
+  /* -------------------------------------------------------------------------
+     QUOTA PILL RESET TIME (Visible even in Mini / Compact cards)
+     ------------------------------------------------------------------------- */
+  .quota-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: nowrap;
+  }
+  .quota-pill-reset {
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* -------------------------------------------------------------------------
+     MODEL CARD VARIATIONS (data-card-variant: detailed | compact | mini | row)
+     ------------------------------------------------------------------------- */
+  :root[data-card-variant="compact"] {
+    --card-pad-y: 9px;
+    --card-pad-x: 12px;
+    --card-gap: 5px;
+    --card-grid-min: 280px;
+  }
+  :root[data-card-variant="compact"] .model-card {
+    padding: var(--card-pad-y) var(--card-pad-x);
+    gap: var(--card-gap);
+  }
+  :root[data-card-variant="compact"] .model-card .quota-stamp,
+  :root[data-card-variant="compact"] .model-card .quota-note {
+    display: none;
+  }
+  :root[data-card-variant="compact"] .pool-mgmt-row {
+    padding: 8px 11px;
+    gap: 6px;
+  }
+
+  /* Row / Table Variation on wide viewports (auto-stacks on mobile) */
+  @media (min-width: 960px) {
+    :root[data-card-variant="row"] #pool-members,
+    :root[data-card-variant="row"] #pool-models,
+    :root[data-card-variant="row"] #hidden-models {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 6px;
+    }
+    :root[data-card-variant="row"] .model-card:not(.is-mini-expanded) {
+      display: grid;
+      grid-template-columns: minmax(220px, 1.4fr) minmax(190px, 1.15fr) auto;
+      align-items: center;
+      gap: 12px;
+      padding: 9px 14px;
+    }
+    :root[data-card-variant="row"] .model-card .model-footer,
+    :root[data-card-variant="row"] .model-card .model-actions {
+      margin-top: 0;
+      padding-top: 0;
+      border-top: 0;
+    }
+  }
+
+  /* -------------------------------------------------------------------------
+     LAYOUT VARIATIONS (data-layout-variant: standard | focused | split)
+     ------------------------------------------------------------------------- */
+  /* Focused: collapses secondary filter rows on desktop too (same toggle as mobile) */
+  :root[data-layout-variant="focused"] #pool-more-filters {
+    display: inline-flex;
+  }
+  :root[data-layout-variant="focused"] #pool-panel:not(.show-pool-options) #pool-view-options,
+  :root[data-layout-variant="focused"] #pool-panel:not(.show-pool-options) #pool-member-options,
+  :root[data-layout-variant="focused"] #pool-panel:not(.show-pool-options) #pool-hierarchy-nav {
+    display: none;
+  }
+
+  /* Split: desktop left category sidebar + right model list (mobile stacks naturally) */
+  @media (min-width: 1060px) {
+    :root[data-layout-variant="split"] #pool-content {
+      display: grid;
+      grid-template-columns: 236px minmax(0, 1fr);
+      gap: 14px 18px;
+      align-items: start;
+    }
+    :root[data-layout-variant="split"] #pool-content > .pool-toolbar {
+      grid-column: 1;
+      grid-row: 1 / span 4;
+      position: sticky;
+      top: 68px;
+    }
+    :root[data-layout-variant="split"] #pool-content > .pool-toolbar .group-summary {
+      flex-direction: column;
+      align-items: stretch;
+      flex-wrap: nowrap;
+      overflow: visible;
+    }
+    :root[data-layout-variant="split"] #pool-content > .pool-toolbar .group-card {
+      width: 100%;
+      justify-content: space-between;
+    }
+    :root[data-layout-variant="split"] #pool-content > .pool-search-row,
+    :root[data-layout-variant="split"] #pool-content > #pool-hierarchy-nav,
+    :root[data-layout-variant="split"] #pool-content > .membership-panel {
+      grid-column: 2;
+    }
+  }
+
+  /* -------------------------------------------------------------------------
+     INTERACTIVE UI ELEMENT CATALOG PREVIEW (Inside Settings)
+     ------------------------------------------------------------------------- */
+  .ui-catalog-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+    gap: 12px;
+    margin-top: 10px;
+  }
+  .ui-catalog-item {
+    background: var(--sunken);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .ui-catalog-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .ui-catalog-title {
+    font-size: var(--text-sm);
+    font-weight: 650;
+    color: var(--text);
+  }
+  .ui-catalog-tokens {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    color: var(--muted);
+  }
+  .ui-catalog-sample {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .ui-catalog-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: var(--r-md);
+    background: var(--sunken);
+    border: 1px solid var(--border);
+  }
+  .ui-catalog-density-row {
+    margin-top: 8px;
+  }
+}

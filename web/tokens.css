@@ -1,6 +1,8 @@
 /* CLI Agent Pool — Canonical Shared Design Tokens (DESIGN.md single source of truth)
    Loaded by both Pool Dashboard (web/index.html) and Remote PWA (remote/public/index.html). */
 
+@layer reset, tokens, base, layout, components, utilities;
+
 @layer tokens {
   :root {
     color-scheme: light dark;

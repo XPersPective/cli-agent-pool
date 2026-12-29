@@ -1,24 +1,10 @@
 import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatAccountQuotaGroups, formatObservedAgo, timingCard, timingSummary, durationLabel, lastChatTurn, chatSelection, sessionLabel, groupTasksByConversation, quotaLevel, quotaDisplayPercent, cleanModelDisplayName } from '/pool-state.js';
 import { installDomTranslator, bindLangControls, getLang, translateText } from '/i18n.js';
 import { ChatDrafts } from '/chat-drafts.js';
+import { remoteSendBlock } from '/send-policy.js';
+import { loadUiCatalogPrefs, saveUiCatalogPrefs, applyUiCatalogPrefs, paletteMetaColor } from '/ui-catalog.js';
 
-export function remoteSendBlock({ availability, poolHealth, poolsLoaded, pools, selection }) {
-  if (availability === 'loading') return 'loading';
-  if (availability !== 'ready' || !poolHealth) return 'unreachable';
-  if (poolHealth.status === 'stopped') return 'stopped';
-  if (poolHealth.status !== 'ok') return 'unreachable';
-  if (!poolsLoaded) return 'unavailable';
-  const selected = selection.group ? pools.filter(pool => pool.id === selection.group) : pools;
-  if (selection.group && !selected.length) return 'unavailable';
-  const models = selected.flatMap(pool => pool.modelsLoaded === false ? [] : (pool.models || []));
-  if (selection.modelId) {
-    const match = models.some(model => model.modelId === selection.modelId &&
-      (!selection.routeId || model.routeId === selection.routeId));
-    if (match) return '';
-  } else if (models.length) return '';
-  if (selected.some(pool => pool.modelsLoaded === false || !Array.isArray(pool.models))) return 'unavailable';
-  return selection.modelId ? 'missing' : 'empty';
-}
+export { remoteSendBlock };
 
 if (typeof document !== 'undefined') (() => {
   'use strict';
@@ -377,13 +363,30 @@ if (typeof document !== 'undefined') (() => {
     return 'dark';
   }
 
+  function applyUiCatalog(prefs = loadUiCatalogPrefs()) {
+    const clean = applyUiCatalogPrefs(prefs);
+    document.querySelectorAll('[data-palette-btn]').forEach(btn => {
+      const on = btn.dataset.paletteBtn === clean.palette;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+    const density = clean.cardVariant === 'compact' ? 'compact' : 'detailed';
+    document.querySelectorAll('[data-card-density-btn]').forEach(btn => {
+      const on = btn.dataset.cardDensityBtn === density;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+    return clean;
+  }
+
   function applyTheme(value, persist = true) {
     const valid = (value === 'dark' || value === 'light' || value === 'light dark') ? value : 'dark';
     const meta = document.querySelector('meta[name="color-scheme"]');
     if (meta) meta.content = valid;
     const isLight = valid === 'light' || (valid === 'light dark' && window.matchMedia('(prefers-color-scheme: light)').matches);
+    const catalog = applyUiCatalog();
     const themeMeta = document.querySelector('meta[name="theme-color"]');
-    if (themeMeta) themeMeta.content = isLight ? '#f6f7f9' : '#0b0d12';
+    if (themeMeta) themeMeta.content = paletteMetaColor(catalog.palette, isLight);
     if (persist) {
       try { localStorage.setItem(THEME_KEY, valid); } catch { /* ignore */ }
     }
@@ -3225,6 +3228,17 @@ if (typeof document !== 'undefined') (() => {
 
   // --- Boot ---
   applyTheme(readSavedTheme(), false);
+  document.querySelectorAll('[data-palette-btn]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      applyUiCatalog(saveUiCatalogPrefs({ palette: btn.dataset.paletteBtn }));
+      applyTheme(readSavedTheme(), false);
+    });
+  });
+  document.querySelectorAll('[data-card-density-btn]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      applyUiCatalog(saveUiCatalogPrefs({ cardVariant: btn.dataset.cardDensityBtn }));
+    });
+  });
   loadPreferences();
   switchView(state.view, { fromPopstate: true });
   initDialogLightDismiss();

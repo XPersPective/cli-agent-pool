@@ -574,6 +574,7 @@ export async function installReleaseTag(tagName, {
   run = spec => runProcess(spec).done,
   npm = null,
   python = undefined,
+  expectedSha256 = null,
 } = {}) {
   const parsed = parseSemverTag(tagName);
   if (!parsed) throw new PoolError('INVALID_TAG', 'Geçerli bir sürüm etiketi (vX.Y.Z) gerekli.');
@@ -599,6 +600,15 @@ export async function installReleaseTag(tagName, {
   const bytes = Buffer.from(arrayBuffer);
   if (bytes.length < 2 || bytes.length > MAX_RELEASE_TARBALL_BYTES || bytes[0] !== 0x1f || bytes[1] !== 0x8b) {
     throw new PoolError('UPDATE_DOWNLOAD_FAILED', `İndirilen sürüm paketi geçerli bir gzip arşivi değil (${parsed.tag}).`);
+  }
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const headerDigest = response.headers?.get?.('x-checksum-sha256') || '';
+  const targetDigest = (typeof expectedSha256 === 'string' && expectedSha256.trim())
+    || (/^[a-f0-9]{64}$/i.test(headerDigest.trim()) ? headerDigest.trim() : '');
+  if (targetDigest) {
+    if (!/^[a-f0-9]{64}$/i.test(targetDigest) || targetDigest.toLowerCase() !== sha256) {
+      throw new PoolError('UPDATE_INTEGRITY_FAILED', `İndirilen sürüm paketinin SHA-256 doğrulaması başarısız oldu (${parsed.tag}).`);
+    }
   }
 
   const npmCli = npm || findNpmCli();
@@ -637,7 +647,7 @@ export async function installReleaseTag(tagName, {
     ) {
       throw new PoolError('PACKAGE_INSTALL_FAILED', `Kurulan paket doğrulanamadı (beklenen: v${parsed.version}, bulunan: v${manifest?.version || 'yok'}).`);
     }
-    return { tag: parsed.tag, version: parsed.version, installedRoot };
+    return { tag: parsed.tag, version: parsed.version, installedRoot, sha256 };
   } finally {
     if (existsSync(tarball)) {
       try { rmSync(tarball, { force: true }); } catch { /* ignore */ }

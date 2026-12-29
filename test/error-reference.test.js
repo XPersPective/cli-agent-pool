@@ -27,6 +27,7 @@ const taskSurfaceFiles = [
   'adapters.js',
   'adapters/diagnostics.js',
   'adapters/catalog-merge.js',
+  'adapters/specs.js',
   'director.js',
   'preflight.js',
   'config.js',

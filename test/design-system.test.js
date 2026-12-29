@@ -58,11 +58,16 @@ test('Pool and Remote share /tokens.css and obey craft-floor & DESIGN.md invaria
   const webServer = readFileSync(path.join(root, 'src', 'web.js'), 'utf8');
   const remoteServer = readFileSync(path.join(root, 'remote', 'server.js'), 'utf8');
 
-  // Both servers serve /tokens.css and both HTML entrypoints load it before /style.css
+  // Both servers serve /tokens.css & /ui-catalog.css; tokens first, ui-catalog after style.css
   assert.match(webServer, /\['\/tokens\.css'/);
   assert.match(remoteServer, /\['\/tokens\.css'/);
+  assert.match(webServer, /\['\/ui-catalog\.css'/);
+  assert.match(remoteServer, /\['\/ui-catalog\.css'/);
   assert.ok(poolHtml.indexOf('href="/tokens.css"') > -1 && poolHtml.indexOf('href="/tokens.css"') < poolHtml.indexOf('href="/style.css"'));
   assert.ok(remoteHtml.indexOf('href="/tokens.css"') > -1 && remoteHtml.indexOf('href="/tokens.css"') < remoteHtml.indexOf('href="/style.css"'));
+  assert.ok(poolHtml.indexOf('href="/style.css"') < poolHtml.indexOf('href="/ui-catalog.css"'));
+  assert.ok(remoteHtml.indexOf('href="/style.css"') < remoteHtml.indexOf('href="/ui-catalog.css"'));
+  assert.match(readFileSync(path.join(root, 'web', 'tokens.css'), 'utf8'), /^[\s\S]*?@layer\s+reset,\s*tokens,\s*base,\s*layout,\s*components,\s*utilities;/);
 
   // Zero sub-11px functional font sizes in either stylesheet
   const sub11Pattern = /font-size:\s*(?:[0-9](?:\.\d+)?|10(?:\.\d+)?)px/g;
