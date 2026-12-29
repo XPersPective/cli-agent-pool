@@ -1,13 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { getViewFocus, handlePageTabKeys, apiSettingsErrors, setApiFieldError } from '../web/view-focus.js';
 import {
   UI_PALETTES,
+  UI_FONTS,
+  UI_SCALES,
+  UI_BUTTON_STYLES,
+  UI_CHIP_STYLES,
   UI_CARD_VARIANTS,
   UI_LAYOUT_VARIANTS,
+  UI_DEFAULT_PREFS,
   UI_ELEMENT_CATALOG,
+  cardVariantDisplayMode,
   loadUiCatalogPrefs,
   saveUiCatalogPrefs,
+  resetUiCatalogPrefs,
   applyUiCatalogPrefs,
   paletteMetaColor,
 } from '../web/ui-catalog.js';
@@ -93,16 +102,29 @@ test('quota refresh restores the same model and account instead of the first mat
   assert.deepEqual(didFocus, ['chosen-route/one-model'], 'existing focus is left intact');
 });
 
-test('shared UI Element & Theme Catalog normalizes, persists, applies preferences, and tolerates blocked storage', () => {
-  assert.ok(UI_PALETTES.length >= 3);
+test('shared UI Element & Theme Catalog normalizes, persists, resets, applies all 7 dimensions, and tolerates blocked storage', () => {
+  assert.ok(UI_PALETTES.length >= 5);
+  assert.ok(UI_FONTS.length >= 4);
+  assert.ok(UI_SCALES.length >= 3);
+  assert.ok(UI_BUTTON_STYLES.length >= 3);
+  assert.ok(UI_CHIP_STYLES.length >= 3);
+  assert.equal(UI_DEFAULT_PREFS.chipStyle, 'subtle');
   assert.ok(UI_CARD_VARIANTS.some(v => v.id === 'mini' && /Yenilenme/.test(v.label)));
-  assert.ok(UI_LAYOUT_VARIANTS.length >= 3);
+  assert.equal(cardVariantDisplayMode('ultra'), 'mini');
+  assert.equal(cardVariantDisplayMode('row'), 'detailed');
+  assert.ok(UI_LAYOUT_VARIANTS.length >= 4);
   assert.ok(UI_ELEMENT_CATALOG.some(e => e.id === 'dropdowns'));
 
   const map = new Map();
   const storage = { getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, v) };
-  const saved = saveUiCatalogPrefs({ palette: 'sage', cardVariant: 'row', layoutVariant: 'split' }, storage);
-  assert.deepEqual(saved, { palette: 'sage', cardVariant: 'row', layoutVariant: 'split' });
+  const saved = saveUiCatalogPrefs({
+    palette: 'ocean', font: 'technical', scale: 'compact',
+    buttonStyle: 'sharp', chipStyle: 'underline', cardVariant: 'ultra', layoutVariant: 'topsearch',
+  }, storage);
+  assert.deepEqual(saved, {
+    palette: 'ocean', font: 'technical', scale: 'compact',
+    buttonStyle: 'sharp', chipStyle: 'underline', cardVariant: 'ultra', layoutVariant: 'topsearch',
+  });
   assert.deepEqual(loadUiCatalogPrefs(storage), saved);
 
   const meta = { content: '' };
@@ -111,16 +133,35 @@ test('shared UI Element & Theme Catalog normalizes, persists, applies preference
     querySelector: () => meta,
   };
   applyUiCatalogPrefs(saved, doc);
-  assert.equal(doc.documentElement.dataset.palette, 'sage');
-  assert.equal(doc.documentElement.dataset.cardVariant, 'row');
-  assert.equal(doc.documentElement.dataset.layoutVariant, 'split');
-  assert.equal(meta.content, paletteMetaColor('sage', true));
+  assert.equal(doc.documentElement.dataset.palette, 'ocean');
+  assert.equal(doc.documentElement.dataset.font, 'technical');
+  assert.equal(doc.documentElement.dataset.scale, 'compact');
+  assert.equal(doc.documentElement.dataset.buttonStyle, 'sharp');
+  assert.equal(doc.documentElement.dataset.chipStyle, 'underline');
+  assert.equal(doc.documentElement.dataset.cardVariant, 'ultra');
+  assert.equal(doc.documentElement.dataset.layoutVariant, 'topsearch');
+  assert.equal(meta.content, paletteMetaColor('ocean', true));
+
+  const reset = resetUiCatalogPrefs(storage);
+  assert.deepEqual(reset, UI_DEFAULT_PREFS);
 
   // Blocked storage falls back gracefully without throwing
   const blocked = { getItem() { throw new Error('SecurityError'); }, setItem() { throw new Error('SecurityError'); } };
-  assert.deepEqual(saveUiCatalogPrefs({ palette: 'invalid', cardVariant: 'compact' }, blocked), {
-    palette: 'studio',
-    cardVariant: 'compact',
-    layoutVariant: 'split',
-  });
+  const fallback = saveUiCatalogPrefs({ palette: 'invalid', cardVariant: 'compact' }, blocked);
+  assert.equal(fallback.palette, 'studio');
+  assert.equal(fallback.cardVariant, 'compact');
+});
+
+test('Pool UI exposes main-page variant switchers, compact updates bar, open single-tool accounts, and per-model non-blocking probe', () => {
+  const root = path.resolve(import.meta.dirname, '..');
+  const html = readFileSync(path.join(root, 'web', 'index.html'), 'utf8');
+  const app = readFileSync(path.join(root, 'web', 'app.js'), 'utf8');
+
+  assert.match(html, /id="pool-card-variant"/);
+  assert.match(html, /id="pool-layout-variant"/);
+  assert.match(html, /<div id="updates-section" class="updates-compact-bar">/);
+  assert.match(html, /class="panel-heading-search"[\s\S]*?id="pool-member-search"/);
+  assert.match(app, /section\.className = 'settings-tool-card is-static-open'/);
+  assert.match(app, /async function probeModelCard\(/);
+  assert.match(app, /function applyModelTestBadge\(/);
 });

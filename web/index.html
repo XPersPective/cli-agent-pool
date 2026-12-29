@@ -57,6 +57,19 @@
           <button id="toggle-display-mode" type="button" class="display-mode-toggle" aria-pressed="false" title="Normal (açık kotalı) ve Mini kart görünümü arasında geçiş yap">
           <span class="mode-part" data-mode="detailed">Normal</span><span class="mode-sep" aria-hidden="true">/</span><span class="mode-part" data-mode="mini">Mini</span>
           </button>
+          <select id="pool-card-variant" class="inline-variant-select" aria-label="Model kart görünümü">
+            <option value="detailed">Kart: Standart</option>
+            <option value="compact">Kart: Kompakt</option>
+            <option value="mini">Kart: Mini + Yenilenme</option>
+            <option value="ultra">Kart: Ultra Mini</option>
+            <option value="row">Kart: Satır</option>
+          </select>
+          <select id="pool-layout-variant" class="inline-variant-select" aria-label="Yerleşim düzeni">
+            <option value="standard">Yerleşim: Standart</option>
+            <option value="focused">Yerleşim: Odaklı</option>
+            <option value="split">Yerleşim: Yan Kategoriler</option>
+            <option value="topsearch">Yerleşim: Üst Arama</option>
+          </select>
           <button id="open-filters" type="button">Gizlenenler <span id="filter-count">0</span></button>
         </div>
       </div>
@@ -64,6 +77,9 @@
         <div class="panel-heading">
           <button id="toggle-pool" class="panel-toggle" type="button" aria-expanded="true" aria-controls="pool-content"><span class="panel-chevron" aria-hidden="true">▾</span>Havuzlarım</button>
           <span id="pool-member-count" class="hint"></span>
+          <div class="panel-heading-search">
+            <input id="pool-member-search" type="search" aria-label="Havuzda model ara" placeholder="Havuzda model, sağlayıcı veya e-posta ara…">
+          </div>
           <div id="pool-member-options" class="catalog-controls pool-controls">
             <select id="member-view" aria-label="Havuz görünümü">
               <option value="hierarchy" selected>Araç / Abonelik / Model ailesi</option>
@@ -97,9 +113,6 @@
         <div id="pool-content">
           <div class="pool-toolbar">
             <div id="group-summary" class="group-summary" aria-label="Havuzlar"></div>
-          </div>
-          <div class="catalog-search-row pool-search-row">
-            <input id="pool-member-search" type="search" aria-label="Havuzda model ara" placeholder="Havuzda model, sağlayıcı veya e-posta ara…">
             <div id="pool-batch-bar" class="batch-bar" aria-label="Havuz toplu işlemleri"></div>
           </div>
           <div id="pool-hierarchy-nav" class="hierarchy-nav" aria-label="Havuz araç, abonelik ve model ailesi filtreleri"></div>
@@ -113,6 +126,9 @@
         <div class="panel-heading">
           <button id="toggle-catalog" class="panel-toggle" type="button" aria-expanded="true" aria-controls="catalog-content"><span class="panel-chevron" aria-hidden="true">▾</span>Model kataloğu</button>
           <span id="catalog-count" class="hint"></span>
+          <div class="panel-heading-search">
+            <input id="pool-search" type="search" aria-label="Katalogda model ara" placeholder="Model, sürüm veya e-posta ara…">
+          </div>
           <div class="catalog-controls">
             <select id="catalog-view" aria-label="Katalog görünümü">
               <option value="hierarchy" selected>Araç / Abonelik / Model ailesi</option>
@@ -145,7 +161,6 @@
         </div>
         <div id="catalog-content">
           <div class="catalog-search-row">
-            <input id="pool-search" type="search" aria-label="Katalogda model ara" placeholder="Model, sürüm veya e-posta ara…">
             <div id="catalog-batch-bar" class="batch-bar" aria-label="Katalog toplu işlemleri"></div>
           </div>
           <div id="route-nav" class="hierarchy-nav" aria-label="Katalog araç, abonelik ve model ailesi filtreleri"></div>
@@ -205,7 +220,7 @@
       <section class="calls-section" aria-labelledby="recent-heading"><div class="section-heading"><h3 id="recent-heading">Son çağrılar</h3><span id="recent-call-count" class="badge subtle">0</span><details class="history-actions"><summary>Geçmişi yönet</summary><div class="actions"><select id="clear-history-category" aria-label="Silinecek çağrılar"><option value="all">Bitmiş çağrılar</option><option value="succeeded">Başarılı çağrılar</option><option value="failed">Başarısız ve iptal edilen çağrılar</option></select><button id="clear-history" type="button">Geçmişi temizle</button><button id="clear-all-history" type="button" class="danger-soft">İnceleme bekleyenler dahil tümünü temizle</button></div></details></div><div id="recent-calls"></div><button id="more-calls" type="button" hidden>Daha fazla göster</button></section>
     </section>
     <section id="settings" class="settings-page" role="tabpanel" aria-labelledby="open-settings" hidden>
-      <div class="section-heading"><h2 id="settings-heading">Ayarlar</h2><div class="actions"><span class="hint">Bu tarayıcı</span><label class="theme-field" for="lang-select"><span>Dil</span><select id="lang-select" data-lang-select data-no-i18n aria-label="Language"><option value="en">English</option><option value="tr">Türkçe</option></select></label><label class="theme-field" for="theme"><span>Tema</span><select id="theme" aria-label="Tema"><option value="system">Sistem</option><option value="light">Açık</option><option value="dark" selected>Koyu</option></select></label><label class="theme-field" for="ui-palette"><span>Palet</span><select id="ui-palette" aria-label="Renk paleti"><option value="studio">Arduvaz Stüdyo</option><option value="sage">Adaçayı &amp; Keten</option><option value="carbon">Nordik Karbon</option></select></label><label class="theme-field" for="ui-card-variant"><span>Kart</span><select id="ui-card-variant" aria-label="Model kart görünümü"><option value="detailed">Standart</option><option value="compact">Kompakt</option><option value="mini">Mini + Yenilenme</option><option value="row">Satır</option></select></label><label class="theme-field" for="ui-layout-variant"><span>Yerleşim</span><select id="ui-layout-variant" aria-label="Yerleşim düzeni"><option value="standard">Standart</option><option value="focused">Odaklı</option><option value="split">Yan Kategoriler</option></select></label></div></div>
+      <div class="section-heading"><h2 id="settings-heading">Ayarlar</h2><div class="actions"><span class="hint">Bu tarayıcı</span><label class="theme-field" for="lang-select"><span>Dil</span><select id="lang-select" data-lang-select data-no-i18n aria-label="Language"><option value="en">English</option><option value="tr">Türkçe</option></select></label><label class="theme-field" for="theme"><span>Tema</span><select id="theme" aria-label="Tema"><option value="system">Sistem</option><option value="light">Açık</option><option value="dark" selected>Koyu</option></select></label><label class="theme-field" for="ui-palette"><span>Palet</span><select id="ui-palette" aria-label="Renk paleti"><option value="studio">Arduvaz Stüdyo</option><option value="sage">Adaçayı &amp; Keten</option><option value="carbon">Nordik Karbon</option><option value="ocean">Okyanus Mürekkebi</option><option value="graphite">Sıcak Grafit</option></select></label><label class="theme-field" for="ui-card-variant"><span>Kart</span><select id="ui-card-variant" aria-label="Model kart görünümü"><option value="detailed">Standart</option><option value="compact">Kompakt</option><option value="mini">Mini + Yenilenme</option><option value="ultra">Ultra Mini</option><option value="row">Satır</option></select></label><label class="theme-field" for="ui-layout-variant"><span>Yerleşim</span><select id="ui-layout-variant" aria-label="Yerleşim düzeni"><option value="standard">Standart</option><option value="focused">Odaklı</option><option value="split">Yan Kategoriler</option><option value="topsearch">Üst Arama</option></select></label></div></div>
       <div class="routes-toolbar">
         <h3>Bağlantı ve hesap ayarları</h3>
         <div class="routes-filters">
@@ -223,7 +238,7 @@
           <button id="sync-all-permissions" type="button">Antigravity izinlerini eşitle</button>
         </div>
       </div>
-      <details id="updates-section" class="settings-section"><summary><span>Yerel servis</span><span id="settings-version" class="hint"></span></summary><div id="settings-updates" class="settings-body"></div></details>
+      <div id="updates-section" class="updates-compact-bar"><div class="updates-compact-left"><span id="settings-version" class="hint"></span></div><div id="settings-updates" class="updates-compact-right"></div></div>
       <div id="settings-routes"></div>
       <details id="ui-catalog-section" class="settings-section"><summary>UI öğe ve tema kataloğu</summary><div id="ui-catalog-preview" class="settings-body"></div></details>
       <details class="settings-section"><summary>API rehberi</summary><div class="settings-body guide">

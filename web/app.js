@@ -1,7 +1,7 @@
 import { categoriesOf, isCategoryId, removeCategory } from '/categories.js';
 import { installDomTranslator, bindLangControls, getLang } from '/i18n.js';
 import { getViewFocus, handlePageTabKeys, apiSettingsErrors, setApiFieldError } from '/view-focus.js';
-import { loadUiCatalogPrefs, saveUiCatalogPrefs, applyUiCatalogPrefs, renderUiCatalogPreview } from '/ui-catalog.js';
+import { loadUiCatalogPrefs, saveUiCatalogPrefs, applyUiCatalogPrefs, cardVariantDisplayMode, renderUiCatalogStudio } from '/ui-catalog.js';
 import {
   quotaLevel, timingCard, timingSummary, durationLabel, sessionLabel, groupTasksByConversation,
   memberships,
@@ -371,27 +371,49 @@ $('theme').addEventListener('change', () => {
   try { localStorage.setItem('pool-theme-v2', $('theme').value); } catch { /* Current-page theme still works. */ }
 });
 
-function syncUiCatalogControls() {
+function syncUiCatalogControls(rerenderStudio = false) {
   const prefs = applyUiCatalogPrefs(loadUiCatalogPrefs());
   if ($('ui-palette')) $('ui-palette').value = prefs.palette;
   if ($('ui-card-variant')) $('ui-card-variant').value = prefs.cardVariant;
   if ($('ui-layout-variant')) $('ui-layout-variant').value = prefs.layoutVariant;
-  if (prefs.cardVariant === 'mini' && displayMode !== 'mini') displayMode = 'mini';
-  else if (prefs.cardVariant !== 'mini' && displayMode === 'mini') displayMode = 'detailed';
+  if ($('pool-card-variant')) $('pool-card-variant').value = prefs.cardVariant;
+  if ($('pool-layout-variant')) $('pool-layout-variant').value = prefs.layoutVariant;
+  const expectedMode = cardVariantDisplayMode(prefs.cardVariant);
+  if (expectedMode !== displayMode) displayMode = expectedMode;
+  if (rerenderStudio && $('ui-catalog-preview')) {
+    renderUiCatalogStudio($('ui-catalog-preview'), {
+      onChange: next => {
+        syncUiCatalogControls(false);
+        const mode = cardVariantDisplayMode(next.cardVariant);
+        if (mode !== document.body.dataset.displayMode) {
+          displayMode = mode;
+          updateDisplayModeUI();
+          rememberView();
+          renderPool();
+        }
+      },
+    });
+  }
 }
-syncUiCatalogControls();
+syncUiCatalogControls(true);
+
+function setCardVariant(variant) {
+  const prefs = applyUiCatalogPrefs(saveUiCatalogPrefs({ cardVariant: variant }));
+  syncUiCatalogControls(true);
+  setDisplayMode(cardVariantDisplayMode(prefs.cardVariant));
+}
+function setLayoutVariant(layout) {
+  applyUiCatalogPrefs(saveUiCatalogPrefs({ layoutVariant: layout }));
+  syncUiCatalogControls(true);
+}
 $('ui-palette')?.addEventListener('change', () => {
   applyUiCatalogPrefs(saveUiCatalogPrefs({ palette: $('ui-palette').value }));
+  syncUiCatalogControls(true);
 });
-$('ui-card-variant')?.addEventListener('change', () => {
-  const variant = $('ui-card-variant').value;
-  applyUiCatalogPrefs(saveUiCatalogPrefs({ cardVariant: variant }));
-  setDisplayMode(variant === 'mini' ? 'mini' : 'detailed');
-});
-$('ui-layout-variant')?.addEventListener('change', () => {
-  applyUiCatalogPrefs(saveUiCatalogPrefs({ layoutVariant: $('ui-layout-variant').value }));
-});
-renderUiCatalogPreview($('ui-catalog-preview'));
+$('ui-card-variant')?.addEventListener('change', () => setCardVariant($('ui-card-variant').value));
+$('pool-card-variant')?.addEventListener('change', () => setCardVariant($('pool-card-variant').value));
+$('ui-layout-variant')?.addEventListener('change', () => setLayoutVariant($('ui-layout-variant').value));
+$('pool-layout-variant')?.addEventListener('change', () => setLayoutVariant($('pool-layout-variant').value));
 
 function updateSave() {
   $('save-pool').hidden = !poolDirty;
@@ -830,23 +852,18 @@ function renderSettingsUpdates() {
   if (signature === settingsUpdatesSignature) return;
   settingsUpdatesSignature = signature;
 
-  const meta = element('div', null, 'update-settings-meta');
   const statusBadge = available
     ? element('span', status.restartRequired ? `Yeniden başlatma bekliyor (v${installed})` : `Yeni etiket: v${status.targetVersion || latest}`, 'badge warning')
     : status.checkFailed || status.remoteChecked === false || !latest
       ? element('span', status.checkFailed ? 'Güncelleme denetlenemedi.' : 'Denetlenmedi', 'badge warning')
       : element('span', 'Güncel', 'badge ok');
-  $('settings-version').replaceChildren(element('span', `Servis sürümü: v${running}`), statusBadge);
-  if (installed !== running) meta.append(element('span', `Yüklenen v${installed}`, 'badge subtle'));
-  if (latest && latest !== running) meta.append(element('span', `Son GitHub etiketi: v${latest}`, 'badge subtle'));
+  const versionEls = [element('strong', `v${running}`), statusBadge];
+  if (installed !== running) versionEls.push(element('span', `Yüklenen v${installed}`, 'badge subtle'));
+  if (latest && latest !== running) versionEls.push(element('span', `Son GitHub etiketi: v${latest}`, 'badge subtle'));
+  $('settings-version').replaceChildren(...versionEls);
 
-  const row = element('div', null, 'update-settings-row');
-  const autoWrap = element('div', null, 'update-auto-field');
-  const autoLabel = element('div', null, 'update-auto-text');
-  autoLabel.append(
-    element('strong', 'Otomatik güncelleme'),
-    element('span', 'Açıkken yeni bir GitHub sürüm etiketi (vX.Y.Z) çıktığında görevler boşta ise indirilir, kurulur ve servis otomatik yeniden başlatılır. Kapalıyken yalnız bildirim gösterilir; "Güncelle"ye tıkladığınızda güncellenip yeniden başlar.', 'hint'),
-  );
+  const autoWrap = element('div', null, 'updates-compact-auto');
+  autoWrap.title = 'Açıkken yeni sürüm çıktığında aktif görev yoksa otomatik güncellenir; iş varsa güncelleme ertelenir.';
   const autoSwitch = makeSwitch({
     checked: autoOn,
     onLabel: 'Açık',
@@ -881,12 +898,12 @@ function renderSettingsUpdates() {
   });
   autoSwitch.input.id = 'auto-update-toggle';
   autoSwitch.input.setAttribute('aria-label', 'Otomatik güncelleme');
-  autoWrap.append(autoLabel, autoSwitch.wrap);
+  autoWrap.append(element('span', 'Oto-güncelle'), autoSwitch.wrap);
 
-  const actions = element('div', null, 'actions');
-  const checkBtn = element('button', 'Etiketleri denetle');
+  const checkBtn = element('button', 'Denetle');
   checkBtn.id = 'settings-check-update';
   checkBtn.type = 'button';
+  checkBtn.title = 'GitHub sürüm etiketlerini denetle';
   checkBtn.addEventListener('click', () => void action(async () => {
     const fresh = await checkForUpdates(true);
     if (!fresh || fresh.checkFailed) { notice('Güncelleme denetlenemedi.', true); return; }
@@ -896,15 +913,13 @@ function renderSettingsUpdates() {
       notice(`Güncelsiniz (v${fresh.runningVersion}).`);
     }
   }));
-  const nowBtn = element('button', available ? `Güncelle ve yeniden başlat (v${status.targetVersion || latest})` : 'Şimdi güncelle / yenile', available ? 'primary' : '');
+  const nowBtn = element('button', available ? `Güncelle (v${status.targetVersion || latest})` : 'Güncelle', available ? 'primary' : '');
   nowBtn.id = 'settings-run-update';
   nowBtn.type = 'button';
   nowBtn.disabled = updateInProgress;
   nowBtn.addEventListener('click', () => void action(triggerUpdate));
-  actions.append(checkBtn, nowBtn);
 
-  row.append(autoWrap, actions);
-  withStableView(() => box.replaceChildren(...(meta.childElementCount ? [meta, row] : [row])));
+  withStableView(() => box.replaceChildren(autoWrap, checkBtn, nowBtn));
 }
 
 async function checkForUpdates(force = false) {
@@ -1722,31 +1737,47 @@ function renderSettingsBody() {
 
   const toolSections = visibleTools.map(tool => {
     const wrap = element('div', null, 'settings-tool-wrap');
-    const details = document.createElement('details');
-    details.className = 'settings-tool-card';
-    details.open = !collapsedSettingsTools.has(tool.adapter);
-
     const baseAccountRoute = settings.config.routes.find(r => r.adapter === tool.adapter && !r.api && !r.profile)
       || tool.routes.find(sub => !sub.isApi)?.route;
     const canAddAccount = Boolean(baseAccountRoute && accountAdapters.has(tool.adapter));
-
-    const summary = element('summary', null, `settings-tool-header${canAddAccount ? ' has-add-account' : ''}`);
-    const toolTitle = element('div', null, 'settings-tool-title');
     const enabledCount = tool.routes.filter(sub => sub.enabled).length;
-    toolTitle.append(
-      element('span', '', 'settings-tool-chevron'),
-      adapterIcon(tool.adapter),
-      element('h4', tool.label),
-      element('span', `${enabledCount}/${tool.routes.length} etkin`, 'badge subtle'),
-    );
-    summary.append(toolTitle);
-    details.append(summary);
 
-    details.addEventListener('toggle', () => {
-      if (details.open) collapsedSettingsTools.delete(tool.adapter);
-      else collapsedSettingsTools.add(tool.adapter);
-      rememberView();
-    });
+    let cardContainer;
+    if (isAllView) {
+      const details = document.createElement('details');
+      details.className = 'settings-tool-card';
+      details.open = !collapsedSettingsTools.has(tool.adapter);
+      const summary = element('summary', null, `settings-tool-header${canAddAccount ? ' has-add-account' : ''}`);
+      const toolTitle = element('div', null, 'settings-tool-title');
+      toolTitle.append(
+        element('span', '', 'settings-tool-chevron'),
+        adapterIcon(tool.adapter),
+        element('h4', tool.label),
+        element('span', `${enabledCount}/${tool.routes.length} etkin`, 'badge subtle'),
+      );
+      summary.append(toolTitle);
+      details.append(summary);
+      details.addEventListener('toggle', () => {
+        if (details.open) collapsedSettingsTools.delete(tool.adapter);
+        else collapsedSettingsTools.add(tool.adapter);
+        rememberView();
+      });
+      cardContainer = details;
+    } else {
+      // Single tool selected via top tabs: always open, never collapses on click
+      const section = document.createElement('section');
+      section.className = 'settings-tool-card is-static-open';
+      const header = element('div', null, `settings-tool-header${canAddAccount ? ' has-add-account' : ''}`);
+      const toolTitle = element('div', null, 'settings-tool-title');
+      toolTitle.append(
+        adapterIcon(tool.adapter),
+        element('h4', tool.label),
+        element('span', `${enabledCount}/${tool.routes.length} etkin`, 'badge subtle'),
+      );
+      header.append(toolTitle);
+      section.append(header);
+      cardContainer = section;
+    }
 
     let activeSubId = isAllView
       ? (tool.routes.some(sub => sub.id === selectedSettingsAllRoute) ? selectedSettingsAllRoute : '')
@@ -1791,9 +1822,9 @@ function renderSettingsBody() {
       const issue = modelIssueInfo(activeSub.route, { id: '' }, snapshot?.quotas?.[activeSub.id], quotaErrors[activeSub.id]);
       bodyWrap.append(renderSettingsSubscriptionPane(activeSub.route, activeSub, email, issue));
     }
-    details.append(bodyWrap);
-    wrap.append(details);
-    // Keep + Hesap ekle outside <summary> so interactive controls are never nested.
+    cardContainer.append(bodyWrap);
+    wrap.append(cardContainer);
+    // Keep + Hesap ekle outside <summary> so interactive controls are never nested or collapse the section.
     if (canAddAccount) {
       const addAccBtn = button('+ Hesap ekle', () => addAccount(baseAccountRoute.id));
       addAccBtn.classList.add('primary', 'settings-tool-add');
@@ -2084,12 +2115,14 @@ function setDisplayMode(mode) {
   displayMode = normalizeDisplayMode(mode);
   expandedMiniCards.clear();
   const prefs = loadUiCatalogPrefs();
-  if (displayMode === 'mini' && prefs.cardVariant !== 'mini') {
+  if (displayMode === 'mini' && cardVariantDisplayMode(prefs.cardVariant) !== 'mini') {
     applyUiCatalogPrefs(saveUiCatalogPrefs({ cardVariant: 'mini' }));
-  } else if (displayMode === 'detailed' && prefs.cardVariant === 'mini') {
+  } else if (displayMode === 'detailed' && cardVariantDisplayMode(prefs.cardVariant) === 'mini') {
     applyUiCatalogPrefs(saveUiCatalogPrefs({ cardVariant: 'detailed' }));
   }
-  if ($('ui-card-variant')) $('ui-card-variant').value = loadUiCatalogPrefs().cardVariant;
+  const latestVariant = loadUiCatalogPrefs().cardVariant;
+  if ($('ui-card-variant')) $('ui-card-variant').value = latestVariant;
+  if ($('pool-card-variant')) $('pool-card-variant').value = latestVariant;
   updateDisplayModeUI();
   rememberView();
   renderPool();
@@ -2153,12 +2186,98 @@ function formatResetShort(resetsAt) {
   if (resetsAt == null || resetsAt === '') return '';
   const ms = typeof resetsAt === 'number' && resetsAt < 1e12 ? resetsAt * 1000 : Date.parse(resetsAt);
   if (!Number.isFinite(ms)) return '';
-  return new Date(ms).toLocaleString(getLang() === 'en' ? 'en-US' : 'tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const diffMs = ms - Date.now();
+  const locale = getLang() === 'en' ? 'en-US' : 'tr-TR';
+  if (diffMs >= 0 && diffMs < 24 * 3600 * 1000) {
+    return new Date(ms).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false });
+  }
+  return new Date(ms).toLocaleDateString(locale, { day: 'numeric', month: 'short' });
 }
 
 function formatResetLabel(resetsAt) {
-  const short = formatResetShort(resetsAt);
-  return short ? `Yenilenme: ${short}` : '';
+  if (resetsAt == null || resetsAt === '') return '';
+  const ms = typeof resetsAt === 'number' && resetsAt < 1e12 ? resetsAt * 1000 : Date.parse(resetsAt);
+  if (!Number.isFinite(ms)) return '';
+  const full = new Date(ms).toLocaleString(getLang() === 'en' ? 'en-US' : 'tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+  return full ? `Yenilenme: ${full}` : '';
+}
+
+const probingModels = new Set();
+const probeKey = (routeId, modelId) => `${routeId}\0${modelId}`;
+
+function formatShortStamp(iso) {
+  if (!iso) return '';
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return '';
+  const now = new Date();
+  const d = new Date(ms);
+  const locale = getLang() === 'en' ? 'en-US' : 'tr-TR';
+  if (now.toDateString() === d.toDateString()) {
+    return d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false });
+  }
+  return d.toLocaleDateString(locale, { day: 'numeric', month: 'short' });
+}
+
+function applyModelTestBadge(link, card, task, isProbing = false) {
+  if (!link) return;
+  const active = Boolean(isProbing || (task && activeStates.has(task.state)));
+  card?.classList.toggle('is-active', active);
+  card?.classList.toggle('is-probing', Boolean(isProbing));
+  link.classList.add('model-test-pill');
+  link.classList.remove('is-ok', 'is-err', 'is-running');
+  if (!task && !isProbing) {
+    link.hidden = true;
+    link.textContent = '';
+    link.dataset.taskId = '';
+    return;
+  }
+  link.hidden = false;
+  link.dataset.taskId = task?.id || '';
+  const stamp = formatShortStamp(task?.completedAt || task?.updated || task?.created);
+  if (active) {
+    link.classList.add('is-running');
+    link.textContent = '● Test…';
+    link.title = 'Test çalışıyor (ayrıntılar için tıklayın)';
+  } else if (task.state === 'succeeded') {
+    link.classList.add('is-ok');
+    link.textContent = stamp ? `✓ OK · ${stamp}` : '✓ OK';
+    link.title = `Son test başarılı${stamp ? ` (${stamp})` : ''} · ayrıntılar için tıklayın`;
+  } else {
+    link.classList.add('is-err');
+    const errLabel = labels[task.state] || task.state;
+    link.textContent = stamp ? `✕ ${errLabel} · ${stamp}` : `✕ ${errLabel}`;
+    link.title = `Son test: ${errLabel}${stamp ? ` (${stamp})` : ''} · ayrıntılar için tıklayın`;
+  }
+}
+
+async function probeModelCard(route, model, row, testBtn, link) {
+  const key = probeKey(route.id, model.id);
+  if (probingModels.has(key)) return;
+  const savedRoute = baseConfig?.routes?.find(item => item.id === route.id);
+  const savedModel = savedRoute?.models?.find(item => item.id === model.id);
+  if (!savedModel) {
+    notice('Modeli test etmeden önce kaydedin.', true);
+    return;
+  }
+  probingModels.add(key);
+  const origLabel = testBtn.textContent;
+  testBtn.disabled = true;
+  testBtn.textContent = 'Test…';
+  applyModelTestBadge(link, row, snapshot?.tasks?.find(t => t.routeId === route.id && t.modelId === model.id), true);
+  try {
+    const activeMember = row.classList.contains('membership-row')
+      ? (isAllGroup(selectedGroup) ? memberships(savedModel)[0] : memberships(savedModel).find(item => item.group === selectedGroup))
+      : null;
+    await call('probe_model', { routeId: route.id, modelId: model.id, ...(activeMember ? { group: activeMember.group } : {}) });
+    await refresh();
+  } catch (err) {
+    notice(err.message || 'Test başlatılamadı.', true);
+  } finally {
+    probingModels.delete(key);
+    testBtn.disabled = false;
+    testBtn.textContent = origLabel;
+    updateCardActivity();
+  }
 }
 
 function buildUsageLine(label, remaining, used, resetsAt) {
@@ -3301,31 +3420,16 @@ function modelCard(route, model, member, options = {}) {
     const quotaWrap = compactQuotaPills(q, model.id, quotaErrors[route.id] || '', issue, model.billing ?? route.billing);
     const miniActions = element('div', null, 'mini-actions');
 
-    const link = button('', async () => { if (link.dataset.taskId) await openTask(link.dataset.taskId); });
+    const link = plainButton('', async () => { if (link.dataset.taskId) await openTask(link.dataset.taskId); });
     link.className = 'model-call mini-call-dot';
     link.hidden = true;
     const task = snapshot?.tasks.find(task => task.routeId === route.id && task.modelId === model.id);
-    if (task) {
-      row.classList.toggle('is-active', activeStates.has(task.state));
-      link.hidden = false;
-      link.textContent = activeStates.has(task.state) ? '●' : '•';
-      link.title = activeStates.has(task.state) ? 'Çalışıyor (ayrıntılar için tıkla)' : `Son çağrı: ${labels[task.state] || task.state}`;
-      link.dataset.taskId = task.id;
-    }
+    applyModelTestBadge(link, row, task, probingModels.has(probeKey(route.id, model.id)));
 
-    const testMini = button('Test', async () => {
-      const savedRoute = baseConfig.routes.find(item => item.id === route.id);
-      const savedModel = savedRoute?.models.find(item => item.id === model.id);
-      if (!savedModel) throw new Error('Modeli test etmeden önce kaydedin.');
-      const activeMember = row.classList.contains('membership-row')
-        ? (isAllGroup(selectedGroup) ? memberships(savedModel)[0] : memberships(savedModel).find(item => item.group === selectedGroup))
-        : null;
-      const probeTask = await call('probe_model', { routeId: route.id, modelId: model.id, ...(activeMember ? { group: activeMember.group } : {}) });
-      await refresh();
-      await openTask(probeTask.id);
-    });
+    const testMini = plainButton('Test', () => probeModelCard(route, model, row, testMini, link));
     testMini.className = 'mini-btn mini-test-btn';
-    testMini.title = 'Modeli test et';
+    testMini.disabled = probingModels.has(probeKey(route.id, model.id));
+    testMini.title = 'Sadece bu modeli test et (diğer kontroller kilitlenmez)';
     testMini.setAttribute('aria-label', `${model.id} modelini test et`);
 
     miniActions.append(link, testMini);
@@ -3455,19 +3559,14 @@ function modelCard(route, model, member, options = {}) {
   }
 
   const controls = element('div', null, 'model-test-controls');
-  const test = button('Test et', async () => {
-    const savedRoute = baseConfig.routes.find(item => item.id === route.id);
-    const savedModel = savedRoute?.models.find(item => item.id === model.id);
-    if (!savedModel) throw new Error('Modeli test etmeden önce kaydedin.');
-    const activeMember = row.classList.contains('membership-row')
-      ? (isAllGroup(selectedGroup) ? memberships(savedModel)[0] : memberships(savedModel).find(item => item.group === selectedGroup))
-      : null;
-    const task = await call('probe_model', { routeId: route.id, modelId: model.id, ...(activeMember ? { group: activeMember.group } : {}) });
-    await refresh();
-    await openTask(task.id);
-  });
+  const link = plainButton('', async () => { if (link.dataset.taskId) await openTask(link.dataset.taskId); });
+  link.className = 'model-call';
+  link.hidden = true;
+
+  const test = plainButton('Test et', () => probeModelCard(route, model, row, test, link));
+  test.disabled = probingModels.has(probeKey(route.id, model.id));
   test.setAttribute('aria-label', `${model.id} · ${route.id} modelini test et`);
-  test.title = 'Kısa bir metin çağrısı gönderir; bağlantının mevcut kota ve izin kuralları geçerlidir.';
+  test.title = 'Sadece bu modeli test eder; diğer kontroller kilitlenmez.';
 
   const toggleEnabled = button(model.enabled === false ? 'Etkinleştir' : 'Devre dışı bırak', async () => {
     if (model.enabled === false) {
@@ -3486,19 +3585,11 @@ function modelCard(route, model, member, options = {}) {
   });
   toggleEnabled.setAttribute('aria-label', `${model.id} · ${route.id} modelini ${model.enabled === false ? 'etkinleştir' : 'devre dışı bırak'}`);
 
-  const link = button('', async () => { if (link.dataset.taskId) await openTask(link.dataset.taskId); });
-  link.className = 'model-call';
-  link.hidden = true;
   controls.append(test, toggleEnabled, link);
 
   row.append(info, quotaCell(route, model), footer, controls);
   const task = snapshot?.tasks.find(task => task.routeId === route.id && task.modelId === model.id);
-  if (task) {
-    row.classList.toggle('is-active', activeStates.has(task.state));
-    link.hidden = false;
-    link.textContent = activeStates.has(task.state) ? '● Çalışıyor' : `Son çağrı: ${labels[task.state] || task.state}`;
-    link.dataset.taskId = task.id;
-  }
+  applyModelTestBadge(link, row, task, probingModels.has(probeKey(route.id, model.id)));
   return row;
 }
 
@@ -4218,17 +4309,8 @@ $('calls-state-filter')?.addEventListener('change', () => renderCalls());
 function updateCardActivity() {
   document.querySelectorAll('.model-card').forEach(card => {
     const task = snapshot?.tasks.find(task => task.routeId === card.dataset.routeId && task.modelId === card.dataset.modelId);
-    card.classList.toggle('is-active', Boolean(task && activeStates.has(task.state)));
     const link = card.querySelector('.model-call');
-    if (!link) return;
-    link.hidden = !task;
-    if (card.classList.contains('is-mini')) {
-      link.textContent = task ? (activeStates.has(task.state) ? '●' : '•') : '';
-      link.title = task ? (activeStates.has(task.state) ? 'Çalışıyor (ayrıntılar için tıkla)' : `Son çağrı: ${labels[task.state] || task.state}`) : '';
-    } else {
-      link.textContent = task ? (activeStates.has(task.state) ? '● Çalışıyor' : `Son çağrı: ${labels[task.state] || task.state}`) : '';
-    }
-    link.dataset.taskId = task?.id || '';
+    applyModelTestBadge(link, card, task, probingModels.has(probeKey(card.dataset.routeId, card.dataset.modelId)));
   });
 }
 
