@@ -203,7 +203,7 @@ export class Pool {
       // (rejectionReason) still trusts only fresh snapshots.
       if (!snap || !Number.isFinite(observed) || Date.now() - observed >= 6 * 3600_000) return 0;
       if (snap.status === 'auth_required' || snap.status === 'verification_required') return -2;
-      const wins = matchingQuotaWindows(snap, model.id).filter(w => Number.isFinite(w.remainingPercent));
+      const wins = matchingQuotaWindows(snap, model.id, Date.now(), model.billing, { ranking: true }).filter(w => Number.isFinite(w.remainingPercent));
       if (!wins.length) {
         return snap.status === 'rate_limited' && snap.scope !== 'model' ? -1 : 0;
       }
@@ -233,7 +233,7 @@ export class Pool {
       if (!request.routeId && duplicateRoutes.has(model.routeId)) return false;
       const snapshot = options.ignoreQuota ? null : this.store.quota(model.routeId);
       const route = this.config.routes.find(r => r.id === model.routeId);
-      const reason = rejectionReason(model, route, snapshot, request, activeByRoute.get(model.routeId) || 0);
+      const reason = rejectionReason(model, route, snapshot, request, activeByRoute.get(model.routeId) || 0, Boolean(options.allowCatalog));
       if (reason) rejected.set(reason, (rejected.get(reason) || 0) + 1);
       return !reason; })
       .map(model => ({
@@ -823,19 +823,22 @@ export class Pool {
         } else if (outcome.cooldown) {
           // Third-party / individual limit: hold the model family until the provider's reset.
           const updatedWindows = mergeCooldownWindows(previous?.windows || [], [outcome.cooldown]);
+          const cooldown = outcome.cooldown.cooldownKind === 'opencode-free'
+            ? updatedWindows.find(window => window.cooldownKind === 'opencode-free') || outcome.cooldown
+            : outcome.cooldown;
           this.store.saveQuota(route.id, {
             ...(previous || {}),
             connection: route.id, adapter: route.adapter, billing: route.billing,
             status: accountQuotaState(updatedWindows) === 'quota_exhausted' ? 'rate_limited' : (previous?.status === 'rate_limited' ? 'available' : previous?.status || 'available'),
             scope: 'model', auth: previous?.auth || 'credentials_present', windows: updatedWindows,
             source: 'cli-run-rejection', observedAt: new Date().toISOString(), modelId: model.id,
-            note: `${outcome.cooldown.name} doldu; ${outcome.cooldown.resetsAt} zamanına kadar bu model ailesi atlanır.`,
+            note: `${cooldown.name} doldu; ${cooldown.resetsAt} zamanına kadar bu model ailesi atlanır.`,
           });
           delete outcome.cooldown;
         } else {
           let matched = false;
           const updatedWindows = (previous?.windows || []).map(window => {
-            if (quotaApplies(window, model.id)) {
+            if (quotaApplies(window, model.id, model.billing)) {
               matched = true;
               return { ...window, remainingPercent: 0 };
             }
@@ -885,13 +888,14 @@ export class Pool {
             status: 'unknown', auth: previous.auth, windows: [], source: 'cli-run-success',
             observedAt: new Date().toISOString(), note: 'Son gerçek CLI çağrısı başarılı; Qwen kalan kota yüzdesi bildirmiyor.',
           });
-        } else if (previous?.source === 'cli-run-rejection' && previous.scope === 'model' && Array.isArray(previous.windows)) {
-          const remainingWindows = previous.windows.filter(window => window.name !== `${model.id}:exhausted`);
+        } else if ((previous?.source === 'cli-run-rejection' || previous?.windows?.some(window => window.cooldownKind === 'opencode-free')) && previous.scope === 'model' && Array.isArray(previous.windows)) {
+          const remainingWindows = previous.windows.filter(window => window.name !== `${model.id}:exhausted` && !(window.cooldownKind === 'opencode-free' && quotaApplies(window, model.id, model.billing)));
           if (remainingWindows.length !== previous.windows.length) {
             this.store.saveQuota(route.id, {
               ...previous,
               status: remainingWindows.length && accountQuotaState(remainingWindows) === 'quota_exhausted' ? 'rate_limited' : 'available',
               windows: remainingWindows,
+              ...(previous.source === 'cli-run-rejection' ? { note: undefined, modelId: undefined } : {}),
               source: 'cli-run-success',
               observedAt: new Date().toISOString(),
             });

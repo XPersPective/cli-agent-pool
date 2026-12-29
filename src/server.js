@@ -3,7 +3,8 @@ import { timingSafeEqual, createHash } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
-import { accountLabelOf, compactCatalog, catalogSchema, categoryQuerySchema, compactModel, quotaOverview, quotaOverviewSchema } from './catalog.js';
+import { effectiveQuotaStatus } from '../web/pool-state.js';
+import { publicQuotaWindows, accountLabelOf, compactCatalog, catalogSchema, categoryQuerySchema, compactModel, quotaOverview, quotaOverviewSchema } from './catalog.js';
 import { PoolError } from './config.js';
 import { routeAccountEmail } from './adapters.js';
 import { browserUI, managementOperation } from './web.js';
@@ -88,7 +89,14 @@ export function poolTools(pool, caller = {}) {
     const route = pool.config.routes.find(r => r.id === routeId);
     if (!route || !route.enabled) throw new PoolError('NOT_FOUND', 'Bağlantı bulunamadı.');
     // The Google verification link is for the owner's panel only, never for agents.
-    const { verificationUrl, ...snapshot } = await pool.getQuota(routeId);
+    const { verificationUrl, windows, freeUsage, modelId, ...snapshot } = await pool.getQuota(routeId, true);
+    const models = pool.pooledModels().filter(m => m.enabled && m.routeId === routeId);
+    const visible = id => models.some(m => m.id === id);
+    snapshot.status = effectiveQuotaStatus({ status: snapshot.status, windows });
+    snapshot.windows = publicQuotaWindows(windows, models);
+    if (freeUsage?.models) snapshot.freeUsage = { ...freeUsage, models: freeUsage.models.filter(visible) };
+    if (modelId && visible(modelId)) snapshot.modelId = modelId;
+    else if (modelId) delete snapshot.note;
     return { ...snapshot, routeId, accountLabel: accountLabelOf(pool, routeId) };
   });
   return tools;

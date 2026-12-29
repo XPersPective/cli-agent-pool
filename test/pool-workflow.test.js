@@ -111,7 +111,8 @@ test('antigravityGroupWindows covers hydrogen/neon on Gemini groups and account 
       { name: 'Gemini Models:5h', remainingPercent: 61.5, windowMinutes: 300, resetsAt: '2026-12-06T20:00:00Z', models: ['gemini-flash', 'gemini-pro', 'hydrogen', 'neon'] },
     ],
   };
-  const groups = formatAccountQuotaGroups(reversedSnapshot);
+  const beforeReset = Date.parse('2026-12-06T12:00:00Z');
+  const groups = formatAccountQuotaGroups(reversedSnapshot, beforeReset);
   assert.deepEqual(groups.map(g => g.label), ['Gemini', 'Claude/GPT', 'Argon']);
   assert.deepEqual(groups[0].periods.map(p => [p.label, p.remaining]), [['5s', 62], ['7g', 89]]);
   assert.deepEqual(groups[1].periods.map(p => [p.label, p.remaining]), [['5s', 100], ['7g', 0]]);
@@ -120,7 +121,7 @@ test('antigravityGroupWindows covers hydrogen/neon on Gemini groups and account 
     ['5s', 62, '2026-12-06T20:00:00Z'],
     ['7g', 89, '2026-12-12T00:00:00Z'],
   ]);
-  assert.deepEqual(sortQuotaWindows(quotaWindows(reversedSnapshot, 'claude-opus-5-5'), reversedSnapshot).map(w => w.name), [
+  assert.deepEqual(sortQuotaWindows(quotaWindows(reversedSnapshot, 'claude-opus-5-5', beforeReset), reversedSnapshot).map(w => w.name), [
     'Claude and GPT models:5h',
     'Claude and GPT models:weekly',
   ]);

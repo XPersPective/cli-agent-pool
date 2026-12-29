@@ -16,6 +16,7 @@ import { stdioBridge } from '../src/stdio.js';
 import { rpcRequest } from '../src/rpc.js';
 import { version } from '../src/version.js';
 import { ensureInitialized, ensureDaemon, ensureRemoteDaemon, stopRemoteDaemon, managementRequest, openDashboardWindow, openRemoteWindow, windowsConsoleHostStatus, applyWindowsConsoleHostFix, withMcpClient, apiRequest, callPoolTool, waitTaskWithReconnect, runTaskFromCli, installDesktopAndSkills, scheduleServiceRestart, pidRunning, performSelfUpdate, createAutoUpdateRunner } from '../src/daemon.js';
+import { acquireRemoteOwner, remoteEndpoint, saveRemoteEndpoint } from '../src/remote-endpoint.js';
 import { createRemoteServer } from '../remote/server.js';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -93,8 +94,8 @@ export async function main(args = process.argv.slice(2)) {
       '  open                    Auto-start background service if needed and open desktop app window',
       '  remote-open             Auto-start Pool + Remote services and open authenticated Remote desktop window',
       '  remote-ensure           Ensure background Remote service is running and print a fresh local pairing URL',
-      '  remote-stop             Stop the background Remote service',
-      '  remote                  Run Remote Agent Chat PWA in foreground (--host 127.0.0.1|tailscale --port 43128 --open)',
+      '  remote-stop             Keep Remote stopped until remote-open, remote-ensure or remote',
+      '  remote                  Run foreground Remote (default 127.0.0.1:43128, saves --host 127.0.0.1|tailscale and --port)',
       '  fix-console             Check or apply Windows Console Host fix to stop background 0x800700e8 popups (--status)',
       '  ensure                  Ensure background pool service is running',
       '  stop                    Safely stop the background pool service (--force to stop during active tasks)',
@@ -163,55 +164,65 @@ export async function main(args = process.argv.slice(2)) {
     print({ ...info, ...windowInfo });
     return;
   }
-  if (command === 'remote-ensure') {
+  if (command === 'remote-ensure' || command === 'remote-open') {
     ownerOnly();
     const { flags } = parseFlags(rest);
     const config = ensureInitialized(directory, false);
-    try { await ensureDaemon(directory, config); } catch { /* Remote UI can still start Pool */ }
-    const port = flags.port !== undefined ? Number(flags.port) : 43128;
-    const host = String(flags.host || 'tailscale');
-    print(await ensureRemoteDaemon(directory, { host, port, python: config.python }));
-    return;
-  }
-  if (command === 'remote-open') {
-    ownerOnly();
-    const { flags } = parseFlags(rest);
-    const config = ensureInitialized(directory, false);
-    try { await ensureDaemon(directory, config); } catch { /* Remote UI can still start Pool */ }
-    const port = flags.port !== undefined ? Number(flags.port) : 43128;
-    const host = String(flags.host || 'tailscale');
-    const info = await ensureRemoteDaemon(directory, { host, port, python: config.python });
-    const windowInfo = await openRemoteWindow(info.localUrl);
+    const endpoint = remoteEndpoint(directory, {
+      host: flags.host,
+      port: flags.port !== undefined ? Number(flags.port) : undefined,
+      enabled: true,
+    });
+    try { await ensureDaemon(directory, config, { skipRemote: true }); } catch { /* Remote can start Pool */ }
+    const info = await ensureRemoteDaemon(directory, { ...endpoint, python: config.python });
+    const windowInfo = command === 'remote-open' ? await openRemoteWindow(info.localUrl) : {};
     print({ ...info, ...windowInfo });
     return;
   }
   if (command === 'remote-stop') {
     ownerOnly();
     const { flags } = parseFlags(rest);
-    const port = flags.port !== undefined ? Number(flags.port) : 43128;
-    print(await stopRemoteDaemon(directory, port));
+    const { port } = remoteEndpoint(directory, { port: flags.port !== undefined ? Number(flags.port) : undefined });
+    print(await stopRemoteDaemon(directory, port, { disable: true }));
     return;
   }
   if (command === 'remote') {
     ownerOnly();
     const { values } = multiFlags(rest);
-    const host = String(values.host?.[values.host.length - 1] || 'tailscale');
-    const portArg = values.port?.[values.port.length - 1];
-    const port = portArg !== undefined ? Number(portArg) : 43128;
-    if (!Number.isInteger(port) || port < 0 || port > 65535) {
-      throw new PoolError('INVALID_REQUEST', '--port 0 ile 65535 arasında tam sayı olmalıdır.');
-    }
+    const portArg = values.port?.at(-1);
+    const { host, port } = remoteEndpoint(directory, {
+      host: values.host?.at(-1), port: portArg === undefined ? undefined : Number(portArg),
+    }, true);
     const allowHosts = (values['allow-host'] || []).filter(v => typeof v === 'string');
+    // Direct foreground startup can be the first command on a clean profile.
+    // Establish the private directory and management channel before opening Remote.
+    initialize(directory);
+    const owner = acquireRemoteOwner(directory);
+    const background = process.env.CLI_AGENT_POOL_REMOTE_BACKGROUND === '1';
     let closing = false;
     let remote = null;
     const shutdown = async () => {
       if (closing) return;
       closing = true;
-      if (remote) await remote.close();
+      try { await remote.close(); } finally { owner.close(); }
       process.exit(0);
     };
-    remote = createRemoteServer({ directory, port, host, allowHosts, onShutdown: shutdown });
-    const info = await remote.listen();
+    let info;
+    try {
+      if (background) {
+        const selected = remoteEndpoint(directory);
+        if (!selected.enabled || selected.host !== host || selected.port !== port) {
+          owner.close();
+          return;
+        }
+      }
+      remote = createRemoteServer({ directory, port, host, allowHosts, onShutdown: shutdown });
+      info = await remote.listen();
+      if (!background) saveRemoteEndpoint(directory, { host, port: info.port, enabled: true });
+    } catch (error) {
+      try { await remote?.close(); } finally { owner.close(); }
+      throw error;
+    }
     print({
       status: 'listening',
       ...info,
@@ -300,7 +311,7 @@ export async function main(args = process.argv.slice(2)) {
     for (let launch = 0; launch < 3 && !started; launch++) {
       spawnDetachedHidden([process.execPath, selfBin, 'serve'], {
         cwd: directory,
-        env: { ...process.env, CLI_AGENT_POOL_HOME: directory },
+        env: { ...process.env, CLI_AGENT_POOL_HOME: directory, CLI_AGENT_POOL_SKIP_REMOTE_START: '1' },
         python: config.python,
       });
       const polls = launch < 2 ? 25 : 60;
@@ -322,19 +333,11 @@ export async function main(args = process.argv.slice(2)) {
     let remoteRestarted = false;
     if (process.env.CLI_AGENT_POOL_NO_BACKGROUND !== '1') {
       try {
-        const stopRes = await stopRemoteDaemon(directory);
+        const { port, enabled } = remoteEndpoint(directory);
+        const stopRes = enabled && await stopRemoteDaemon(directory, port);
         if (stopRes && !stopRes.alreadyStopped) {
-          for (let attempt = 0; attempt < 40; attempt++) {
-            await delay(100);
-            try {
-              const check = await fetch('http://127.0.0.1:43128/manifest.webmanifest', { signal: AbortSignal.timeout(400) });
-              if (!check.ok) break;
-            } catch {
-              break;
-            }
-          }
-          await ensureRemoteDaemon(directory, { python: config.python });
-          remoteRestarted = true;
+          const info = await ensureRemoteDaemon(directory, { python: config.python, background: true });
+          remoteRestarted = !info.disabled;
         }
       } catch { /* Remote restart is best-effort */ }
     }
@@ -599,8 +602,8 @@ export async function main(args = process.argv.slice(2)) {
     writeFileSync(pidFile, String(process.pid), 'utf8');
     ownsPidFile = true;
     print({ status: 'listening', endpoint: `http://127.0.0.1:${address.port}/mcp`, dashboard: app.uiURL(), authentication: 'Bearer token from private access-token file; dashboard uses a separate HttpOnly browser session' });
-    if (process.env.CLI_AGENT_POOL_NO_BACKGROUND !== '1') {
-      void ensureRemoteDaemon(directory, { python: config.python, wait: false }).catch(() => {});
+    if (process.env.CLI_AGENT_POOL_NO_BACKGROUND !== '1' && process.env.CLI_AGENT_POOL_SKIP_REMOTE_START !== '1') {
+      void ensureRemoteDaemon(directory, { python: config.python, wait: false, background: true }).catch(() => {});
     }
     // Refresh the owner's native Antigravity permissions in account profiles; failures only affect that route.
     for (const route of config.routes.filter(route => route.runtime === 'wsl')) void prepareWslProfile(route, config.python, directory).catch(() => {});

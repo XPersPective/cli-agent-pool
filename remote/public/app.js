@@ -1,5 +1,6 @@
-import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatAccountQuotaGroups, formatObservedAgo, timingCard, timingSummary, durationLabel, lastChatTurn, chatSelection, sessionLabel, groupTasksByConversation } from '/pool-state.js';
+import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatAccountQuotaGroups, formatObservedAgo, timingCard, timingSummary, durationLabel, lastChatTurn, chatSelection, sessionLabel, groupTasksByConversation, quotaLevel, quotaDisplayPercent } from '/pool-state.js';
 import { installDomTranslator, bindLangControls } from '/i18n.js';
+import { ChatDrafts } from '/chat-drafts.js';
 
 (() => {
   'use strict';
@@ -35,6 +36,8 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
     info: 'Bilgi',
   };
 
+  const drafts = new ChatDrafts();
+  let navigation = 0;
   const state = {
     view: 'chat',
     remoteVersion: '',
@@ -74,7 +77,7 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
     pickerQuery: '',
     folderBrowser: { current: '', parent: '', entries: [], restricted: false, canBrowseAll: false },
     folderDialogPurpose: 'workspace', // 'workspace' | 'shared'
-    pendingAttachments: [], // [{ name, size, content }]
+    get pendingAttachments() { return drafts.forChat(this.activeChatId).attachments; },
     activeDoc: { name: '', content: '' },
     sending: false,
     pendingSends: new Map(),
@@ -299,6 +302,7 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
       xBtn.addEventListener('click', onCancel);
       dlg.addEventListener('close', onClose);
       dlg.showModal();
+      if (danger) cancelBtn.focus();
     });
   }
 
@@ -521,7 +525,7 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
     const wins = Array.isArray(model?.quotaWindows) && model.quotaWindows.length
       ? model.quotaWindows.slice(0, 2)
       : (model?.quota?.remainingPercent != null && Number.isFinite(model.quota.remainingPercent)
-          ? [{ label: '', remainingPercent: Math.round(model.quota.remainingPercent), resetsAt: model?.quota?.resetsAt ?? null }]
+          ? [{ label: '', remainingPercent: model.quota.remainingPercent, resetsAt: model?.quota?.resetsAt ?? null }]
           : []);
     if (!wins.length) {
       if (qStatus === 'rate_limited') {
@@ -534,8 +538,8 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
       return wrap;
     }
     for (const w of wins) {
-      const pct = Math.round(w.remainingPercent);
-      const cls = pct <= 10 ? 'q-tag danger' : pct <= 30 ? 'q-tag warn' : 'q-tag';
+      const pct = quotaDisplayPercent(w.remainingPercent);
+      const cls = { low: 'q-tag danger', mid: 'q-tag warn', ok: 'q-tag' }[quotaLevel(w.remainingPercent)];
       const resetShort = formatResetShort(w.resetsAt);
       const title = `${w.label ? `${w.label} ` : ''}%${pct} kalan${resetShort ? ` · Yenilenme: ${resetShort}` : ''}`;
       wrap.appendChild(el('span', { className: cls, title }, [
@@ -569,12 +573,19 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
     };
   }
 
+  function resizePrompt() {
+    if (typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')) return;
+    const input = $('prompt-input');
+    input.style.height = 'auto';
+    input.style.height = `${Math.min(180, Math.max(36, input.scrollHeight))}px`;
+  }
+
   function updateSendButton() {
     const btn = $('send-btn');
     const input = $('prompt-input');
     if (!btn || !input) return;
     const hasContent = input.value.trim().length > 0 || state.pendingAttachments.length > 0;
-    btn.disabled = state.sending || !hasContent;
+    btn.disabled = state.sending || drafts.forChat(state.activeChatId).reading > 0 || !hasContent;
     btn.classList.toggle('sending', state.sending);
     btn.setAttribute('aria-busy', String(state.sending));
   }
@@ -670,21 +681,34 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
     updateSendButton();
   }
 
-  async function addFilesAsAttachments(fileList) {
-    const files = Array.from(fileList || []);
-    for (const file of files) {
-      try {
-        const text = await file.text();
-        if (text.includes('\u0000')) {
-          toast(`"${file.name}" metin tabanlı bir doküman değil.`, true);
-          continue;
-        }
-        state.pendingAttachments.push({ name: file.name, size: file.size, content: text });
-      } catch {
-        toast(`"${file.name}" okunamadı.`, true);
-      }
-    }
+  function renderDraft() {
+    const input = $('prompt-input');
+    input.value = drafts.forChat(state.activeChatId).text;
     renderAttachmentsStrip();
+    resizePrompt();
+  }
+
+  async function addFilesAsAttachments(fileList) {
+    const draft = drafts.forChat(state.activeChatId);
+    draft.reading++;
+    updateSendButton();
+    try {
+      for (const file of Array.from(fileList || [])) {
+        try {
+          const text = await file.text();
+          if (text.includes('\u0000')) {
+            toast(`"${file.name}" metin tabanlı bir doküman değil.`, true);
+            continue;
+          }
+          draft.attachments.push({ name: file.name, size: file.size, content: text });
+        } catch {
+          toast(`"${file.name}" okunamadı.`, true);
+        }
+      }
+    } finally {
+      draft.reading--;
+      if (drafts.forChat(state.activeChatId) === draft) renderAttachmentsStrip();
+    }
   }
 
   // --- Safe Markdown DOM Renderer (zero innerHTML) ---
@@ -702,7 +726,7 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
   }
 
   function renderMarkdown(text) {
-    const root = el('div', { className: 'md-content' });
+    const root = el('div', { className: 'md-content', 'data-no-i18n': true });
     const raw = String(text || '');
     if (!raw.trim()) return root;
 
@@ -870,6 +894,7 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
     $('bnav-active-badge').hidden = active <= 0;
 
     const ws = state.activeChat?.workspace || '';
+    $('topbar-chat-title').toggleAttribute('data-no-i18n', Boolean(state.activeChat?.messages?.length || (state.activeChat?.title && state.activeChat.title !== 'Yeni sohbet')));
     $('topbar-chat-title').textContent = state.activeChat?.title || 'Yeni sohbet';
     $('topbar-chat-sub').textContent = ws ? folderName(ws) : 'Projesiz sohbet';
 
@@ -894,7 +919,7 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
       if (found?.quotaWindows?.length) {
         quotaText = `· ${found.quotaWindows.slice(0, 2).map(w => `${w.label} %${w.remainingPercent}`).join(' ')}`;
       } else if (found?.quota?.remainingPercent != null) {
-        quotaText = `· %${Math.round(found.quota.remainingPercent)}`;
+        quotaText = `· %${quotaDisplayPercent(found.quota.remainingPercent)}`;
       }
       const minPct = found?.quota?.remainingPercent;
       if (minPct != null && minPct <= 10) dotClass = 'mini-dot danger';
@@ -1000,7 +1025,7 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
                 void openChat(chat.id);
               },
             }, [
-              el('div', { className: 'chat-item-title', text: chat.title || 'Yeni sohbet' }),
+              el('div', { className: 'chat-item-title', 'data-no-i18n': Boolean(chat.messageCount || (chat.title && chat.title !== 'Yeni sohbet')), text: chat.title || 'Yeni sohbet' }),
               el('div', { className: 'chat-item-meta', text: `${chat.messageCount || 0} mesaj · ${formatTime(chat.updatedAt)}` }),
             ]),
             el('button', {
@@ -1019,9 +1044,13 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
                 if (!confirmed) return;
                 try {
                   await api(`/r/chats/${encodeURIComponent(chat.id)}`, { method: 'DELETE' });
+                  drafts.discard(chat.id);
+                  state.pendingSends.delete(chat.id);
                   if (state.activeChatId === chat.id) {
+                    navigation++;
                     closeAllStreams();
                     state.activeChatId = null;
+                    renderDraft();
                     state.activeChat = null;
                     restoreChatSelection(null);
                     try { localStorage.removeItem(ACTIVE_CHAT_KEY); } catch { /* ignore */ }
@@ -1188,7 +1217,7 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
     if (msg.report && (msg.report.files?.length || msg.report.checks?.length || (!hideRawJson && msg.report.summary && msg.report.summary !== displayText))) {
       const reportChildren = [];
       if (!hideRawJson && msg.report.summary && msg.report.summary !== displayText) {
-        reportChildren.push(el('div', { text: msg.report.summary }));
+        reportChildren.push(el('div', { 'data-no-i18n': true, text: msg.report.summary }));
       }
       if (Array.isArray(msg.report.checks) && msg.report.checks.length) {
         reportChildren.push(el('div', { className: 'report-files' }, msg.report.checks.slice(0, 12).map(ch =>
@@ -1266,7 +1295,7 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
       if (msg.role === 'user') {
         lastUserMsg = msg;
         const bubbleChildren = [];
-        if (msg.text) bubbleChildren.push(el('div', { text: msg.text }));
+        if (msg.text) bubbleChildren.push(el('div', { 'data-no-i18n': true, text: msg.text }));
         if (Array.isArray(msg.attachments) && msg.attachments.length) {
           bubbleChildren.push(el('div', { className: 'report-files', style: 'margin-top:6px' }, msg.attachments.map(att =>
             el('button', {
@@ -1487,7 +1516,7 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
               el('div', { className: 'quota-win-block' }, [
                 modelScoped ? el('div', { className: 'quota-group-label', text: grp.label }) : null,
                 ...grp.periods.map(p => {
-                  const lvlCls = p.remaining <= 10 ? 'danger' : p.remaining <= 30 ? 'warn' : 'ok';
+                  const lvlCls = ({ low: 'danger', mid: 'warn', ok: 'ok' })[quotaLevel(p.remaining)];
                   const resetShort = formatResetShort(p.resetsAt);
                   return el('div', { className: 'quota-line-row' }, [
                     el('span', { className: 'quota-line-period', text: p.label }),
@@ -1634,7 +1663,7 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
               onClick: () => { togglePoolCollapsed(pool.id); renderPoolsView(); },
             }, [
               el('span', { className: 'picker-cat-chevron', text: isCollapsed ? '▸' : '▾' }),
-              el('span', { text: `${pool.label || pool.id} (${models.length})` }),
+              el('span', { 'data-no-i18n': true, text: `${pool.label || pool.id} (${models.length})` }),
             ]),
             el('button', {
               type: 'button',
@@ -1738,7 +1767,7 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
             },
           }, [
             el('option', { value: '', text: '+ Havuza ekle' }),
-            ...addablePools.map(p => el('option', { value: p.id, text: p.label || p.id })),
+            ...addablePools.map(p => el('option', { value: p.id, 'data-no-i18n': true, text: p.label || p.id })),
           ])
         : null;
 
@@ -1934,7 +1963,7 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
     const effLabel = effortShortLabel(sel.effort);
     const left = el('div', { className: 'picker-selected-left' }, [
       el('strong', { text: '✓' }),
-      el('span', { className: 'badge', text: poolLabel }),
+      el('span', { className: 'badge', 'data-no-i18n': Boolean(sel.group), text: poolLabel }),
       el('strong', { text: effLabel ? `${cleanName} — ${effLabel}` : cleanName }),
       found?.toolLabel ? el('span', { className: 'tool-pill', text: found.toolLabel }) : null,
       found && subscriptionText(found) ? el('span', { className: 'sub-pill', text: subscriptionText(found) }) : null,
@@ -2031,7 +2060,7 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
             },
           }, [
             el('span', { className: 'picker-cat-chevron', text: isCollapsed ? '▸' : '▾' }),
-            el('span', { text: `${pool.label || pool.id} (${filtered.length})` }),
+            el('span', { 'data-no-i18n': true, text: `${pool.label || pool.id} (${filtered.length})` }),
             isCollapsed && containsSelectedModel ? el('span', { className: 'badge', text: '✓ Seçili' }) : null,
           ]),
           el('button', {
@@ -2192,6 +2221,7 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
           method: 'PATCH',
           body: { workspace: clean },
         });
+        if (state.activeChatId !== res.chat.id) return;
         state.activeChat = res.chat;
       } catch (err) {
         toast(err.message, true);
@@ -2479,13 +2509,15 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
   }
 
   async function openChat(chatId) {
+    const visit = ++navigation;
     closeAllStreams();
     state.activeChatId = chatId;
+    renderDraft();
     try { localStorage.setItem(ACTIVE_CHAT_KEY, chatId); } catch { /* ignore */ }
     renderChatList();
     try {
       const { chat } = await api(`/r/chats/${encodeURIComponent(chatId)}`);
-      if (state.activeChatId !== chatId) return;
+      if (navigation !== visit || state.activeChatId !== chatId) return;
       state.activeChat = chat;
       restoreChatSelection(chat);
       renderTopbarAndStatus();
@@ -2502,12 +2534,17 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
   }
 
   async function createNewChat(preferredWorkspace = undefined) {
+    const visit = ++navigation;
+    const adopt = state.activeChatId === null;
     const ws = preferredWorkspace !== undefined ? preferredWorkspace : (state.activeChat?.workspace || '');
     try {
       closeAllStreams();
       const { chat } = await api('/r/chats', { method: 'POST', body: { workspace: ws } });
       state.chats = [{ id: chat.id, title: chat.title, workspace: chat.workspace, updatedAt: chat.updatedAt, messageCount: 0 }, ...state.chats];
+      if (visit !== navigation) return null;
+      if (adopt) drafts.adopt(chat.id);
       state.activeChatId = chat.id;
+      renderDraft();
       try { localStorage.setItem(ACTIVE_CHAT_KEY, chat.id); } catch { /* ignore */ }
       state.activeChat = chat;
       restoreChatSelection(chat);
@@ -2524,7 +2561,8 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
   }
 
   async function submitPromptPayload(rawText, rawAttachments = [], { clearComposer = false } = {}) {
-    if (state.sending) return false;
+    if (state.sending || drafts.forChat(state.activeChatId).reading) return false;
+    const snapshot = clearComposer ? drafts.snapshot(state.activeChatId) : null;
     const text = String(rawText || '').trim();
     const attachments = Array.isArray(rawAttachments) ? [...rawAttachments] : [];
     if (!text && !attachments.length) return false;
@@ -2534,8 +2572,12 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
       return false;
     }
     if (!state.activeChatId) {
+      state.sending = true;
+      updateSendButton();
       const created = await createNewChat('');
-      if (!created || !state.activeChatId) return false;
+      state.sending = false;
+      updateSendButton();
+      if (!created || state.activeChatId !== created.id) return false;
     }
     if (state.activeChat?.id !== state.activeChatId) {
       toast('Sohbet yüklenene kadar bekleyin.');
@@ -2583,10 +2625,9 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
         method: 'POST', body: { ...payload, idempotencyKey },
       });
       state.pendingSends.delete(chatId);
-      if (clearComposer && state.activeChatId === chatId) {
-        $('prompt-input').value = '';
-        state.pendingAttachments = [];
-        renderAttachmentsStrip();
+      if (snapshot) {
+        drafts.acknowledge(snapshot);
+        if (state.activeChatId === chatId) renderDraft();
       }
       if (state.activeChatId === chatId) {
         state.activeChat = res.chat;
@@ -2649,6 +2690,7 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
       return;
     }
     const isMobile = /android|iphone|ipad|ipod/i.test(navigator.userAgent);
+    const recordingDraft = drafts.forChat(state.activeChatId);
     const rec = new SpeechRec();
     rec.lang = 'tr-TR';
     rec.continuous = !isMobile;
@@ -2663,6 +2705,7 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
       $('mic-status').hidden = false;
     };
     rec.onresult = e => {
+      if (drafts.forChat(state.activeChatId) !== recordingDraft) return;
       // Rebuild from e.results[0..length-1] with overlap suppression to prevent Android Chrome duplicate phrases.
       let sessionFinal = '';
       let sessionInterim = '';
@@ -2733,7 +2776,7 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
       if (request !== stateRequest) return;
       if (data.remoteVersion) {
         if (!loadedRemoteVersion) loadedRemoteVersion = data.remoteVersion;
-        else if (data.remoteVersion !== loadedRemoteVersion && !state.sending && !$('prompt-input')?.value.trim()) {
+        else if (data.remoteVersion !== loadedRemoteVersion && !state.sending && !state.recording && !drafts.busy() && !$('prompt-input')?.value.trim()) {
           location.reload();
           return;
         }
@@ -2913,7 +2956,7 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
     document.querySelectorAll('.quick-prompt-chip').forEach(btn => {
       btn.addEventListener('click', () => {
         $('prompt-input').value = btn.dataset.prompt || '';
-        updateSendButton();
+        $('prompt-input').dispatchEvent(new Event('input', { bubbles: true }));
         $('prompt-input').focus();
       });
     });
@@ -2921,13 +2964,12 @@ import { installDomTranslator, bindLangControls } from '/i18n.js';
     // IME-safe Enter submit (ime-safe-enter-submit)
     const composerForm = $('composer-form');
     const promptInput = $('prompt-input');
-    const autoResizePrompt = () => {
-      if (typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')) return;
-      promptInput.style.height = 'auto';
-      promptInput.style.height = `${Math.min(180, Math.max(36, promptInput.scrollHeight))}px`;
-    };
     composerForm.addEventListener('submit', sendPrompt);
-    promptInput.addEventListener('input', () => { updateSendButton(); autoResizePrompt(); });
+    promptInput.addEventListener('input', () => {
+      drafts.edit(state.activeChatId, promptInput.value);
+      updateSendButton();
+      resizePrompt();
+    });
     promptInput.addEventListener('keydown', event => {
       if (event.key !== 'Enter' || event.shiftKey) return;
       event.preventDefault();

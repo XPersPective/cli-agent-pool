@@ -1,7 +1,7 @@
 import { categoriesOf, isCategoryId, removeCategory } from '/categories.js';
 import { installDomTranslator, bindLangControls } from '/i18n.js';
 import {
-  timingCard, timingSummary, durationLabel, sessionLabel, groupTasksByConversation,
+  quotaLevel, timingCard, timingSummary, durationLabel, sessionLabel, groupTasksByConversation,
   memberships,
   visibleRoutes,
   mergeScanDraft,
@@ -776,7 +776,7 @@ function applyUpdateStatus(status) {
         : autoOn
           ? `Yeni sürüm etiketi mevcut (v${target}). Otomatik güncelleme açık; uygun olduğunda güncellenip yeniden başlatılacak veya şimdi başlatmak için tıklayın.`
           : `Yeni sürüm etiketi mevcut (v${target}). İndirip kurmak ve servisi otomatik yeniden başlatmak için tıklayın.`)
-      : `Güncel (v${status.runningVersion || ''}) · Kurulumu, kısayolları ve skill dağıtımını yenile`;
+      : status.remoteChecked === false ? 'Güncelleme denetlenemedi.' : `Güncel (v${status.runningVersion || ''}) · Kurulumu, kısayolları ve skill dağıtımını yenile`;
   }
   if (available && target && notifiedUpdateVersion !== target) {
     notifiedUpdateVersion = target;
@@ -796,7 +796,7 @@ function renderSettingsUpdates() {
   if (!box || !settings || !snapshot) return;
   const status = latestUpdateStatus || snapshot.updateStatus || {};
   const running = status.runningVersion || snapshot.version || '';
-  const latest = status.latestVersion || running;
+  const latest = status.latestVersion;
   const installed = status.installedVersion || running;
   const autoOn = Boolean(settings.config.autoUpdate);
   const available = Boolean(status.updateAvailable);
@@ -804,10 +804,12 @@ function renderSettingsUpdates() {
   const meta = element('div', null, 'update-settings-meta');
   const statusBadge = available
     ? element('span', status.restartRequired ? `Yeniden başlatma bekliyor (v${installed})` : `Yeni etiket: v${status.targetVersion || latest}`, 'badge warning')
-    : element('span', 'Güncel', 'badge ok');
+    : status.checkFailed || status.remoteChecked === false || !latest
+      ? element('span', status.checkFailed ? 'Güncelleme denetlenemedi.' : 'Denetlenmedi', 'badge warning')
+      : element('span', 'Güncel', 'badge ok');
   meta.append(
     element('span', `Çalışan sürüm: v${running}`, 'badge subtle'),
-    element('span', `Son GitHub etiketi: v${latest}`, 'badge subtle'),
+    element('span', latest ? `Son GitHub etiketi: v${latest}` : '—', 'badge subtle'),
     statusBadge,
   );
 
@@ -859,7 +861,7 @@ function renderSettingsUpdates() {
   checkBtn.type = 'button';
   checkBtn.addEventListener('click', () => void action(async () => {
     const fresh = await checkForUpdates(true);
-    if (!fresh) { notice('Güncelleme denetlenemedi.', true); return; }
+    if (!fresh || fresh.checkFailed) { notice('Güncelleme denetlenemedi.', true); return; }
     if (fresh.updateAvailable) {
       notice(`Yeni sürüm etiketi bulundu: v${fresh.targetVersion || fresh.latestVersion}.`);
     } else {
@@ -2081,7 +2083,7 @@ function askConfirm({ title = 'İşlemi onayla', message = '', detail = '', conf
   if (cancelBtn) cancelBtn.disabled = false;
   if (cancelX) cancelX.disabled = false;
   dlg.showModal();
-  okBtn.focus();
+  (danger && cancelBtn ? cancelBtn : okBtn).focus();
   return new Promise(resolve => {
     confirmResolver = resolve;
   });
@@ -2093,7 +2095,7 @@ function confirmTargetsDetail(targets = []) {
   return targets.length > 5 ? `${names.join(', ')} (+${targets.length - 5} diğer)` : names.join(', ');
 }
 
-const quotaLevel = remaining => remaining >= 50 ? 'ok' : remaining >= 20 ? 'mid' : 'low';
+
 
 function formatResetShort(resetsAt) {
   if (resetsAt == null || resetsAt === '') return '';
@@ -2120,9 +2122,9 @@ function buildUsageLine(label, remaining, used, resetsAt) {
   return line;
 }
 
-function compactQuotaPills(q, modelId = '', error = '', issue = null) {
+function compactQuotaPills(q, modelId = '', error = '', issue = null, billing) {
   const wrap = element('div', null, 'quota-compact-pills');
-  const items = formatCompactQuotaWindows(q, modelId);
+  const items = formatCompactQuotaWindows(q, modelId, Date.now(), billing);
   if (items.length) {
     for (const item of items) {
       const pill = element('span', null, `quota-pill level-${item.level}`);
@@ -2158,7 +2160,7 @@ function compactQuotaPills(q, modelId = '', error = '', issue = null) {
 
 function quotaBody(q, modelId = '', error, options = {}) {
   const cell = element('div', null, 'quota-body');
-  const windows = sortQuotaWindows(quotaWindows(q, modelId), q);
+  const windows = sortQuotaWindows(quotaWindows(q, modelId, Date.now(), options.billing), q);
   for (const window of windows) {
     const name = quotaWindowLabel(window, q, modelId);
     cell.append(buildUsageLine(name, window.remaining, window.used, window.resetsAt));
@@ -2176,7 +2178,8 @@ function quotaBody(q, modelId = '', error, options = {}) {
 function quotaCell(route, model) {
   const cell = element('div', null, 'quota-cell');
   const q = snapshot?.quotas?.[route.id];
-  const windows = quotaWindows(q, model.id);
+  const billing = model.billing ?? route.billing;
+  const windows = quotaWindows(q, model.id, Date.now(), billing);
   if (!windows.length) {
     const text = quotaFlatText(q, quotaErrors[route.id]);
     if (text) cell.append(element('small', text, 'quota-flat'));
@@ -2184,7 +2187,7 @@ function quotaCell(route, model) {
   }
   const panel = element('div', null, 'quota-details');
   panel.dataset.level = quotaLevel(Math.min(...windows.map(window => window.remaining)));
-  panel.append(quotaBody(q, model.id, quotaErrors[route.id]));
+  panel.append(quotaBody(q, model.id, quotaErrors[route.id], { billing }));
   cell.append(panel);
   return cell;
 }
@@ -2391,7 +2394,9 @@ function renderPoolBody() {
     const card = element('button', null, `group-card group-${group}`);
     card.type = 'button';
     card.setAttribute('aria-pressed', String(selectedGroup === group));
-    card.append(element('strong', groupLabel(group)), element('span', `(${count})`));
+    const title = element('strong', groupLabel(group));
+    if (title.textContent !== groupLabels[group]) title.dataset.noI18n = '';
+    card.append(title, element('span', `(${count})`));
     card.addEventListener('click', () => {
       selectedGroup = group;
       selectedPoolSubgroup = '';
@@ -3234,7 +3239,7 @@ function modelCard(route, model, member, options = {}) {
     const miniBottom = element('div', null, 'mini-row-bottom');
     const mailSpan = element('span', subLabel, 'mini-email');
     mailSpan.title = subLabel;
-    const quotaWrap = compactQuotaPills(q, model.id, quotaErrors[route.id] || '', issue);
+    const quotaWrap = compactQuotaPills(q, model.id, quotaErrors[route.id] || '', issue, model.billing ?? route.billing);
     const miniActions = element('div', null, 'mini-actions');
 
     const link = button('', async () => { if (link.dataset.taskId) await openTask(link.dataset.taskId); });

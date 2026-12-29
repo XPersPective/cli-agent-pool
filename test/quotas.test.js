@@ -64,9 +64,9 @@ test('Antigravity per-model quota drops IDE internals and keeps the tightest eff
   assert.deepEqual(quotaWindows({ windows: groups }, 'gemini-4-argon'), []);
 });
 
-test('OpenRouter note reports balance and the documented free-model daily limit', () => {
-  assert.equal(openrouterNote({ limit: null }, { total_credits: 0, total_usage: 0.11 }), 'OpenRouter bakiye: $-0.11 · ücretsiz modeller: günlük 50 istek');
-  assert.match(openrouterNote({ limit: 5, limit_remaining: 4 }, { total_credits: 20, total_usage: 1 }), /\$19\.00 .*kalan: \$4\.00 .*1000 istek/);
+test('OpenRouter note reports balance and the measured free-model daily allowance', () => {
+  assert.equal(openrouterNote({ limit: null }, { total_credits: 0, total_usage: 0.11 }), 'OpenRouter bakiye: $-0.11', 'no invented daily limit');
+  assert.match(openrouterNote({ limit: 5, limit_remaining: 4, free_model_daily_requests: { limit: 1000, remaining: 958, used: 42 } }, { total_credits: 20, total_usage: 1 }), /\$19\.00 .*kalan: \$4\.00 .*958\/1000 istek kaldı/);
 });
 
 test('vendor failures map to actionable codes', () => {

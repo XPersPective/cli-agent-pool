@@ -1,9 +1,11 @@
+import { acquireRemoteOwner, remoteEndpoint, saveRemoteEndpoint, tryAcquireRemoteOwner } from './remote-endpoint.js';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, cpSync, renameSync, unlinkSync, rmSync, rmdirSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { connect } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -56,7 +58,7 @@ export async function managementRequest(directory, config, body, { signal, timeo
 
 const ensuringDaemons = new Map();
 
-export async function ensureDaemon(directory, config = ensureInitialized(directory), { signal } = {}) {
+export async function ensureDaemon(directory, config = ensureInitialized(directory), { signal, skipRemote = false } = {}) {
   const key = `${path.resolve(directory)}:${config.port}`;
   if (ensuringDaemons.has(key)) return ensuringDaemons.get(key);
   const work = (async () => {
@@ -71,7 +73,7 @@ export async function ensureDaemon(directory, config = ensureInitialized(directo
     }
     spawnDetachedHidden([process.execPath, poolBinPath, 'serve'], {
       cwd: directory,
-      env: { ...process.env, CLI_AGENT_POOL_HOME: directory },
+      env: { ...process.env, CLI_AGENT_POOL_HOME: directory, ...(skipRemote ? { CLI_AGENT_POOL_SKIP_REMOTE_START: '1' } : {}) },
       python: config.python,
     });
 
@@ -92,7 +94,7 @@ export async function ensureDaemon(directory, config = ensureInitialized(directo
   try { return await work; } finally { ensuringDaemons.delete(key); }
 }
 
-export async function remoteManagementRequest(directory, body, port = 43128) {
+export async function remoteManagementRequest(directory, body, port = remoteEndpoint(directory).port) {
   const managementToken = readFileSync(path.join(directory, 'management-token'), 'utf8').trim();
   const response = await fetch(`http://127.0.0.1:${port}/r/manage`, {
     method: 'POST',
@@ -101,6 +103,7 @@ export async function remoteManagementRequest(directory, body, port = 43128) {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body),
+    redirect: 'manual',
     signal: AbortSignal.timeout(4000),
   });
   if (!response.ok) {
@@ -109,43 +112,96 @@ export async function remoteManagementRequest(directory, body, port = 43128) {
     err.status = response.status;
     throw err;
   }
-  return response.json();
+  try { return await response.json(); }
+  catch {
+    const error = new PoolError('MANAGE_FAILED', 'Remote geçerli bir yönetim yanıtı göndermedi.');
+    error.status = response.status;
+    throw error;
+  }
 }
 
-export async function ensureRemoteDaemon(directory, { host = 'tailscale', port = 43128, python = undefined, wait = true } = {}) {
-  const config = ensureInitialized(directory, false);
-  try {
-    const info = await remoteManagementRequest(directory, { operation: 'pair_local' }, port);
-    return { ...info, started: false };
-  } catch (error) {
-    if (error?.status) throw error;
+export async function ensureRemoteDaemon(directory, options = {}) {
+  const { python, wait = true, background = !wait } = options;
+  const { host, port, enabled } = remoteEndpoint(directory, options);
+  if (background && !enabled) return { started: false, disabled: true, port, host };
+  // Fail early when a second port would point at the same live chat store.
+  if (options.port !== undefined && remoteEndpoint(directory).port !== port) {
+    acquireRemoteOwner(directory).close();
   }
+  const config = ensureInitialized(directory, false);
+  const confirmed = (info, started) => {
+    if (!info?.host) {
+      throw new PoolError('REMOTE_ENDPOINT_CONFLICT', 'Çalışan eski Remote adres seçimini bildirmiyor. remote-stop çalıştırıp Remote’u yeniden açın.');
+    }
+    if (info.host !== host || info.port !== port) {
+      throw new PoolError('REMOTE_ENDPOINT_CONFLICT', 'Remote farklı bir adreste çalışıyor. Önce remote-stop kullanın.');
+    }
+    if (!background) saveRemoteEndpoint(directory, { host, port, enabled: true });
+    return { ...info, started };
+  };
+  const pair = async () => {
+    try { return await remoteManagementRequest(directory, { operation: 'pair_local' }, port); }
+    catch (error) {
+      if (error.cause?.code === 'ECONNREFUSED') return;
+      throw error;
+    }
+  };
+  const existing = await pair();
+  if (existing !== undefined) return confirmed(existing, false);
   spawnDetachedHidden([process.execPath, poolBinPath, 'remote', '--host', host, '--port', String(port)], {
     cwd: directory,
-    env: { ...process.env, CLI_AGENT_POOL_HOME: directory },
+    env: { ...process.env, CLI_AGENT_POOL_HOME: directory, CLI_AGENT_POOL_REMOTE_BACKGROUND: background ? '1' : '0' },
     python: python || config.python,
   });
   if (!wait) return { started: true, port };
   for (let attempt = 0; attempt < 60; attempt++) {
     await delay(100);
-    try {
-      const info = await remoteManagementRequest(directory, { operation: 'pair_local' }, port);
-      return { ...info, started: true };
-    } catch (error) {
-      if (error?.status) throw error;
-      // Wait until Remote HTTP listener is ready.
-    }
+    const info = await pair();
+    if (info !== undefined) return confirmed(info, true);
   }
   throw new PoolError('REMOTE_START_TIMEOUT', 'CLI Agent Remote arka plan servisi başlatılamadı.');
 }
 
-export async function stopRemoteDaemon(directory, port = 43128) {
-  try {
-    return await remoteManagementRequest(directory, { operation: 'shutdown' }, port);
-  } catch (error) {
-    if (error?.status) throw error;
-    return { stopped: true, alreadyStopped: true };
-  }
+function remotePortClosed(port) {
+  return new Promise(resolve => {
+    const socket = connect({ host: '127.0.0.1', port });
+    const finish = closed => { socket.destroy(); resolve(closed); };
+    socket.setTimeout(250, () => finish(false));
+    socket.once('connect', () => finish(false));
+    socket.once('error', error => finish(error.code === 'ECONNREFUSED'));
+  });
+}
+
+export async function stopRemoteDaemon(directory, port = remoteEndpoint(directory).port, { disable = false } = {}) {
+  const deadline = performance.now() + 5000;
+  let accepted;
+  do {
+    let missingToken;
+    if (!accepted) {
+      try {
+        const reply = await remoteManagementRequest(directory, { operation: 'shutdown' }, port);
+        if (reply?.stopped !== true) throw new PoolError('MANAGE_FAILED', 'Remote durdurma isteğini onaylamadı.');
+        accepted = reply;
+      } catch (error) {
+        if (error.code === 'ENOENT') missingToken = error;
+        else if (error.cause?.code !== 'ECONNREFUSED') throw error;
+      }
+    }
+    if (await remotePortClosed(port)) {
+      const owner = tryAcquireRemoteOwner(directory);
+      if (owner) {
+        try {
+          if (disable) {
+            const current = remoteEndpoint(directory);
+            if (current.port === port) saveRemoteEndpoint(directory, { ...current, enabled: false });
+          }
+          return accepted || { stopped: true, alreadyStopped: true };
+        } finally { owner.close(); }
+      }
+    } else if (missingToken) throw missingToken;
+    await delay(100);
+  } while (performance.now() < deadline);
+  throw new PoolError('REMOTE_STOP_TIMEOUT', 'Remote kapanmadı veya veri kilidini bırakmadı.');
 }
 
 const CONHOST_GUID = '{B23D10C0-E52E-411E-9D5B-209FDF7094FF}';
@@ -457,18 +513,19 @@ export async function checkUpdateStatus({ runningVersion = version, installedRoo
         headers: { Accept: 'application/vnd.github+json', 'User-Agent': `cli-agent-pool/${runningVersion}` },
         signal: AbortSignal.timeout(4000),
       });
-      if (res.ok) {
-        const tags = await res.json();
-        const parsedTags = (Array.isArray(tags) ? tags : [])
-          .map(t => parseSemverTag(t?.name))
-          .filter(Boolean)
-          .sort((a, b) => compareSemver(b.version, a.version));
-        latestVersion = parsedTags[0]?.version || null;
-        latestTag = parsedTags[0]?.tag || null;
-        remoteUpdateCache = { checkedAt: now, latestVersion, latestTag };
-      }
+      if (!res.ok) throw new Error('Tag check failed');
+      const tags = await res.json();
+      const parsedTags = (Array.isArray(tags) ? tags : [])
+        .map(t => parseSemverTag(t?.name))
+        .filter(Boolean)
+        .sort((a, b) => compareSemver(b.version, a.version));
+      if (!parsedTags.length) throw new Error('No valid release tag');
+      latestVersion = parsedTags[0].version;
+      latestTag = parsedTags[0]?.tag || null;
+      remoteUpdateCache = { checkedAt: now, lastSuccess: now, latestVersion, latestTag };
     } catch {
-      remoteUpdateCache = { checkedAt: now, latestVersion: remoteUpdateCache.latestVersion, latestTag: remoteUpdateCache.latestTag };
+      remoteUpdateCache = { checkedAt: now, lastSuccess: remoteUpdateCache.lastSuccess, latestVersion: null, latestTag: null, checkFailed: true };
+      latestVersion = latestTag = null;
     }
   }
   const remoteNewer = Boolean(latestVersion && latestTag && compareSemver(latestVersion, installedVersion || runningVersion) > 0);
@@ -478,14 +535,17 @@ export async function checkUpdateStatus({ runningVersion = version, installedRoo
   return {
     runningVersion,
     installedVersion,
-    latestVersion: latestVersion || installedVersion,
+    latestVersion,
+    checkFailed: Boolean(remoteUpdateCache.checkFailed),
+    remoteChecked: Boolean(remoteUpdateCache.checkedAt && !remoteUpdateCache.checkFailed),
     latestTag,
     restartRequired,
     remoteNewer,
     updateAvailable,
     targetVersion,
     targetTag,
-    checkedAt: new Date().toISOString(),
+    checkedAt: remoteUpdateCache.checkedAt ? new Date(remoteUpdateCache.checkedAt).toISOString() : null,
+    lastSuccessfulCheckAt: remoteUpdateCache.lastSuccess ? new Date(remoteUpdateCache.lastSuccess).toISOString() : null,
   };
 }
 
@@ -585,6 +645,7 @@ export async function performSelfUpdate(directory, {
   if (activeSelfUpdate) return activeSelfUpdate;
   const work = (async () => {
     const status = await checkUpdate({ runningVersion, installedRoot, fetchImpl, checkRemote: true, force: true });
+    if (status.checkFailed && !status.restartRequired) throw new PoolError('UPDATE_CHECK_FAILED', 'Güncelleme denetlenemedi.');
     let activeRoot = installedRoot;
     let downloadedTag = null;
     if (status.remoteNewer && status.targetTag) {
@@ -605,6 +666,8 @@ export async function performSelfUpdate(directory, {
     return {
       updated: true,
       downloadedTag,
+      checkFailed: Boolean(status.checkFailed),
+      remoteChecked: status.remoteChecked,
       runningVersion,
       latestVersion: status.latestVersion,
       latestTag: status.latestTag,
@@ -679,7 +742,7 @@ export async function installDesktopAndSkills(directory, installedRoot = null, {
   const config = ensureInitialized(directory, true);
   const daemonInfo = await ensureDaemon(directory, config);
   let remoteInfo = null;
-  try { remoteInfo = await ensureRemoteDaemon(directory, { python: config.python }); } catch { /* optional */ }
+  try { remoteInfo = await ensureRemoteDaemon(directory, { python: config.python, background: true }); } catch { /* optional */ }
   const activeRoot = resolveRuntimeRoot(installedRoot);
   const activePoolBin = path.join(activeRoot, 'bin', 'pool.js');
   const installedVersion = readInstalledVersion(activeRoot);

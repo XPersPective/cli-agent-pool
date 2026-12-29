@@ -187,11 +187,20 @@ export function isCooldownWindow(window) {
   return Boolean(window && typeof window === 'object' && (window.cooldown === true || window.thirdParty === true));
 }
 
-export function activeQuotaWindows(windows = [], now = Date.now()) {
+export function effectiveQuotaStatus(snapshot, now = Date.now()) {
+  const windows = snapshot?.windows || [];
+  if (snapshot?.status !== 'rate_limited' || !Array.isArray(windows)) return snapshot?.status;
+  const exhausted = windows.filter(w => w.remainingPercent === 0);
+  if (!exhausted.length || activeQuotaWindows(exhausted, now).length) return snapshot.status;
+  return 'unknown';
+}
+
+export function activeQuotaWindows(windows = [], now = Date.now(), { ranking = false } = {}) {
   return (Array.isArray(windows) ? windows : []).filter(window => {
-    if (!isCooldownWindow(window)) return true;
     const reset = normalizeResetMs(window.resetsAt);
-    return Number.isFinite(reset) && reset > now;
+    if (isCooldownWindow(window)) return Number.isFinite(reset) && reset > now;
+    // Ranking alone may use a reset as a tie-breaker. Never expose it as a measured balance.
+    return ranking || !(window.remainingPercent === 0 && Number.isFinite(reset) && reset <= now);
   });
 }
 
@@ -214,20 +223,35 @@ function scopeMatch(scopeRaw, cleanModel) {
 }
 
 // excludeModels: models the provider meters in a bucket of their own next to a shared group.
-function windowMatch(window, cleanModel) {
+export function isFreeOpenCodeModel(id, billing) {
+  return id.startsWith('opencode/') && (billing === 'free' || billing === 'free_credits' || id.endsWith('-free'));
+}
+
+function windowMatch(window, modelId, billing) {
+  const raw = String(modelId).trim().toLowerCase();
+  if (window.scopeKind === 'openrouter-free') return /^openrouter\/.+:free$/.test(raw) ? 'direct' : null;
+  if (window.scopeKind === 'openrouter-api-free') return /^.+:free$/.test(raw) ? 'direct' : null;
+  if (window.scopeKind === 'opencode-go') return raw.startsWith('opencode-go/') ? 'direct' : null;
+  if (window.scopeKind === 'exact' || window.name?.endsWith(':exhausted')) {
+    return window.models.some(id => id.toLowerCase() === raw) ? 'direct' : null;
+  }
+  if (window.cooldownKind === 'opencode-free') {
+    return isFreeOpenCodeModel(raw, billing) || window.models.some(id => id.toLowerCase() === raw) ? 'direct' : null;
+  }
+  const cleanModel = stripEffortSuffix(modelId);
   if (window.excludeModels?.some(scope => cleanModel.includes(scope))) return null;
   const kinds = window.models.map(scope => scopeMatch(scope, cleanModel));
   return kinds.includes('direct') ? 'direct' : kinds.includes('prefix') ? 'prefix' : null;
 }
 
-export function matchingQuotaWindows(snapshot, modelId = '', now = Date.now()) {
-  const active = activeQuotaWindows(snapshot?.windows, now);
+export function matchingQuotaWindows(snapshot, modelId = '', now = Date.now(), billing, options) {
+  const active = activeQuotaWindows(snapshot?.windows, now, options);
   const cleanModel = stripEffortSuffix(modelId);
   if (!cleanModel) return active;
   const general = [], direct = [], prefix = [];
   for (const window of active) {
     if (!Array.isArray(window?.models) || !window.models.length) { general.push(window); continue; }
-    const kind = windowMatch(window, cleanModel);
+    const kind = windowMatch(window, modelId, billing);
     if (kind === 'direct') direct.push(window);
     else if (kind === 'prefix') prefix.push(window);
   }
@@ -257,8 +281,8 @@ export function formatResetPhrase(resetsAt, now = Date.now()) {
   return `Yenilenme ${d.getDate()} ${TR_SHORT_MONTHS[d.getMonth()]}`;
 }
 
-export function quotaWindows(snapshot, modelId = '', now = Date.now()) {
-  return matchingQuotaWindows(snapshot, modelId, now)
+export function quotaWindows(snapshot, modelId = '', now = Date.now(), billing) {
+  return matchingQuotaWindows(snapshot, modelId, now, billing)
     .filter(window => Number.isFinite(window?.remainingPercent))
     .map(window => {
       const remaining = Math.max(0, Math.min(100, window.remainingPercent));
@@ -266,15 +290,15 @@ export function quotaWindows(snapshot, modelId = '', now = Date.now()) {
     });
 }
 
-export function quotaWindowPercent(snapshot, modelId = '', kind = 'min') {
-  const wins = quotaWindows(snapshot, modelId);
+export function quotaWindowPercent(snapshot, modelId = '', kind = 'min', billing) {
+  const wins = quotaWindows(snapshot, modelId, Date.now(), billing);
   if (!wins.length) return null;
   if (kind === '5h') {
     const matched = wins.filter(w => ['five_hour', '5h', 'primary'].includes(w.name) || /:5h$/i.test(w.name || '') || (Number.isFinite(w.windowMinutes) && w.windowMinutes <= 360));
     return matched.length ? Math.min(...matched.map(w => w.remaining)) : null;
   }
   if (kind === 'weekly') {
-    const matched = wins.filter(w => ['seven_day', '7d', 'weekly', 'opus', 'secondary'].includes(w.name) || /:(?:7d|weekly)$/i.test(w.name || '') || (Number.isFinite(w.windowMinutes) && w.windowMinutes >= 1440 && w.windowMinutes <= 14_400));
+    const matched = wins.filter(w => ['seven_day', '7d', 'weekly', 'opus', 'secondary'].includes(w.name) || /:(?:7d|weekly)$/i.test(w.name || '') || (Number.isFinite(w.windowMinutes) && w.windowMinutes > 1440 && w.windowMinutes <= 14_400));
     return matched.length ? Math.min(...matched.map(w => w.remaining)) : null;
   }
   return Math.min(...wins.map(w => w.remaining));
@@ -297,6 +321,9 @@ export function accountQuotaState(windows = [], now = Date.now()) {
   const depleted = valid.filter(item => item.remaining <= 0).map(item => item.window);
   if (depleted.some(window => !window.models?.length)) return 'quota_exhausted';
   if (!depleted.length) return null;
+  // partial: the window covers only some of the models behind this connection (OpenCode mixes
+  // a free tier, Go, Zen and other providers), so it never speaks for the whole connection.
+  if (depleted.every(window => window.partial)) return 'quota_partial';
   if (valid.some(item => !item.window.models?.length)) return 'quota_partial';
   const depletedScopes = new Set(depleted.flatMap(window => window.models));
   const allScopesDepleted = valid.flatMap(item => item.window.models || []).every(scope => depletedScopes.has(scope));
@@ -307,7 +334,7 @@ export function modelIssueInfo(route, model, snapshot, quotaError = '') {
   if (route && (!route.enabled || model?.enabled === false)) {
     return { state: 'disabled', level: 'disabled', badge: 'Devre dışı', isError: false, isUnknown: false, isDisabled: true };
   }
-  if (route && !activeBillingSet.has(route.billing)) {
+  if (route && (!activeBillingSet.has(route.billing) || (model?.billing === 'paid_api' && route.billing !== 'paid_api'))) {
     return { state: 'billing_unconfirmed', level: 'error', badge: 'Plan doğrulanmadı', isError: true, isUnknown: false, isDisabled: false };
   }
   if (snapshot?.status === 'duplicate_account' || snapshot?.duplicateOf) {
@@ -335,12 +362,12 @@ export function modelIssueInfo(route, model, snapshot, quotaError = '') {
   if (snapshot?.status === 'error' || Boolean(quotaError)) {
     return { state: 'connection_error', level: 'error', badge: 'Bağlantı / Kota hatası', isError: true, isUnknown: false, isDisabled: false };
   }
-  const wins = quotaWindows(snapshot, model?.id);
+  const wins = quotaWindows(snapshot, model?.id, Date.now(), model?.billing ?? route?.billing);
   const modelScoped = snapshot?.scope === 'model';
   const scopedAccountState = modelScoped && !model?.id ? accountQuotaState(wins) : null;
   const exhausted = modelScoped && !model?.id
     ? scopedAccountState === 'quota_exhausted'
-    : (!modelScoped && snapshot?.status === 'rate_limited') || wins.some(window => window.remaining === 0);
+    : (!modelScoped && effectiveQuotaStatus(snapshot) === 'rate_limited') || wins.some(window => window.remaining === 0);
   if (exhausted) {
     return { state: 'quota_exhausted', level: 'error', badge: 'Kota tükendi (%0)', isError: true, isUnknown: false, isDisabled: false };
   }
@@ -358,20 +385,21 @@ export function modelIssueInfo(route, model, snapshot, quotaError = '') {
 
 export function quotaMatches(snapshot, modelId, mode = 'all', route = null, model = null, quotaError = '') {
   if (mode === 'all') return true;
-  const known = quotaWindows(snapshot, modelId).length > 0;
+  const billing = model?.billing ?? route?.billing;
+  const known = quotaWindows(snapshot, modelId, Date.now(), billing).length > 0;
   if (mode === 'known') return known;
   const issue = modelIssueInfo(route, model || { id: modelId }, snapshot, quotaError);
   if (mode === 'unknown') return issue.isUnknown;
-  if (mode === 'healthy') return issue.state === 'healthy';
+  if (mode === 'healthy') return known && issue.state === 'healthy';
   if (mode === 'issues') return issue.isError;
   if (mode === 'verification_required') return issue.state === 'verification_required';
   if (mode === 'auth_error') return ['auth_error', 'subscription_error', 'billing_unconfirmed', 'connection_error'].includes(issue.state);
   if (mode === 'enabled') return !issue.isDisabled;
   if (mode === 'disabled') return issue.isDisabled;
-  if (mode === 'quota_high') return (quotaWindowPercent(snapshot, modelId, 'min') ?? -1) >= 50;
-  if (mode === 'quota_low') { const p = quotaWindowPercent(snapshot, modelId, 'min'); return p !== null && p < 20; }
-  if (mode === '5h_high') return (quotaWindowPercent(snapshot, modelId, '5h') ?? -1) >= 50;
-  if (mode === 'weekly_high') return (quotaWindowPercent(snapshot, modelId, 'weekly') ?? -1) >= 50;
+  if (mode === 'quota_high') return (quotaWindowPercent(snapshot, modelId, 'min', billing) ?? -1) >= 50;
+  if (mode === 'quota_low') { const p = quotaWindowPercent(snapshot, modelId, 'min', billing); return p !== null && p < 20; }
+  if (mode === '5h_high') return (quotaWindowPercent(snapshot, modelId, '5h', billing) ?? -1) >= 50;
+  if (mode === 'weekly_high') return (quotaWindowPercent(snapshot, modelId, 'weekly', billing) ?? -1) >= 50;
   return true;
 }
 
@@ -398,6 +426,7 @@ export function quotaCompactPeriodName(window) {
   if (isCooldownWindow(window)) return window.name || 'Sağlayıcı kotası';
   const raw = String(window?.name || '').toLowerCase();
   const tail = raw.includes(':') ? raw.slice(raw.lastIndexOf(':') + 1).trim() : raw;
+  if (tail === '24h') return 'Günlük';
   if (['five_hour', '5h', 'primary'].includes(tail) || (Number.isFinite(window?.windowMinutes) && window.windowMinutes <= 360)) return '5 sa';
   if (['seven_day', '7d', 'weekly', 'secondary'].includes(tail) || (Number.isFinite(window?.windowMinutes) && window.windowMinutes >= 1440 && window.windowMinutes <= 14_400)) return 'Haftalık';
   if (['thirty_day', '30d', 'monthly'].includes(tail) || (Number.isFinite(window?.windowMinutes) && window.windowMinutes >= 28_800)) return 'Aylık';
@@ -499,6 +528,17 @@ export function sortQuotaWindows(windows = [], snapshot = null) {
   });
 }
 
+export function quotaLevel(remaining) {
+  return remaining >= 50 ? 'ok' : remaining >= 20 ? 'mid' : 'low';
+}
+
+// Do not round a positive balance to zero or cross a status threshold.
+export function quotaDisplayPercent(value) {
+  if (value > 0 && value < 1) return value;
+  const rounded = Math.round(value);
+  return quotaLevel(rounded) === quotaLevel(value) ? rounded : value;
+}
+
 function normalizeResetMs(resetsAt) {
   if (resetsAt == null || resetsAt === '') return null;
   const ms = typeof resetsAt === 'number' ? (resetsAt < 1e12 ? resetsAt * 1000 : resetsAt) : Date.parse(resetsAt);
@@ -512,9 +552,9 @@ function collapsePeriodWindows(wins, now = Date.now()) {
     const fullLabel = quotaPeriodLabel(w);
     const compactLabel = quotaCompactPeriodName(w);
     const thirdParty = isCooldownWindow(w);
-    const remaining = Math.round(w.remaining);
+    const remaining = quotaDisplayPercent(w.remaining);
     const used = Math.round(w.used);
-    const level = thirdParty ? 'low' : remaining >= 50 ? 'ok' : remaining >= 20 ? 'mid' : 'low';
+    const level = thirdParty ? 'low' : quotaLevel(w.remaining);
     const resetText = formatResetPhrase(w.resetsAt, now);
     const compactText = `${compactLabel}: %${remaining}${resetText ? ` · ${resetText}` : ''}`;
     const prev = byPeriod.get(shortLabel);
@@ -534,6 +574,7 @@ function collapsePeriodWindows(wins, now = Date.now()) {
         resetMs: normalizeResetMs(w.resetsAt),
         windowMinutes: w.windowMinutes ?? null,
         name: w.name,
+        ...(w.basis ? { basis: w.basis } : {}),
       });
     }
   }
@@ -645,9 +686,10 @@ export function formatAccountQuotaSummary(snapshot, now = Date.now()) {
   }));
 }
 
-export function formatCompactQuotaWindows(snapshot, modelId = '', now = Date.now()) {
-  const wins = sortQuotaWindows(quotaWindows(snapshot, modelId, now), snapshot);
-  return collapsePeriodWindows(wins, now).map(({ label, fullLabel, compactLabel, compactText, resetText, thirdParty, remaining, level, name, resetsAt }) => ({
+export function formatCompactQuotaWindows(snapshot, modelId = '', now = Date.now(), billing) {
+  const wins = sortQuotaWindows(quotaWindows(snapshot, modelId, now, billing), snapshot);
+  return collapsePeriodWindows(wins, now).map(({ label, fullLabel, compactLabel, compactText, resetText, thirdParty, remaining, level, name, resetsAt, basis }) => ({
+    ...(basis ? { basis } : {}),
     label,
     fullLabel,
     compactLabel,
@@ -661,14 +703,27 @@ export function formatCompactQuotaWindows(snapshot, modelId = '', now = Date.now
   }));
 }
 
+const QUOTA_BASIS = { measured: 'Ölçülen', limit_error: 'Limit hatasından', estimated: 'Tahmini' };
+export function quotaBasisLabel(basis) { return QUOTA_BASIS[basis] || ''; }
+
+// Requests counted locally for a free tier whose limit the provider does not publish.
+// Never a percentage: there is no published limit to divide by.
+export function freeUsageInfo(snapshot, modelId = '', now = Date.now()) {
+  const usage = snapshot?.freeUsage;
+  if (!usage || !Number.isFinite(usage.requests) || !usage.models?.includes(modelId)) return null;
+  const reset = normalizeResetMs(usage.resetsAt);
+  const requests = Number.isFinite(reset) && reset <= now ? 0 : usage.requests;
+  return { requests, text: `≈${requests} istek`, title: `Bugün yaklaşık ${requests} istek (tahmini) · sağlayıcı limiti yayımlamıyor` };
+}
+
 export function normalizeDisplayMode(mode) {
   return mode === 'mini' ? 'mini' : 'detailed';
 }
 
-export function quotaApplies(window, modelId = '') {
+export function quotaApplies(window, modelId = '', billing) {
   const cleanModel = stripEffortSuffix(modelId);
   if (!cleanModel || !Array.isArray(window?.models) || !window.models.length) return true;
-  return windowMatch(window, cleanModel) !== null;
+  return windowMatch(window, modelId, billing) !== null;
 }
 
 // The quota toggle must never claim a state the page does not have: without an
@@ -863,7 +918,7 @@ export function sortModels(entries, order = 'az', families = false, context = {}
     const dir = order === 'za' ? -1 : 1;
     return [...entries].sort((a, b) => (families ? dir * modelIdentity(a.model.id).localeCompare(modelIdentity(b.model.id), 'tr', { numeric: true }) : 0) || cmpName(a, b, dir));
   }
-  const quotaOf = (entry, kind = 'min') => quotaWindowPercent(quotas[entry.route?.id], entry.model?.id, kind);
+  const quotaOf = (entry, kind = 'min') => quotaWindowPercent(quotas[entry.route?.id], entry.model?.id, kind, entry.model?.billing ?? entry.route?.billing);
   const emailOf = entry => (emails[entry.route?.id] || entry.route?.email || quotas[entry.route?.id]?.email || '').toLowerCase();
   const issueRank = entry => {
     const info = modelIssueInfo(entry.route, entry.model, quotas[entry.route?.id], quotaErrors[entry.route?.id]);

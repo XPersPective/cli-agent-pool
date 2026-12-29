@@ -1,10 +1,22 @@
 import { DatabaseSync } from 'node:sqlite';
 
+// One writer per state file, independent of the port it listens on. SQLite
+// automatically drops the exclusive lock if the owning process is killed.
+export function acquireOwner(filename, conflict) {
+  const owner = new DatabaseSync(filename === ':memory:' ? ':memory:' : `${filename}.owner`);
+  try {
+    owner.exec('PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; CREATE TABLE IF NOT EXISTS owner_lock(id INTEGER);');
+    return owner;
+  } catch (error) {
+    owner.close();
+    if (error.errcode === 5 || error.errcode === 6) throw conflict;
+    throw error;
+  }
+}
+
 export class Store {
   constructor(filename) {
-    this.owner = new DatabaseSync(filename === ':memory:' ? ':memory:' : `${filename}.owner`);
-    try { this.owner.exec('PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; CREATE TABLE IF NOT EXISTS owner_lock(id INTEGER);'); }
-    catch { this.owner.close(); throw new Error('POOL_ALREADY_RUNNING'); }
+    this.owner = acquireOwner(filename, new Error('POOL_ALREADY_RUNNING'));
     try {
       this.db = new DatabaseSync(filename);
       this.db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;');

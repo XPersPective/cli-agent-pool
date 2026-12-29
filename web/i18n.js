@@ -468,6 +468,7 @@ const TR_TO_EN = new Map([
   ['Görünen ad (boşsa e-posta)', 'Display name (email if blank)'],
   ['Göster', 'Show'],
   ['Güncel', 'Up to date'],
+  ['Denetlenmedi', 'Not checked'],
   ['Güncelleme denetlenemedi.', 'Could not check for updates.'],
   ['Güncelleme indiriliyor ve kuruluyor…', 'Downloading and installing update…'],
   ['Güncelleme iptal edildi.', 'Update cancelled.'],
@@ -483,6 +484,11 @@ const TR_TO_EN = new Map([
   ['Havuzdan çıkar', 'Remove from pool'],
   ['Havuzu Seç', 'Select Pool'],
   ['Hazır', 'Ready'],
+  ['Günlük', 'Daily'],
+  ['Tahmini', 'Estimated'],
+  ['Limit hatasından', 'From a limit error'],
+  ['Ölçülen', 'Measured'],
+  ['OpenCode ücretsiz günlük hak', 'OpenCode free daily allowance'],
   ['Hazırlanıyor', 'Preparing'],
   ['Hazırlık', 'Preparation'],
   ['Henüz bağlantı eklenmemiş', 'No connections added yet'],
@@ -691,13 +697,16 @@ const PATTERN_RULES = [
   [/^Efor:\s*(.+)$/, (_, v) => `Effort: ${translateText(v, 'en')}`],
   [/^Durum:\s*(.+)$/, (_, v) => `Status: ${translateText(v, 'en')}`],
   [/^Yenilenme:\s*(.+)$/, 'Resets: $1'],
+  [/^≈(\d+) istek$/, '≈$1 requests'],
+  [/^Bugün yaklaşık (\d+) istek \(tahmini\) · sağlayıcı limiti yayımlamıyor$/, 'About $1 requests today (estimate) · the provider does not publish the limit'],
+  [/^OpenCode (\d+) henüz desteklenmiyor; havuz görevleri için OpenCode 1\.x kurun\.$/, 'OpenCode $1 is not supported yet; install OpenCode 1.x for pool tasks.'],
   [/^Sıra:\s*(.+)$/, 'Order: $1'],
   [/^Gizlenenler\s+(\d+)$/, 'Hidden $1'],
   [/^Kullanılamıyor\s*·\s*(.+)$/, (_, v) => `Unavailable · ${translateText(v, 'en')}`],
   [/^(.+?)\s*—\s*giriş yapılmamış hesap$/, '$1 — signed-out account'],
 ];
 
-const SKIP_SELECTOR = 'code, pre, textarea, script, style, [data-no-i18n], .message-body, .output-text, .code-block, .doc-content, .task-output, .prompt-text';
+const SKIP_SELECTOR = 'code, pre, textarea, script, style, [data-no-i18n], .message-body, .output-text, .code-block, .doc-content, .task-output, .prompt-text, .report-files, .model-memberships, .call-text';
 const ATTRS = ['title', 'aria-label', 'placeholder'];
 
 const origText = new WeakMap();

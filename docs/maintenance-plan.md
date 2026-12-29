@@ -4,8 +4,8 @@ Bu dosya projenin güncel durumunu ve bekleyen iş kuyruğunu tutar (Project Bra
 
 ## Güncel Durum
 
-- **Yayınlı sürüm:** `v2.44.2` (28 Aralık 2026) — yerel Pool (`127.0.0.1:43127`), Remote PWA (`127.0.0.1:43128`) ve GitHub Pages tanıtım sitesi (`https://xperspective.github.io/cli-agent-pool/`) güncel, varsayılan İngilizce + canlı `EN / TR` iki dilli.
-- **Son doğrulama:** `npm test` **359/359** (0 başarısız), `npm run check`, `npm run secrets` (143 dosya, 0 bulgu), `npm audit` (0 açık).
+- **Güncel sürüm** `v2.44.3` (29 Aralık 2026). Pool başlangıçta `127.0.0.1:43127`, Remote ise yalnız `127.0.0.1:43128` üzerinde dinler. Tailscale açık tercihle etkinleştirilir. [Mimari düzeltmeler, kanıt ve kalan işler](architecture-review.md).
+- **Son doğrulama** `npm test` 407/407, atlanan test yok. Yerel denetim paketi 19/19. `npm run check` geçti. `npm run secrets` 157 dosyada eşleşme bulmadı. `npm audit` bildirilen bağımlılık açığı bulmadı. `npm pack --dry-run` 70 dosya içeriyor. Dağıtımda gerekli modüller var ve yerel denetim arşivi yok.
 - **Tek kaynak sözleşmeleri:**
   - Mimari & sınırlar: [docs/architecture.md](architecture.md), [docs/agent-api.md](agent-api.md), [docs/errors.md](errors.md), [skills/cli-agent-pool/SKILL.md](../skills/cli-agent-pool/SKILL.md)
   - UI tasarım sistemi: [PRODUCT.md](../PRODUCT.md), [DESIGN.md](../DESIGN.md), [web/tokens.css](../web/tokens.css) (Pool ve Remote tarafından `/tokens.css` olarak paylaşılır)
@@ -24,12 +24,21 @@ Bu dosya projenin güncel durumunu ve bekleyen iş kuyruğunu tutar (Project Bra
 
 ## Bekleyen Kuyruk Görevleri
 
-Şu anda bekleyen kuyruk görevi yok.
+Arayüz ve tanıtım sitesi çalışmaları ertelendi. [Kalan 20 iş](architecture-review.md#sonraki-çalışma) bir sonraki tasarım aşamasında ele alınacak.
 
 ## Açık Dış / İsteğe Bağlı İzleme Maddeleri
 
 - [ ] Kurulu ancak etkileşimli giriş/doğrulama veya etkin rota bekleyen sağlayıcıların canlı kabulü (Claude Code, ZCode, Qwen, MiniMax, WSL Antigravity): [GitHub #2](https://github.com/XPersPective/cli-agent-pool/issues/2).
 - [ ] Gelecek CI bakımında `.github/workflows` içindeki `checkout`, `setup-node` ve `setup-python` eylem sürümlerinin güncellenmesi.
+
+## 2.44.3 mimari bakım kaydı
+
+- [x] K01–K12 için ücretli hedef sınırı, canlı okuma, model kapsamı, sürüm engeli, ortak bekleme ve sıfırlama hesapları düzeltildi. Ölçümsüz filtre ve durum eşikleri U05 ile D03 altında doğrulandı.
+- [x] R01–R06 için gönderim kurtarma, birlikte kaydetme, son yazma denemesi, sohbetle ilişkili taslaklar ve kullanıcı verisini dil dönüşümünden ayırma uygulandı.
+- [x] C01–C03 için RPC araç listesi, başarısız sürüm denetimi ve Remote adres tercihi düzeltildi. Aynı veri dizininde ikinci Remote yazıcısı engellendi.
+- [x] D01 için Pool geçmişini silme onayında ilk odak Vazgeç'e taşındı. Chromium denemelerinde 390×844 ve 1440×900 boyutlarında açık ve koyu temada çift Enter silme isteği üretmedi.
+- [x] [Düzeltme raporuna](architecture-review.md) ilk denetimdeki 44 başlığın kimlikleri ve tekrar testleriyle devir notu eklendi. Görsel prototip ürüne alınmadı. İlk incelemenin yerel arşivi varsa `audit/README.md` üzerinden erişilebilir.
+- [ ] Dış ağdan fiziksel Tailscale bağlantısı ve gerçek sağlayıcı oturumları ile ayrı kabul. Testlerde gerçek ücretli görev gönderilmedi.
 
 ## Kalıcı Kurallar ve Yayın Kapısı
 

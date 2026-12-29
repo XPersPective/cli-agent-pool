@@ -28,7 +28,11 @@ browser `Origin` headers and foreign `Host` authorities.
 the local Pool over `127.0.0.1`. It defaults to `127.0.0.1` only; `--host tailscale`
 additionally binds the detected Tailscale CGNAT interface (`100.64.0.0/10`) and
 pins allowed `Host` authorities to loopback and the configured/detected HTTPS
-Tailscale hostname.
+Tailscale hostname. The owner must select Tailscale before the Remote API can
+enable a Tailscale HTTPS proxy. The CLI persists only the requested host mode,
+bound port and enabled flag in `remote-endpoint.json` under the private data
+directory. It never stores a pairing URL there. Stopping Remote does not alter
+independently managed Tailscale Serve or reverse proxy rules.
 - Pairing uses 5-minute single-use codes (`/?pair=<code>` via `POST /r/redeem`)
   and issues HMAC-signed `HttpOnly; SameSite=Lax` device cookies with server-side
   expiration and per-device revocation.

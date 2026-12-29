@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { execFile } from 'node:child_process';
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { turnJournal } from './turn-journal.js';
 import { readWorkspaceArtifact } from '../src/artifacts.js';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir, networkInterfaces } from 'node:os';
@@ -10,7 +11,7 @@ import { promisify } from 'node:util';
 import { allowedWorkspace, configView, dataDirectory, PoolError } from '../src/config.js';
 import { ensureDaemon, ensureInitialized, managementRequest, scheduleServiceRestart } from '../src/daemon.js';
 import { pickWindowsFolder } from '../src/web.js';
-import { quotaApplies, cleanModelDisplayName, sortEfforts, TERMINAL_STATES } from '../web/pool-state.js';
+import { quotaApplies, quotaWindowShortLabel, cleanModelDisplayName, sortEfforts, TERMINAL_STATES } from '../web/pool-state.js';
 import { version } from '../src/version.js';
 import { qrSvg } from './qr.js';
 import { RemoteStore } from './store.js';
@@ -232,14 +233,9 @@ function toolLabelFor(adapter = '') {
   return TOOL_LABELS[String(adapter || '').toLowerCase()] || (adapter ? String(adapter) : '');
 }
 
-function shortWindowLabel(name = '') {
-  const lower = String(name || '').toLowerCase();
-  if (/5\s*h|5\s*s|300m|session|five.?hour/.test(lower)) return '5s';
-  if (/week|7\s*d|7\s*g|10080m|hafta/.test(lower)) return '7g';
-  if (/day|daily|24\s*h|gün/.test(lower)) return '24s';
-  if (/month|30\s*d|ay/.test(lower)) return '30g';
-  const tail = String(name || '').split(':').pop()?.trim() || '';
-  return tail.slice(0, 8) || 'kota';
+export function shortWindowLabel(window) {
+  const label = quotaWindowShortLabel(window);
+  return label === 'Kota' ? (String(window?.name || '').split(':').pop()?.trim().slice(0, 8) || 'kota') : label;
 }
 
 function enrichModel(model, routeWindowsByRoute, routeMetaByRoute = new Map()) {
@@ -250,13 +246,13 @@ function enrichModel(model, routeWindowsByRoute, routeMetaByRoute = new Map()) {
   const applicable = routeWins.filter(w => quotaApplies(w, model.modelId || model.id) && Number.isFinite(w.remainingPercent));
   const byLabel = new Map();
   for (const w of applicable) {
-    const label = shortWindowLabel(w.name);
+    const label = shortWindowLabel(w);
     const prev = byLabel.get(label);
     if (!prev || w.remainingPercent < prev.remainingPercent) {
-      byLabel.set(label, { label, name: w.name, remainingPercent: Math.round(w.remainingPercent), resetsAt: w.resetsAt ?? null });
+      byLabel.set(label, { label, name: w.name, remainingPercent: w.remainingPercent, resetsAt: w.resetsAt ?? null });
     }
   }
-  const order = { '5s': 0, '24s': 1, '7g': 2, '30g': 3 };
+  const order = { '5s': 0, 'Kısa': 0, '1g': 1, '7g': 2, '30g': 3 };
   const quotaWindows = [...byLabel.values()].sort((a, b) => (order[a.label] ?? 9) - (order[b.label] ?? 9));
   const meta = routeMetaByRoute.get(model.routeId) || {};
   const adapter = model.adapter || meta.adapter || '';
@@ -373,6 +369,7 @@ function createPoolBridge(directory, customFetch = fetch) {
     connections: () => requestPool('/api/connections', { auth: true }),
     tasks: (limit = 50) => requestPool(`/api/tasks?limit=${limit}&activeFirst=1`, { auth: true }),
     task: (id, compact = false) => requestPool(`/api/tasks/${encodeURIComponent(id)}?compact=${compact ? '1' : '0'}`, { auth: true, timeoutMs: 8000 }),
+    findTask: key => requestPool(`/api/tasks/by-key?idempotencyKey=${encodeURIComponent(key)}`, { auth: true, timeoutMs: 8000 }),
     submit: payload => requestPool('/api/tasks', { method: 'POST', body: payload, auth: true, timeoutMs: 15000 }),
     cancel: id => requestPool(`/api/tasks/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: {}, auth: true }),
     manageGet: () => managementRequest(directory, getConfig(), { operation: 'get' }),
@@ -418,7 +415,8 @@ export function createRemoteServer({
 } = {}) {
   const remoteStore = store || new RemoteStore(directory);
   const pool = poolBridge || createPoolBridge(directory);
-  let tailscaleIp = detectTailscale();
+  const selectedTailscaleIp = () => host === 'tailscale' ? detectTailscale() : null;
+  let tailscaleIp = selectedTailscaleIp();
   let tailscaleHttpsUrl = null;
   let lastHttpsCheckAt = 0;
   const routeMetaCache = new Map();
@@ -440,6 +438,7 @@ export function createRemoteServer({
     ['/tokens.css', ['text/css; charset=utf-8', () => readFileSync(new URL('../web/tokens.css', import.meta.url))]],
     ['/style.css', ['text/css; charset=utf-8', () => readFileSync(path.join(publicDir, 'style.css'))]],
     ['/app.js', ['text/javascript; charset=utf-8', () => readFileSync(path.join(publicDir, 'app.js'))]],
+    ['/chat-drafts.js', ['text/javascript; charset=utf-8', () => readFileSync(path.join(publicDir, 'chat-drafts.js'))]],
     ['/pool-state.js', ['text/javascript; charset=utf-8', () => readFileSync(new URL('../web/pool-state.js', import.meta.url))]],
     ['/categories.js', ['text/javascript; charset=utf-8', () => readFileSync(new URL('../web/categories.js', import.meta.url))]],
     ['/i18n.js', ['text/javascript; charset=utf-8', () => readFileSync(new URL('../web/i18n.js', import.meta.url))]],
@@ -570,6 +569,50 @@ export function createRemoteServer({
       remoteStore.clearChatNativeSession(chatId, task.sessionId || updatedMsg.resumedSessionId);
     }
   };
+  // The private outbox is never included in a chat response. Recovery only
+  // reads the original Pool task, it cannot start another CLI process.
+  const commitSubmittedTurn = async (chatId, intent, submitted) => {
+    const { user, context } = intent;
+    if (!submitted?.id) throw new PoolError('POOL_API_ERROR', 'Görev kimliği alınamadı.');
+    // Resolve toolLabel & subscription/email metadata from cache (zero extra HTTP roundtrip on hot path)
+    let routeMeta = routeMetaCache.get(submitted.routeId) || { adapter: '', toolLabel: '', email: '', account: '', billing: '' };
+    if (!routeMeta.toolLabel) {
+      try {
+        const conns = await pool.connections();
+        const found = (Array.isArray(conns) ? conns : []).find(c => c.id === submitted.routeId);
+        if (found) {
+          routeMeta = {
+            adapter: found.adapter || '',
+            toolLabel: toolLabelFor(found.adapter),
+            email: found.email || '',
+            account: found.account || '',
+            accountLabel: found.accountLabel || '',
+            billing: found.billing || '',
+          };
+          routeMetaCache.set(submitted.routeId, routeMeta);
+        }
+      } catch { /* best-effort */ }
+    }
+    return remoteStore.commitTurn(chatId, user, {
+      ...context,
+      role: 'assistant', text: '', taskId: submitted.id,
+      conversationId: submitted.conversationId || null, afterTaskId: submitted.afterTaskId || null,
+      routeId: submitted.routeId, modelId: submitted.modelId,
+      ...routeMeta, accountLabel: routeMeta.accountLabel || submitted.accountLabel || '',
+      billing: submitted.billing || routeMeta.billing,
+      timing: submitted.timing || null,
+      group: submitted.group || context.group,
+      effort: submitted.effort && submitted.effort !== 'default' ? submitted.effort : context.effort,
+      sessionId: submitted.sessionId || null, sessionStatus: submitted.sessionStatus || null,
+      state: submitted.state || 'queued', queueReason: submitted.queueReason || null,
+      blockedBy: submitted.blockedBy || null, result: submitted.result || '',
+      error: submitted.error || null, errorDetail: submitted.errorDetail || '',
+      report: submitted.report || null, events: [],
+    });
+  };
+
+  const turns = turnJournal(remoteStore, pool, commitSubmittedTurn);
+
   const refreshChatTasks = async chat => {
     for (const msg of chat.messages) {
       if (msg.role === 'assistant' && msg.taskId && !TERMINAL_STATES.has(msg.state)) {
@@ -618,6 +661,7 @@ export function createRemoteServer({
           localUrl,
           tailscaleUrl,
           port: actualPort,
+          host,
           tailscaleIp,
           bindTargets: [...servers.keys()],
           version,
@@ -1131,16 +1175,32 @@ export function createRemoteServer({
         if (req.method === 'GET' && !sub) {
           const chat = remoteStore.getChat(chatId);
           if (!chat) throw new PoolError('NOT_FOUND', 'Sohbet bulunamadı.');
+          const pending = remoteStore.pendingTurn(chatId);
+          if (pending && !chatSends.has(chatId)) {
+            chatSends.add(chatId);
+            try { await turns.recover(chatId, pending); }
+            catch { /* Leave the intent durable for the next reconnect. */ }
+            finally { chatSends.delete(chatId); }
+          }
           // Refresh any still-active task messages in this chat from pool
           return sendJson(res, 200, { chat: await refreshChatTasks(chat) });
         }
         if (req.method === 'PATCH' && !sub) {
           const body = await readJsonBody(req);
+          if (chatSends.has(chatId)) throw new PoolError('CHAT_BUSY', 'Mesaj kaydı bekleniyor.');
+          const pending = remoteStore.pendingTurn(chatId);
+          if (pending) {
+            chatSends.add(chatId);
+            try {
+              if (!await turns.recover(chatId, pending)) remoteStore.setPendingTurn(chatId, null);
+            } finally { chatSends.delete(chatId); }
+          }
           const chat = remoteStore.updateChat(chatId, body);
           if (!chat) throw new PoolError('NOT_FOUND', 'Sohbet bulunamadı.');
           return sendJson(res, 200, { chat });
         }
         if (req.method === 'DELETE' && !sub) {
+          if (chatSends.has(chatId)) throw new PoolError('CHAT_BUSY', 'Mesaj kaydediliyor.');
           if (!remoteStore.deleteChat(chatId)) throw new PoolError('NOT_FOUND', 'Sohbet bulunamadı.');
           return sendJson(res, 200, { deleted: true });
         }
@@ -1151,207 +1211,133 @@ export function createRemoteServer({
           if (chatSends.has(chatId)) throw new PoolError('CHAT_BUSY', 'Önceki mesaj kaydediliyor. Aynı istek anahtarıyla tekrar deneyin.');
           chatSends.add(chatId);
           try {
-          chat = await refreshChatTasks(chat);
-          if (!chat) throw new PoolError('NOT_FOUND', 'Sohbet bulunamadı.');
-          const requestKey = body.idempotencyKey;
-          if (requestKey !== undefined && (typeof requestKey !== 'string' || !/^[a-zA-Z0-9_.:-]{8,80}$/.test(requestKey))) {
-            throw new PoolError('INVALID_REQUEST', 'Geçerli bir istek anahtarı gerekli.');
-          }
-          const requestDigest = requestKey && createHash('sha256').update(JSON.stringify(body)).digest('hex');
-          const priorMessage = requestKey && chat.messages.find(msg => msg.role === 'assistant' && msg.requestKey === requestKey);
-          if (priorMessage) {
-            if (priorMessage.requestDigest !== requestDigest) throw new PoolError('IDEMPOTENCY_CONFLICT', 'Aynı anahtar farklı bir mesajla kullanıldı.');
-            return sendJson(res, 200, { chat, assistantMessage: priorMessage, task: await pool.task(priorMessage.taskId) });
-          }
-          const rawPrompt = String(body.prompt || '').trim();
-          const rawAttachments = Array.isArray(body.attachments) ? body.attachments : [];
-          const cleanAttachments = [];
-          for (const att of rawAttachments) {
-            const name = String(att?.name || 'dokuman.txt').replace(/[\u0000-\u001f\u007f\\/]/g, '_').trim().slice(0, 120) || 'dokuman.txt';
-            const content = String(att?.content || '');
-            if (!content.trim()) continue;
-            cleanAttachments.push({ name, size: Buffer.byteLength(content, 'utf8'), content });
-          }
-          if (!rawPrompt && !cleanAttachments.length) {
-            throw new PoolError('INVALID_REQUEST', 'Gönderilecek mesaj veya doküman boş olamaz.');
-          }
-
-          const requestedWorkspace = body.workspace !== undefined ? String(body.workspace || '').trim() : String(chat.workspace || '').trim();
-          const cfg = pool.getConfig();
-          let canonicalWorkspace = '';
-          let hasProject = false;
-
-          if (requestedWorkspace) {
-            const checkedDir = listDirectoriesSafe(requestedWorkspace, cfg.workspaceRoots || []);
-            if (isSensitiveSystemPath(checkedDir.current, directory)) {
-              throw new PoolError('WORKSPACE_DENIED', 'Hassas sistem veya uygulama veri klasöründe görev çalıştırılamaz.');
+            chat = await refreshChatTasks(chat);
+            if (!chat) throw new PoolError('NOT_FOUND', 'Sohbet bulunamadı.');
+            const prepared = await turns.prepare(chat, body);
+            if (prepared.replay) return sendJson(res, 200, prepared.replay);
+            const rawPrompt = String(body.prompt || '').trim();
+            const rawAttachments = Array.isArray(body.attachments) ? body.attachments : [];
+            const cleanAttachments = [];
+            for (const att of rawAttachments) {
+              const name = String(att?.name || 'dokuman.txt').replace(/[\u0000-\u001f\u007f\\/]/g, '_').trim().slice(0, 120) || 'dokuman.txt';
+              const content = String(att?.content || '');
+              if (!content.trim()) continue;
+              cleanAttachments.push({ name, size: Buffer.byteLength(content, 'utf8'), content });
             }
-            canonicalWorkspace = cfg.workspaceRoots?.length ? allowedWorkspace(checkedDir.current, cfg.workspaceRoots) : checkedDir.current;
-            hasProject = true;
-          } else {
-            // Projesiz (Sohbet) modu: izole boş sohbet sandbox klasörü kullan; hiçbir proje klasörüne veya kilidine temas etme.
-            const sandbox = path.join(directory, 'remote-chat-sandbox');
-            mkdirSync(sandbox, { recursive: true, mode: 0o700 });
-            canonicalWorkspace = realpathSync(sandbox);
-          }
-
-          const kind = hasProject
-            ? (['text', 'read', 'write'].includes(body.kind) ? body.kind : 'write')
-            : 'text';
-          // Proje sohbetlerinde execute JSON rapor sözleşmesini zorunlu kılma;
-          // model normal CLI gibi sohbet edebilir veya dosya düzenleyebilir.
-          const mode = !hasProject
-            ? 'response'
-            : (body.mode === 'execute' && kind === 'write')
-              ? 'execute'
-              : (body.mode === 'response' && kind !== 'write')
-                ? 'response'
-                : undefined;
-          const cleanEffort = body.effort && body.effort !== 'default' ? String(body.effort) : '';
-          const includeContext = body.includeContext !== false;
-          const docBlocks = cleanAttachments.map(a => `[Eklenen Doküman: ${a.name}]\n${a.content}\n[/Eklenen Doküman]`).join('\n\n');
-          const combinedUserPrompt = [rawPrompt, docBlocks].filter(Boolean).join('\n\n');
-
-          // Pool resolves the previous task at execution time, even if this
-          // browser missed the final event. Never synthesize a transcript.
-          const chatWsKey = hasProject ? canonicalWorkspace : '';
-          const reqRouteId = body.routeId ? String(body.routeId) : '';
-          const reqModelId = body.modelId ? String(body.modelId) : '';
-          const reqGroup = body.group ? String(body.group) : '';
-          const candidateSession = chat.nativeSession?.sessionId ? chat.nativeSession : null;
-          const previousTurn = chat.messages.findLast(msg => msg.role === 'assistant' && msg.taskId);
-          if (previousTurn && (['changed', 'unavailable'].includes(previousTurn.sessionStatus) ||
-              (!previousTurn.sessionStatus && previousTurn.state === 'failed' && previousTurn.resumedSession &&
-                /session.{0,32}(expired|not found|invalid|no longer exists)/i.test(previousTurn.errorDetail || '')))) {
-            throw new PoolError('SESSION_UNAVAILABLE', 'Bu sohbetin oturumu kullanılamıyor. Yeni sohbet açın. Önceki konuşma kendiliğinden aktarılmaz.');
-          }
-          const anchored = includeContext && previousTurn && (previousTurn.workspace || '') === chatWsKey
-            && (!reqRouteId || reqRouteId === previousTurn.routeId) && (!reqModelId || reqModelId === previousTurn.modelId)
-            && (!reqGroup || !previousTurn.group || reqGroup === previousTurn.group);
-          if (previousTurn && !anchored) {
-            throw new PoolError('SESSION_SCOPE_CHANGED', 'Bu sohbet ilk bağlantısıyla devam eder. Başka bir model veya proje için yeni sohbet açın.');
-          }
-
-          let resumeSession = null;
-          if (includeContext && candidateSession?.sessionId && (candidateSession.workspace || '') === chatWsKey) {
-            const explicitTarget = Boolean(reqRouteId || reqModelId);
-            const sameTarget = explicitTarget
-              ? ((!reqRouteId || reqRouteId === candidateSession.routeId) && (!reqModelId || reqModelId === candidateSession.modelId))
-              : (!reqGroup || !candidateSession.group || reqGroup === candidateSession.group);
-            if (sameTarget && candidateSession.routeId && candidateSession.modelId) {
-              resumeSession = candidateSession;
+            if (!rawPrompt && !cleanAttachments.length) {
+              throw new PoolError('INVALID_REQUEST', 'Gönderilecek mesaj veya doküman boş olamaz.');
             }
-          }
 
-          if (!anchored && !resumeSession && chat.messages.length && includeContext)
-            throw new PoolError('SESSION_UNAVAILABLE', 'Bu sohbetin bağlantısı eksik. Yeni sohbet açın.');
-          const finalPrompt = resumeSession || anchored || hasProject ? combinedUserPrompt
-            : `[Genel sohbet modu: Şu an bir proje klasörüne veya git deposuna bağlı değilsin. Dosya/repo arama veya repo uyarısı yapma; doğrudan kullanıcının mesajına doğal yanıt ver.]\n\n${combinedUserPrompt}`;
+            const requestedWorkspace = body.workspace !== undefined ? String(body.workspace || '').trim() : String(chat.workspace || '').trim();
+            const cfg = pool.getConfig();
+            let canonicalWorkspace = '';
+            let hasProject = false;
 
-          // Sessions run until completion or explicit cancellation (0 = no timeout).
-          const timeoutSeconds = 0;
-          const taskReq = {
-            prompt: finalPrompt,
-            workspace: canonicalWorkspace,
-            kind: anchored ? (previousTurn.kind || kind) : kind,
-            ...((anchored ? previousTurn.mode : mode) ? { mode: anchored ? previousTurn.mode : mode } : {}),
-            ...(body.freeOnly === true ? { freeOnly: true } : {}),
-            ...(reqGroup || (anchored && previousTurn.group) ? { group: reqGroup || previousTurn.group } : {}),
-            ...(anchored ? { afterTaskId: previousTurn.taskId, routeId: previousTurn.routeId, modelId: previousTurn.modelId }
-              : resumeSession ? { routeId: resumeSession.routeId, modelId: resumeSession.modelId } : {
-              ...(reqRouteId ? { routeId: reqRouteId } : {}),
-              ...(reqModelId ? { modelId: reqModelId } : {}),
-            }),
-            ...(cleanEffort ? { effort: cleanEffort } : {}),
-            persistSession: true,
-            ...(!anchored && resumeSession ? { sessionId: resumeSession.sessionId } : {}),
-            timeoutSeconds,
-            clientLabel: `Remote (${device.label})`,
-            submitterDescription: 'Eşleştirilmiş Remote sohbeti',
-            idempotencyKey: `remote-${chatId}-${requestKey || randomUUID()}`,
-          };
-
-          const submitted = await pool.submit(taskReq);
-          if (hasProject) remoteStore.updateChat(chatId, { workspace: canonicalWorkspace });
-          else if (chat.workspace) remoteStore.updateChat(chatId, { workspace: '' });
-          // Resolve toolLabel & subscription/email metadata from cache (zero extra HTTP roundtrip on hot path)
-          let routeMeta = routeMetaCache.get(submitted.routeId) || { adapter: '', toolLabel: '', email: '', account: '', billing: '' };
-          if (!routeMeta.toolLabel) {
-            try {
-              const conns = await pool.connections();
-              const found = (Array.isArray(conns) ? conns : []).find(c => c.id === submitted.routeId);
-              if (found) {
-                routeMeta = {
-                  adapter: found.adapter || '',
-                  toolLabel: toolLabelFor(found.adapter),
-                  email: found.email || '',
-                  account: found.account || '',
-                  accountLabel: found.accountLabel || '',
-                  billing: found.billing || '',
-                };
-                routeMetaCache.set(submitted.routeId, routeMeta);
+            if (requestedWorkspace) {
+              const checkedDir = listDirectoriesSafe(requestedWorkspace, cfg.workspaceRoots || []);
+              if (isSensitiveSystemPath(checkedDir.current, directory)) {
+                throw new PoolError('WORKSPACE_DENIED', 'Hassas sistem veya uygulama veri klasöründe görev çalıştırılamaz.');
               }
-            } catch { /* best-effort */ }
-          }
+              canonicalWorkspace = cfg.workspaceRoots?.length ? allowedWorkspace(checkedDir.current, cfg.workspaceRoots) : checkedDir.current;
+              hasProject = true;
+            } else {
+              // Projesiz (Sohbet) modu: izole boş sohbet sandbox klasörü kullan; hiçbir proje klasörüne veya kilidine temas etme.
+              const sandbox = path.join(directory, 'remote-chat-sandbox');
+              mkdirSync(sandbox, { recursive: true, mode: 0o700 });
+              canonicalWorkspace = realpathSync(sandbox);
+            }
 
-          const userMsg = remoteStore.appendMessage(chatId, {
-            role: 'user',
-            text: rawPrompt || `📎 ${cleanAttachments.map(a => a.name).join(', ')}`,
-            workspace: hasProject ? canonicalWorkspace : '',
-            kind,
-            mode,
-            includeContext,
-            attachments: cleanAttachments.map(a => ({ name: a.name, size: a.size, content: a.content })),
-          });
-          const assistantMsg = remoteStore.appendMessage(chatId, {
-            role: 'assistant',
-            text: '',
-            taskId: submitted.id,
-            requestKey: requestKey || null,
-            requestDigest: requestDigest || null,
-            conversationId: submitted.conversationId || null,
-            afterTaskId: submitted.afterTaskId || null,
-            clientLabel: taskReq.clientLabel,
-            submitterDescription: taskReq.submitterDescription,
-            routeId: submitted.routeId,
-            modelId: submitted.modelId,
-            adapter: routeMeta.adapter,
-            toolLabel: routeMeta.toolLabel,
-            email: routeMeta.email,
-            account: routeMeta.account,
-            accountLabel: routeMeta.accountLabel || submitted.accountLabel || '',
-            billing: submitted.billing || routeMeta.billing,
-            timing: submitted.timing || null,
-            workspace: hasProject ? canonicalWorkspace : '',
-            group: submitted.group || reqGroup || null,
-            effort: (submitted.effort && submitted.effort !== 'default') ? submitted.effort : (cleanEffort || null),
-            kind: taskReq.kind,
-            mode: taskReq.mode,
-            sessionId: submitted.sessionId || null,
-            sessionStatus: submitted.sessionStatus || null,
-            resumedSessionId: resumeSession ? resumeSession.sessionId : null,
-            resumedSession: Boolean(resumeSession || anchored),
-            state: submitted.state || 'queued',
-            queueReason: submitted.queueReason || null,
-            blockedBy: submitted.blockedBy || null,
-            result: submitted.result || '',
-            error: submitted.error || null,
-            errorDetail: submitted.errorDetail || '',
-            report: submitted.report || null,
-            events: [],
-          });
-          if (submitted.sessionId) {
-            remoteStore.recordTaskSession(chatId, submitted.id, submitted.sessionId);
-          } else if (!resumeSession && !anchored) {
-            // Switched model/route/workspace: clear old nativeSession until the new CLI emits its own sessionId
-            remoteStore.clearChatNativeSession(chatId);
-          }
-          return sendJson(res, 200, {
-            chat: remoteStore.getChat(chatId),
-            userMessage: userMsg,
-            assistantMessage: assistantMsg,
-            task: submitted,
-          });
+            const kind = hasProject
+              ? (['text', 'read', 'write'].includes(body.kind) ? body.kind : 'write')
+              : 'text';
+            // Proje sohbetlerinde execute JSON rapor sözleşmesini zorunlu kılma;
+            // model normal CLI gibi sohbet edebilir veya dosya düzenleyebilir.
+            const mode = !hasProject
+              ? 'response'
+              : (body.mode === 'execute' && kind === 'write')
+                ? 'execute'
+                : (body.mode === 'response' && kind !== 'write')
+                  ? 'response'
+                  : undefined;
+            const cleanEffort = body.effort && body.effort !== 'default' ? String(body.effort) : '';
+            const includeContext = body.includeContext !== false;
+            const docBlocks = cleanAttachments.map(a => `[Eklenen Doküman: ${a.name}]\n${a.content}\n[/Eklenen Doküman]`).join('\n\n');
+            const combinedUserPrompt = [rawPrompt, docBlocks].filter(Boolean).join('\n\n');
+
+            // Pool resolves the previous task at execution time, even if this
+            // browser missed the final event. Never synthesize a transcript.
+            const chatWsKey = hasProject ? canonicalWorkspace : '';
+            const reqRouteId = body.routeId ? String(body.routeId) : '';
+            const reqModelId = body.modelId ? String(body.modelId) : '';
+            const reqGroup = body.group ? String(body.group) : '';
+            const candidateSession = chat.nativeSession?.sessionId ? chat.nativeSession : null;
+            const previousTurn = chat.messages.findLast(msg => msg.role === 'assistant' && msg.taskId);
+            if (previousTurn && (['changed', 'unavailable'].includes(previousTurn.sessionStatus) ||
+                (!previousTurn.sessionStatus && previousTurn.state === 'failed' && previousTurn.resumedSession &&
+                  /session.{0,32}(expired|not found|invalid|no longer exists)/i.test(previousTurn.errorDetail || '')))) {
+              throw new PoolError('SESSION_UNAVAILABLE', 'Bu sohbetin oturumu kullanılamıyor. Yeni sohbet açın. Önceki konuşma kendiliğinden aktarılmaz.');
+            }
+            const anchored = includeContext && previousTurn && (previousTurn.workspace || '') === chatWsKey
+              && (!reqRouteId || reqRouteId === previousTurn.routeId) && (!reqModelId || reqModelId === previousTurn.modelId)
+              && (!reqGroup || !previousTurn.group || reqGroup === previousTurn.group);
+            if (previousTurn && !anchored) {
+              throw new PoolError('SESSION_SCOPE_CHANGED', 'Bu sohbet ilk bağlantısıyla devam eder. Başka bir model veya proje için yeni sohbet açın.');
+            }
+
+            let resumeSession = null;
+            if (includeContext && candidateSession?.sessionId && (candidateSession.workspace || '') === chatWsKey) {
+              const explicitTarget = Boolean(reqRouteId || reqModelId);
+              const sameTarget = explicitTarget
+                ? ((!reqRouteId || reqRouteId === candidateSession.routeId) && (!reqModelId || reqModelId === candidateSession.modelId))
+                : (!reqGroup || !candidateSession.group || reqGroup === candidateSession.group);
+              if (sameTarget && candidateSession.routeId && candidateSession.modelId) {
+                resumeSession = candidateSession;
+              }
+            }
+
+            if (!anchored && !resumeSession && chat.messages.length && includeContext)
+              throw new PoolError('SESSION_UNAVAILABLE', 'Bu sohbetin bağlantısı eksik. Yeni sohbet açın.');
+            const finalPrompt = resumeSession || anchored || hasProject ? combinedUserPrompt
+              : `[Genel sohbet modu: Şu an bir proje klasörüne veya git deposuna bağlı değilsin. Dosya/repo arama veya repo uyarısı yapma; doğrudan kullanıcının mesajına doğal yanıt ver.]\n\n${combinedUserPrompt}`;
+
+            // Sessions run until completion or explicit cancellation (0 = no timeout).
+            const timeoutSeconds = 0;
+            const taskReq = {
+              prompt: finalPrompt,
+              workspace: canonicalWorkspace,
+              kind: anchored ? (previousTurn.kind || kind) : kind,
+              ...((anchored ? previousTurn.mode : mode) ? { mode: anchored ? previousTurn.mode : mode } : {}),
+              ...(body.freeOnly === true ? { freeOnly: true } : {}),
+              ...(reqGroup || (anchored && previousTurn.group) ? { group: reqGroup || previousTurn.group } : {}),
+              ...(anchored ? { afterTaskId: previousTurn.taskId, routeId: previousTurn.routeId, modelId: previousTurn.modelId }
+                : resumeSession ? { routeId: resumeSession.routeId, modelId: resumeSession.modelId } : {
+                ...(reqRouteId ? { routeId: reqRouteId } : {}),
+                ...(reqModelId ? { modelId: reqModelId } : {}),
+              }),
+              ...(cleanEffort ? { effort: cleanEffort } : {}),
+              persistSession: true,
+              ...(!anchored && resumeSession ? { sessionId: resumeSession.sessionId } : {}),
+              timeoutSeconds,
+              clientLabel: `Remote (${device.label})`,
+              submitterDescription: 'Eşleştirilmiş Remote sohbeti',
+              idempotencyKey: prepared.key,
+            };
+
+            const intent = {
+              key: prepared.key, payloadDigest: prepared.payloadDigest,
+              user: {
+                role: 'user', text: rawPrompt || `📎 ${cleanAttachments.map(a => a.name).join(', ')}`,
+                workspace: chatWsKey, kind, mode, includeContext, attachments: cleanAttachments,
+              },
+              context: {
+                requestKey: prepared.requestKey, requestDigest: prepared.requestDigest, ...prepared.retry,
+                clientLabel: taskReq.clientLabel, submitterDescription: taskReq.submitterDescription,
+                workspace: chatWsKey, group: reqGroup || null, effort: cleanEffort || null,
+                kind: taskReq.kind, mode: taskReq.mode,
+                resumedSessionId: resumeSession?.sessionId || null, resumedSession: Boolean(resumeSession || anchored),
+              },
+            };
+            return sendJson(res, 200, await turns.submit(chatId, intent, taskReq));
           } finally {
             chatSends.delete(chatId);
           }
@@ -1440,6 +1426,7 @@ export function createRemoteServer({
 
       // Enable Tailscale HTTPS proxy (tailscale serve --bg <port>) for mobile mic & PWA
       if (req.method === 'POST' && pathname === '/r/tailscale/https') {
+        if (host !== 'tailscale') throw new PoolError('INVALID_REQUEST', 'Önce Remote için --host tailscale seçin.');
         const httpsUrl = await activateTailscaleHttps(actualPort);
         tailscaleHttpsUrl = httpsUrl;
         lastHttpsCheckAt = Date.now();
@@ -1456,7 +1443,7 @@ export function createRemoteServer({
         if (useTs && tailscaleHttpsUrl) {
           pairUrl = `${tailscaleHttpsUrl.replace(/\/$/, '')}/?pair=${created.code}`;
         } else {
-          const preferredHost = useTs && tailscaleIp ? `${tailscaleIp}:${actualPort}` : req.headers.host;
+          const preferredHost = useTs && tailscaleIp && servers.has(tailscaleIp) ? `${tailscaleIp}:${actualPort}` : req.headers.host;
           const proto = (isLoopbackAddr(req) && req.headers['x-forwarded-proto'] === 'https') || Boolean(req.socket?.encrypted) ? 'https' : 'http';
           pairUrl = `${proto}://${preferredHost}/?pair=${created.code}`;
         }
@@ -1540,7 +1527,7 @@ export function createRemoteServer({
     if (closed) return tailscaleIp;
     if (syncInFlight) return syncInFlight;
     const job = (async () => {
-      const latest = detectTailscale();
+      const latest = selectedTailscaleIp();
       tailscaleIp = latest || null;
       if (host === 'tailscale' && servers.size) {
         // Close stale non-loopback Tailscale listeners if IP changed or disconnected
@@ -1570,12 +1557,14 @@ export function createRemoteServer({
   let tsPollTimer = null;
   const closeAll = async () => {
     closed = true;
+
     if (tsPollTimer) { clearInterval(tsPollTimer); tsPollTimer = null; }
     await Promise.all([...servers.values()].map(s => new Promise(resolve => {
       try { s.closeAllConnections?.(); } catch { /* ignore */ }
       s.close(() => resolve());
     })));
     servers.clear();
+    remoteStore.flush();
   };
 
   return {
@@ -1586,7 +1575,7 @@ export function createRemoteServer({
     createPairingCode,
     syncTailscaleListener,
     async listen() {
-      tailscaleIp = detectTailscale();
+      tailscaleIp = selectedTailscaleIp();
       const initialTargets = host === 'tailscale'
         ? (tailscaleIp ? ['127.0.0.1', tailscaleIp] : ['127.0.0.1'])
         : [host];

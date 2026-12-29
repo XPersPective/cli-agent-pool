@@ -13,6 +13,17 @@ dış hostlar ve editörler yalnızca sıradan MCP istemcisi olarak bağlanır.
 eşleştirilmiş tarayıcı/mobil istemciler için yerel havuza köprü kuran yardımcı
 PWA sunucusudur. Gemini CLI desteği kaldırılmıştır.
 
+Remote ilk kez yalnız bu bilgisayarda dinler. `cli-agent-pool remote-stop`
+kapanış tamamlanana kadar bekler. Pool yeniden başlatıldığında Remote kapalı
+kalır. `cli-agent-pool remote-open` veya `cli-agent-pool remote-ensure` ile
+tekrar açabilirsiniz. Çalışan Remote'un adresini değiştirmek için önce durdurun.
+Örneğin `cli-agent-pool remote-ensure --host tailscale --port 43128` ile
+Tailscale'i etkinleştirebilirsiniz. Yalnız yerel erişime dönmek için durdurup
+`cli-agent-pool remote-ensure --host 127.0.0.1` çalıştırın. Son başarılı
+adres ve port tercihi yerel uygulama verisinde saklanır. Eski bir Remote
+sürümü adresini bildiremiyorsa bir kez durdurup istediğiniz adresle açın.
+Komut çıktısındaki tek kullanımlık eşleştirme bağlantısını paylaşmayın.
+
 ## Gereksinimler
 
 - Node.js 24.7 veya üstü (`node:sqlite` bu sürümde deneysel).

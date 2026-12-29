@@ -432,10 +432,21 @@ export function parseProviderQuotaRejection(text, modelId = '', now = Date.now()
 // and scope replaces the older one.
 export function mergeCooldownWindows(windows = [], previous = [], now = Date.now()) {
   const fresh = (Array.isArray(windows) ? windows : []).filter(window => !isCooldownWindow(window));
-  const key = window => `${window.cooldownKind || window.name}\0${(window.models || []).join('+')}`;
+  // One free-tier limit applies to a route even when discovery changes its model list.
+  const key = window => window.cooldownKind === 'opencode-free'
+    ? window.cooldownKind
+    : `${window.cooldownKind || window.name}\0${[...(window.models || [])].sort().join('+')}`;
   const cooldowns = new Map();
   for (const window of [...activeQuotaWindows(previous, now), ...activeQuotaWindows(windows, now)]) {
-    if (isCooldownWindow(window)) cooldowns.set(key(window), window);
+    if (!isCooldownWindow(window)) continue;
+    const id = key(window);
+    const existing = cooldowns.get(id);
+    if (existing && window.cooldownKind === 'opencode-free') {
+      const longer = Date.parse(existing.resetsAt) > Date.parse(window.resetsAt) ? existing : window;
+      cooldowns.set(id, { ...longer, models: [...new Set([...existing.models, ...window.models])] });
+    } else {
+      cooldowns.set(id, window);
+    }
   }
   return [...fresh, ...cooldowns.values()];
 }
@@ -457,7 +468,7 @@ export function kimiWindows(body) {
 function kimiCredentials(home) {
   let toml = '';
   try { toml = readFileSync(path.join(home, '.kimi-code', 'config.toml'), 'utf8'); } catch { /* not configured */ }
-  const section = /^\[providers\."managed:kimi-code"\.oauth\][ \t]*\r?\n([\s\S]*?)(?=^\[|\Z)/m.exec(toml)?.[1]
+  const section = /^\[providers\."managed:kimi-code"\.oauth\][ \t]*\r?\n([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(toml)?.[1]
     || /^\[providers\."managed:kimi-code"\.oauth\][ \t]*\r?\n([\s\S]*)/m.exec(toml)?.[1]
     || '';
   const body = section.replace(/^\[[\s\S]*$/m, '');
@@ -525,8 +536,8 @@ export function openrouterNote(key, credits) {
   if (credits) parts.push(`OpenRouter bakiye: $${(Number(credits.total_credits) - Number(credits.total_usage)).toFixed(2)}`);
   if (key) {
     if (key.limit != null) parts.push(`anahtar limiti kalan: $${Number(key.limit_remaining).toFixed(2)}`);
-    // OpenRouter documents 50 free-model requests/day below 10 purchased credits, 1000 above.
-    parts.push(`ücretsiz modeller: günlük ${Number(credits?.total_credits) >= 10 ? 1000 : 50} istek`);
+    const free = key.free_model_daily_requests;
+    if (free?.limit != null && free?.remaining != null) parts.push(`ücretsiz modeller: bugün ${free.remaining}/${free.limit} istek kaldı`);
   }
   return parts.join(' · ');
 }
@@ -542,7 +553,7 @@ async function openrouterInfo(key) {
   if (info.status === 401 || info.status === 403) return { auth: 'missing', note: 'OpenRouter anahtarı geçersiz; opencode providers login ile yenileyin.' };
   if (info.status === 0 || info.status >= 500) return { auth: 'api_key', networkError: true, note: 'OpenRouter kota servisine ulaşılamadı.' };
   const balance = credits.status === 200 ? Number(credits.data?.data?.total_credits) - Number(credits.data?.data?.total_usage) : null;
-  return { auth: 'api_key', note: openrouterNote(info.status === 200 ? info.data?.data : null, credits.status === 200 ? credits.data?.data : null), ...(Number.isFinite(balance) ? { balanceUsd: balance } : {}) };
+  return { auth: 'api_key', note: openrouterNote(info.status === 200 ? info.data?.data : null, credits.status === 200 ? credits.data?.data : null), ...(Number.isFinite(balance) ? { balanceUsd: balance } : {}), windows: openrouterFreeWindows(info.status === 200 ? info.data?.data : null) };
 }
 
 // ---- OpenCode (Zen / Go / OpenRouter) ---------------------------------------
@@ -570,7 +581,57 @@ export function opencodeAuthKeys(home = homedir()) {
   return keys;
 }
 
+export function nextUtcMidnight(now = Date.now()) {
+  const day = new Date(now);
+  return Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() + 1);
+}
+
+// The free tier shares one daily allowance across its models and never reports what is left.
+export function opencodeFreeCooldown(models, { definite = true, now = Date.now() } = {}) {
+  const midnight = nextUtcMidnight(now);
+  const reset = definite ? midnight : Math.min(midnight, now + 15 * 60_000);
+  return { name: 'OpenCode ücretsiz günlük hak', shortName: 'Ücretsiz', cooldown: true, cooldownKind: 'opencode-free', basis: 'limit_error', partial: true,
+    remainingPercent: 0, resetsAt: new Date(reset).toISOString(), observedAt: new Date(now).toISOString(), models };
+}
+
+export function openrouterFreeWindows(key, now = Date.now()) {
+  const row = key?.free_model_daily_requests, limit = Number(row?.limit), remaining = Number(row?.remaining);
+  if (!row || row.remaining == null || !(limit > 0) || !Number.isFinite(remaining)) return [];
+  return [{ name: 'OpenRouter ücretsiz:24h', basis: 'measured', partial: true, remainingPercent: percent(remaining / limit * 100), remaining, limit,
+    resetsAt: new Date(nextUtcMidnight(now)).toISOString(), windowMinutes: 1440, scopeKind: 'openrouter-free', models: [':free'] }];
+}
+
+// OpenCode's own database is the only place that also knows about use outside the Pool.
+// One finished assistant step is one request; the count is an estimate, because the provider
+// counts per IP address and publishes neither the limit nor the remaining allowance.
+export function opencodeFreeUsageQuery(now = Date.now()) {
+  const since = nextUtcMidnight(now) - 86_400_000;
+  return "select json_extract(data,'$.modelID') as model, count(*) as requests from message"
+    + ` where time_created >= ${since} and json_extract(data,'$.role') = 'assistant'`
+    + " and json_extract(data,'$.providerID') = 'opencode' and json_extract(data,'$.finish') is not null group by 1";
+}
+
+export function opencodeFreeUsage(output, freeModels = [], now = Date.now()) {
+  let rows;
+  try { rows = JSON.parse(output); } catch { return null; }
+  if (!Array.isArray(rows)) return null;
+  const free = new Set(freeModels);
+  const requests = rows.reduce((sum, row) => sum + (free.has(`opencode/${row?.model}`) && Number.isFinite(row.requests) ? row.requests : 0), 0);
+  return { requests, since: new Date(nextUtcMidnight(now) - 86_400_000).toISOString(), resetsAt: new Date(nextUtcMidnight(now)).toISOString(), basis: 'estimated', models: [...free] };
+}
+
+export function opencodeFreeUsageNote(usage) {
+  return usage ? `OpenCode ücretsiz: bugün ≈${usage.requests} istek (tahmini), sağlayıcı limiti yayımlamıyor` : null;
+}
+
+// Go windows measure only the Go catalogue; the free and Zen models beside it stay usable.
+export function opencodeGoRouteWindows(windows = []) {
+  const names = { five_hour: '5h', seven_day: 'weekly', thirty_day: 'monthly' };
+  return windows.map(window => ({ ...window, name: `OpenCode Go:${names[window.name] || window.name}`, basis: 'measured', partial: true, scopeKind: 'opencode-go', models: ['opencode-go/'] }));
+}
+
 const GO_WINDOW_LABELS = {
+  rolling: ['five_hour', 300],
   five_hour: ['five_hour', 300], '5h': ['five_hour', 300], hour: ['five_hour', 300],
   seven_day: ['seven_day', 10_080], '7d': ['seven_day', 10_080], week: ['seven_day', 10_080], weekly: ['seven_day', 10_080],
   thirty_day: ['thirty_day', 43_200], '30d': ['thirty_day', 43_200], month: ['thirty_day', 43_200], monthly: ['thirty_day', 43_200],
@@ -587,8 +648,8 @@ function goWindowLabel(key) {
 }
 
 // The Go usage endpoint is the only documented window source for OpenCode Go
-// subscriptions. Its exact shape is not pinned down, so every plausible window
-// spelling is accepted and anything unrecognised is ignored.
+// subscriptions: usage.{rolling,weekly,monthly} with the USED share in `percent`. Older
+// spellings stay accepted and anything unrecognised is ignored.
 export function parseOpenCodeGoUsage(body) {
   const root = body?.data ?? body ?? {};
   const found = [];
@@ -596,14 +657,16 @@ export function parseOpenCodeGoUsage(body) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
     const explicitPercent = percent(value.remaining_percent ?? value.remainingPercent ?? value.percent_remaining ?? value.percentRemaining);
     const limit = Number(value.limit ?? value.total ?? value.quota);
-    const used = Number(value.used ?? value.consumed);
-    const rawRemaining = Number(value.remaining);
+    const numeric = n => (typeof n === 'number' || (typeof n === 'string' && n.trim())) ? Number(n) : NaN;
+    const used = numeric(value.used ?? value.consumed);
+    const rawRemaining = numeric(value.remaining);
     let remaining = explicitPercent;
     if (remaining == null && Number.isFinite(limit) && limit > 0) {
       if (Number.isFinite(used)) remaining = percent(((limit - used) / limit) * 100);
       else if (Number.isFinite(rawRemaining)) remaining = percent((rawRemaining / limit) * 100);
     }
     if (remaining == null) remaining = percent(value.remaining);
+    if (remaining == null && typeof value.percent === 'number' && typeof value.status === 'string') remaining = percent(100 - value.percent);
     if (remaining == null) return null;
     return { remaining, label: typeof value.name === 'string' ? value.name : null, resetsAt: isoTime(value.resets_at ?? value.resetsAt ?? value.reset_at ?? value.resetAt) };
   };
@@ -676,7 +739,8 @@ export async function apiRouteQuota(baseUrl, key) {
   if (vendor === 'openrouter') {
     const info = await openrouterInfo(key);
     const status = info.auth === 'missing' ? 'auth_required' : info.networkError ? 'unknown' : 'available';
-    return { ...info, status, windows: [], source: 'openrouter-key' };
+    const windows = (info.windows || []).map(window => ({ ...window, scopeKind: 'openrouter-api-free' }));
+    return { ...info, status, windows, ...(windows.length ? { scope: 'model' } : {}), source: 'openrouter-key' };
   }
   if (vendor === 'deepseek') {
     const source = 'deepseek-api-balance';

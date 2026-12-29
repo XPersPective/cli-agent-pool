@@ -440,7 +440,7 @@ test('remote server enforces CSRF, sensitive file denylist, direct-loopback guar
   assert.equal(lastSubmitted.sessionId, undefined);
 });
 
-test('web/pool-state fixes: settingsViewSignature tracks real quota windows/email, quotaWindowPercent returns null when absent, quotaMatches treats informational as healthy', () => {
+test('web/pool-state fixes: settingsViewSignature tracks real quota windows/email, quotaWindowPercent returns null when absent, informational readiness is independent from known-quota filtering', () => {
   const cfg = {
     routes: [{ id: 'r1', adapter: 'claude', enabled: true, billing: 'subscription', priority: 100, minRemainingPercent: 10, models: [{ id: 'm1', alias: 'M1', kinds: ['text'] }] }],
     categories: [],
@@ -461,7 +461,9 @@ test('web/pool-state fixes: settingsViewSignature tracks real quota windows/emai
   const route = cfg.routes[0];
   const model = route.models[0];
   const infoSnap = { status: 'unknown', informational: true, note: 'Bugun: 3 oturum', windows: [] };
-  assert.equal(quotaMatches(infoSnap, 'm1', 'healthy', route, model), true);
+  assert.equal(modelIssueInfo(route, model, infoSnap).state, 'healthy');
+  assert.equal(quotaMatches(infoSnap, 'm1', 'healthy', route, model), false);
+  assert.equal(quotaMatches(weeklyOnly, 'm1', 'healthy', route, model), true);
   assert.equal(quotaMatches(infoSnap, 'm1', 'unknown', route, model), false);
 });
 

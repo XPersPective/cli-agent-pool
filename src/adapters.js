@@ -1,5 +1,5 @@
 import { agyTokenFile, agyTokenFiles, agyTokenNames } from './agy-token.js';
-import { accountQuotaState, modelFiltered, cleanModelDisplayName, sortEfforts } from '../web/pool-state.js';
+import { accountQuotaState, isFreeOpenCodeModel, modelFiltered, cleanModelDisplayName, sortEfforts } from '../web/pool-state.js';
 import { agyProjectArguments } from './agy-project.js';
 import { zcodePlanConfig, zcodePlanFile } from './zcode-plan.js';
 import { taskPrompt, executionReportJsonSchema, parseExecutionReport } from './task-protocol.js';
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { capture, runProcess } from './process.js';
 import { PoolError, redact, activeBillings, dataDirectory } from './config.js';
 import { loadSecret, hasSecret } from './secrets-store.js';
-import { claudeQuota, zaiQuota, zaiKeys, kimiLoggedIn, antigravityToken, antigravityQuota, agyUsageWindows, extractGoogleVerificationUrl, parseProviderQuotaRejection, kimiQuota, minimaxQuota, minimaxWindows, openrouterQuota, opencodeGoWindows, parseOpenCodeStats, opencodeStatsNote, apiRouteQuota, codexAccountEmail, claudeAccountEmail, antigravityAccountEmail } from './quotas.js';
+import { claudeQuota, zaiQuota, zaiKeys, kimiLoggedIn, antigravityToken, antigravityQuota, agyUsageWindows, extractGoogleVerificationUrl, parseProviderQuotaRejection, kimiQuota, minimaxQuota, minimaxWindows, openrouterQuota, opencodeFreeCooldown, opencodeFreeUsage, opencodeFreeUsageNote, opencodeFreeUsageQuery, opencodeGoRouteWindows, opencodeGoWindows, parseOpenCodeStats, opencodeStatsNote, apiRouteQuota, codexAccountEmail, claudeAccountEmail, antigravityAccountEmail } from './quotas.js';
 import { profileDirectory, profileEnvironment, profileHome, claudeConfigDirectory, wslPrefix, wslProfileHome, wslWindowsPath, wslUriToWindows } from './profiles.js';
 
 const MAX_ROUTE_MODELS = 300;
@@ -522,18 +522,18 @@ export function opencodeModelId(route, modelId) {
 function observesFreeOpenCodeErrors(route, model) {
   const billing = model.billing ?? route.billing;
   return route.adapter === 'opencode' && !route.api && !route.argsTemplate?.length
-    && model.id.startsWith('opencode/')
-    && (billing === 'free' || billing === 'free_credits' || model.id.endsWith('-free'));
+    && isFreeOpenCodeModel(model.id, billing);
 }
 
-function freeOpenCodeFailure(line, modelId) {
+function freeOpenCodeFailure(line, modelId, freeModels = [modelId]) {
   if (!line.startsWith('timestamp=') || !line.includes(' level=ERROR ') || !line.includes(' message="stream error" ')) return null;
   const host = /(?:^|\s)providerID=([^\s]+)\s+modelID=([^\s]+)/.exec(line);
   if (host?.[1] !== 'opencode' || `opencode/${host[2]}` !== modelId || !/(?:^|\s)small=false(?:\s|$)/.test(line)) return null;
   const error = /(?:^|\s)error\.error="AI_APICallError:\s*([^"\n]+)/.exec(line)?.[1];
   if (!error) return null;
-  if (/^Free usage limit reached\b/i.test(error)) {
-    return { error: 'QUOTA_EXHAUSTED', detail: 'OpenCode ücretsiz kullanım sınırına ulaşıldığını bildirdi.' };
+  const definite = /^Free usage (?:limit reached|exceeded)\b/i.test(error);
+  if (definite || /^Rate limit exceeded\. Please try again later\b/i.test(error)) {
+    return { error: 'QUOTA_EXHAUSTED', detail: 'OpenCode ücretsiz kullanım sınırına ulaşıldığını bildirdi.', cooldown: opencodeFreeCooldown(freeModels, { definite }) };
   }
   if (/^(?:Upstream request failed:\s*)?Model is unavailable\b/i.test(error)) {
     return { error: 'MODEL_UNAVAILABLE', detail: 'Seçilen ücretsiz model şu anda OpenCode tarafından sunulmuyor.' };
@@ -704,7 +704,7 @@ export function buildArguments(route, model, task, context = null) {
   if (route.adapter === 'claude') return [...argv, '-p', '--output-format', 'stream-json', '--verbose', ...(keepSession ? [] : ['--no-session-persistence']), ...(sessionId ? ['--resume', sessionId] : []), '--permission-mode', task.kind === 'write' ? 'acceptEdits' : 'dontAsk', '--permission-prompts', 'none', '--strict-mcp-config', '--mcp-config', directorRun ? JSON.stringify({ mcpServers: { 'cli-agent-pool': poolMcpServer(context) } }) : '{"mcpServers":{}}', '--disable-slash-commands', ...claudeSettingSources(route), '--tools', task.kind === 'text' ? '' : task.kind === 'read' ? 'Read,Glob,Grep' : task.mode === 'execute' ? 'default' : 'Read,Glob,Grep,Edit,Write', ...(directorRun && context.readPaths?.length ? ['--allowedTools', ...context.readPaths.map(claudeReadRule)] : []), '--model', model.id, ...(effort ? ['--effort', effort] : [])];
   if (route.adapter === 'opencode' || route.adapter === 'mimo') return [...argv, 'run', '--format', 'json', '--pure',
     ...(observesFreeOpenCodeErrors(route, model, task) ? ['--print-logs', '--log-level', 'ERROR'] : []),
-    ...(sessionId ? ['--session', sessionId] : []), '-m', opencodeModelId(route, model.id), '--agent', task.kind === 'write' ? 'build' : 'plan', ...(effort ? ['--variant', effort] : [])];
+    ...(sessionId ? ['--session', sessionId] : route.adapter === 'opencode' ? ['--title', 'CLI Agent Pool'] : []), '-m', opencodeModelId(route, model.id), '--agent', task.kind === 'write' ? 'build' : 'plan', ...(effort ? ['--variant', effort] : [])];
   // ZCode -p has no model flag: it runs the default model selected in ZCode itself.
   if (route.adapter === 'zcode') {
     if (model.id !== 'zcode-default') throw new PoolError('MODEL_UNAVAILABLE', 'ZCode headless yalnızca ZCode içinde seçilen varsayılan modeli çalıştırır. GLM/free sağlayıcısını ZCode içinde seçin; Pool modeli zcode-default olmalı.');
@@ -1107,7 +1107,7 @@ export function execute(route, model, task, python, progress, directory = dataDi
     const lines = (stderrLine + chunk).split('\n');
     stderrLine = lines.pop().slice(-8192);
     for (const line of lines) {
-      nativeFailure = freeOpenCodeFailure(line, model.id);
+      nativeFailure = freeOpenCodeFailure(line, model.id, [...new Set([model.id, ...(route.models || []).filter(item => observesFreeOpenCodeErrors(route, item)).map(item => item.id)])]);
       if (nativeFailure) {
         proc?.cancel(nativeFailure.error);
         return;
@@ -1572,6 +1572,13 @@ export async function routeCatalog(route, cwd, python, directory = dataDirectory
 
 const nativeQuota = { claude: claudeQuota, zcode: zaiQuota, agy: antigravityQuota, kimi: kimiQuota, mcode: minimaxQuota };
 
+// OpenCode 2 renamed the options this adapter relies on, so a failing 1.x command is
+// explained by its version instead of looking like an empty account.
+async function opencodeMajor(argv, cwd, python, env) {
+  try { return Number(/(\d+)\.\d+\.\d+/.exec((await capture([...argv, '--version'], cwd, python, env, 12_000)).output)?.[1]) || 0; }
+  catch { return 0; }
+}
+
 export async function quota(route, cwd, python, directory = dataDirectory()) {
   const observedAt = new Date().toISOString();
   const base = { connection: route.id, adapter: route.adapter, billing: route.billing, loginCommand: loginCommands[route.adapter], observedAt };
@@ -1661,6 +1668,9 @@ export async function quota(route, cwd, python, directory = dataDirectory()) {
         if (result.code === 0 && count !== undefined) {
           return { status: Number(count) === 0 && route.billing !== 'free' ? 'auth_required' : 'unknown', auth: Number(count) > 0 ? 'credentials_present' : 'unverified', windows: [], source: 'native-provider-list' };
         }
+        if (result.code !== 0 && route.adapter === 'opencode') return opencodeMajor(argv, cwd, python, env).then(major => ({
+          status: 'unknown', auth: 'unverified', windows: [], source: route.adapter, ...(major >= 2 ? { unsupportedMajor: major } : {}),
+        }));
         return { status: 'unknown', auth: 'unverified', windows: [], source: route.adapter };
       })
       .catch(() => ({ status: 'unknown', auth: 'unverified', windows: [], source: route.adapter }));
@@ -1669,27 +1679,37 @@ export async function quota(route, cwd, python, directory = dataDirectory()) {
       // free provider models in one route. Each source is read in parallel so a
       // missing or slow one never delays or hides the others.
       const home = profileHome(route, directory);
-      const [baseSnapshot, goWindows, openrouter, stats] = await Promise.all([
+      const freeModels = route.models.filter(model => observesFreeOpenCodeErrors(route, model)).map(model => model.id);
+      const [{ unsupportedMajor, ...baseSnapshot }, goWindows, openrouter, stats, freeUsage] = await Promise.all([
         providersPromise,
         opencodeGoWindows(home),
         openrouterQuota(home),
         capture([...argv, 'stats', '--days', '1'], cwd, python, env, 12_000).then(result => parseOpenCodeStats(result.output)).catch(() => null),
+        freeModels.length
+          ? capture([...argv, 'db', opencodeFreeUsageQuery(), '--format', 'json'], cwd, python, env, 12_000).then(result => (result.code === 0 ? opencodeFreeUsage(result.output, freeModels) : null)).catch(() => null)
+          : null,
       ]);
+      if (unsupportedMajor) {
+        return { ...base, ...baseSnapshot, unsupportedMajor, status: 'error', note: `OpenCode ${unsupportedMajor} henüz desteklenmiyor; havuz görevleri için OpenCode 1.x kurun.` };
+      }
+      const windows = [...opencodeGoRouteWindows(goWindows), ...(openrouter?.windows || [])];
       const notes = [];
       if (openrouter?.note) notes.push(openrouter.note);
-      else if (route.models.some(model => model.id.startsWith('openrouter/'))) notes.push('OpenRouter ücretsiz: günlük 50 istek');
+      const freeNote = opencodeFreeUsageNote(freeUsage);
+      if (freeNote) notes.push(freeNote);
       const statsNote = opencodeStatsNote(stats);
       if (statsNote) notes.push(statsNote);
       if (!goWindows.length) notes.push('Zen bakiyesi konsolda: opencode.ai/console');
-      const goLimited = goWindows.length > 0 && goWindows.some(w => w.remainingPercent <= 0);
       const nextStatus = baseSnapshot.status === 'auth_required'
         ? 'auth_required'
-        : goLimited ? 'rate_limited'
-          : (goWindows.length || baseSnapshot.auth === 'credentials_present' || openrouter?.auth === 'api_key' || stats || route.billing === 'free') ? 'available' : 'unknown';
+        : (goWindows.length || baseSnapshot.auth === 'credentials_present' || openrouter?.auth === 'api_key' || stats || route.billing === 'free') ? 'available' : 'unknown';
       const snapshot = {
         ...baseSnapshot,
         status: nextStatus,
-        ...(goWindows.length ? { scope: 'account', windows: goWindows } : { windows: [], informational: true }),
+        // Models without a window of their own (Zen, free tier) stay healthy without a percentage.
+        ...(windows.length ? { scope: 'model', windows } : { windows: [] }),
+        informational: true,
+        ...(freeUsage ? { freeUsage } : {}),
         ...(openrouter?.balanceUsd != null ? { balanceUsd: openrouter.balanceUsd } : {}),
         note: notes.join(' · '),
       };

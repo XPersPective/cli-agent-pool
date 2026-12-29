@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { PoolError } from './config.js';
-import { accountQuotaState, activeQuotaWindows, matchingQuotaWindows, quotaApplies, cleanModelDisplayName, sortEfforts } from '../web/pool-state.js';
+import { accountQuotaState, effectiveQuotaStatus, freeUsageInfo, activeQuotaWindows, matchingQuotaWindows, quotaApplies, cleanModelDisplayName, sortEfforts } from '../web/pool-state.js';
 
 const page = { limit: z.number().int().min(1).max(40).default(12), offset: z.number().int().min(0).max(100000).default(0) };
 const kind = z.enum(['text', 'read', 'write']).optional();
@@ -13,18 +13,21 @@ export const catalogSchema = z.object({
 export const categoryQuerySchema = z.object({ group: z.string().min(1).max(64).optional(), kind, ...page }).strict();
 export const quotaOverviewSchema = z.object({ includeWindows: z.boolean().optional(), routeId: z.string().max(100).optional() }).strict();
 
-function windowResetMs(resetsAt) {
-  if (resetsAt == null || resetsAt === '') return NaN;
-  return typeof resetsAt === 'number' ? (resetsAt < 1e12 ? resetsAt * 1000 : resetsAt) : Date.parse(resetsAt);
-}
-
-// API readers match scopes as plain text, where the family scope 'gemini' would also catch Argon and
-// models with their own bucket. They get the pooled model IDs that the window really measures.
-function reportedScopes(window, models) {
-  if (!window.models?.length) return {};
-  if (!window.models.includes('gemini')) return { models: window.models };
-  const covered = models.map(model => model.id).filter(id => quotaApplies(window, id));
-  return { models: [...new Set([...window.models.filter(scope => scope !== 'gemini'), ...covered])] };
+// Scopes with no pooled targets must disappear. An empty models array means
+// "account-wide" to existing clients, which would invert this restriction.
+export function publicQuotaWindows(windows, models, now = Date.now()) {
+  return activeQuotaWindows(windows, now).flatMap(window => {
+    if (!window.models?.length) return [window];
+    const covered = [...new Set(models.filter(m => quotaApplies(window, m.id, m.billing)).map(m => m.id))];
+    if (!covered.length) return [];
+    const { excludeModels, ...safe } = window;
+    // Preserve the established Gemini family aliases for plain-text readers.
+    if (window.models.includes('gemini')) {
+      const aliases = window.models.filter(scope => ['gemini-flash', 'gemini-pro', 'hydrogen', 'neon'].includes(scope));
+      return [{ ...safe, models: [...new Set([...aliases, ...covered])], scopeKind: 'exact' }];
+    }
+    return [{ ...safe, models: covered, scopeKind: 'exact' }];
+  });
 }
 
 // Cached per-connection status for quick agent checks; never invokes a CLI.
@@ -39,13 +42,14 @@ export function quotaOverview(pool, input = {}) {
     const q = pool.store.quota(route.id);
     const duplicateOf = duplicateRoutes.get(route.id) || null;
     const routeModels = models.filter(m => m.routeId === route.id);
-    const windows = activeQuotaWindows(q?.windows, now).filter(w => Number.isFinite(w.remainingPercent));
+    const measured = activeQuotaWindows(q?.windows, now).filter(w => Number.isFinite(w.remainingPercent));
+    const windows = publicQuotaWindows(measured, routeModels, now);
     // Never misrepresent a single model's depleted window (e.g. Argon 0%) as the whole account's balance.
     const accountLevelWindows = q?.scope === 'model' ? windows.filter(w => !w.models?.length) : windows;
     const tightest = [...accountLevelWindows].sort((a, b) => a.remainingPercent - b.remainingPercent)[0];
-    let status = duplicateOf ? 'duplicate_account' : (q?.status || 'unknown');
-    if (!duplicateOf && q?.scope === 'model' && ['available', 'rate_limited'].includes(status) && windows.length) {
-      status = accountQuotaState(windows, now) === 'quota_exhausted' ? 'rate_limited' : 'available';
+    let status = duplicateOf ? 'duplicate_account' : (effectiveQuotaStatus(q, now) || 'unknown');
+    if (!duplicateOf && q?.scope === 'model' && ['available', 'rate_limited'].includes(status) && measured.length) {
+      status = accountQuotaState(measured, now) === 'quota_exhausted' ? 'rate_limited' : 'available';
     }
     return { routeId: route.id, accountLabel: accountLabelOf(pool, route.id), adapter: route.adapter, billing: route.billing,
       ...(route.profile ? { account: route.profile } : {}), ...(q?.email || route.email ? { email: q?.email || route.email } : {}),
@@ -55,7 +59,7 @@ export function quotaOverview(pool, input = {}) {
       ...(q?.scope ? { scope: q.scope } : {}),
       ...(tightest ? { remainingPercent: tightest.remainingPercent, resetsAt: tightest.resetsAt ?? null } : {}),
       ...(q ? { observedAt: q.observedAt, stale: Boolean(q.stale) || (now - Date.parse(q.observedAt) >= 60000) } : {}),
-      ...(request.routeId || request.includeWindows ? { windows: windows.map(w => ({ name: w.name, remainingPercent: w.remainingPercent, resetsAt: w.resetsAt ?? null, ...reportedScopes(w, routeModels) })) } : {}) };
+      ...(request.routeId || request.includeWindows ? { windows: windows.map(w => ({ name: w.name, remainingPercent: w.remainingPercent, resetsAt: w.resetsAt ?? null, ...(Number.isFinite(w.windowMinutes) ? { windowMinutes: w.windowMinutes } : {}), ...(w.cooldown ? { cooldown: true, ...(w.shortName ? { shortName: w.shortName } : {}) } : {}), ...(w.basis ? { basis: w.basis } : {}), ...(w.models?.length ? { models: w.models, scopeKind: w.scopeKind } : {}), ...(w.partial ? { partial: true } : {}) })) } : {}) };
   });
   return { total: connections.length, connections, live: 'pool_get_quotas {routeId} or GET /api/quotas/<routeId>?live=1' };
 }
@@ -64,19 +68,15 @@ function quotaSummary(pool, model) {
   const q = pool.store.quota(model.routeId);
   if (!q) return { status: 'unknown' };
   const now = Date.now();
-  const applicable = matchingQuotaWindows(q, model.id, now)
-    .filter(w => Number.isFinite(w.remainingPercent))
-    .filter(w => {
-      if (w.remainingPercent > 0) return true;
-      const reset = windowResetMs(w.resetsAt);
-      return !(Number.isFinite(reset) && reset <= now);
-    });
+  const applicable = matchingQuotaWindows(q, model.id, now, model.billing).filter(w => Number.isFinite(w.remainingPercent));
   const tightest = applicable.sort((a, b) => a.remainingPercent - b.remainingPercent)[0];
-  let status = q.status;
+  const freeUsage = freeUsageInfo(q, model.id, now);
+  let status = effectiveQuotaStatus(q, now);
   if (q.scope === 'model' && ['available', 'rate_limited'].includes(status)) {
-    status = !tightest ? 'unknown' : tightest.remainingPercent <= 0 ? 'rate_limited' : 'available';
+    status = !tightest ? (q.informational ? 'available' : 'unknown') : tightest.remainingPercent <= 0 ? 'rate_limited' : 'available';
   }
   return { status, ...(tightest ? { remainingPercent: tightest.remainingPercent, resetsAt: tightest.resetsAt ?? null } : {}),
+    ...(freeUsage ? { estimatedRequestsToday: freeUsage.requests } : {}),
     observedAt: q.observedAt, stale: Boolean(q.stale) || (now - Date.parse(q.observedAt) >= 60000) };
 }
 // routeId stays the internal key; accountLabel is the identity the owner recognizes.

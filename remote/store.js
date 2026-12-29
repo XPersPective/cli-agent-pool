@@ -19,6 +19,7 @@ function emptyState() {
   return {
     version: 1,
     cookieKey: randomBytes(32).toString('hex'),
+    pendingTurns: [],
     devices: [],
     sharedFolders: [],
     favoriteFolders: [],
@@ -66,10 +67,15 @@ export function buildCompactPrompt(chat, userPrompt, includeContext = true) {
   return `${header}\n${blocks.join('\n')}\n\n[Güncel istek]\n${prompt}`;
 }
 
+const LIVE_WRITE_DELAY_MS = 1000;
+const LIVE_STATES = new Set(['queued', 'starting', 'running', 'cancelling']);
+
 export class RemoteStore {
   constructor(directory) {
     this.directory = directory;
     this.file = path.join(directory, 'remote-state.json');
+    this.pendingWrite = null;
+    this.dirty = false;
     this.state = this.load();
   }
 
@@ -108,6 +114,7 @@ export class RemoteStore {
         favoriteFolders: cleanPaths(parsed.favoriteFolders),
         recentFolders: cleanPaths(parsed.recentFolders),
         chats: cleanChats,
+        pendingTurns: Array.isArray(parsed.pendingTurns) ? parsed.pendingTurns : [],
       };
     } catch (error) {
       if (error instanceof SyntaxError) {
@@ -120,7 +127,30 @@ export class RemoteStore {
     }
   }
 
+  // Live output changes a chat several times a second; one write per second is enough for it,
+  // because the Pool keeps the task itself. Any other change still reaches the disk at once.
+  scheduleWrite(delayMs = LIVE_WRITE_DELAY_MS, retry = 0) {
+    this.dirty = true;
+    if (this.pendingWrite) return;
+    this.pendingWrite = setTimeout(() => {
+      this.pendingWrite = null;
+      try { this.writeState(); }
+      catch {
+        if (retry < 2) this.scheduleWrite(LIVE_WRITE_DELAY_MS * (retry + 1), retry + 1);
+        else process.emitWarning('Remote live state is still pending after three write attempts.');
+      }
+    }, delayMs);
+    this.pendingWrite.unref?.();
+  }
+
+  flush() {
+    clearTimeout(this.pendingWrite);
+    this.pendingWrite = null;
+    if (this.dirty) this.writeState();
+  }
+
   writeState(state = this.state) {
+    if (state === this.state) this.dirty = true;
     mkdirSync(this.directory, { recursive: true, mode: 0o700 });
     const tmp = `${this.file}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`;
     let fd;
@@ -133,6 +163,9 @@ export class RemoteStore {
       for (let attempt = 0; attempt < 4; attempt++) {
         try {
           renameSync(tmp, this.file);
+          clearTimeout(this.pendingWrite);
+          this.pendingWrite = null;
+          this.dirty = false;
           return;
         } catch (err) {
           if (attempt === 3 || !['EPERM', 'EBUSY', 'EACCES'].includes(err?.code)) throw err;
@@ -345,10 +378,52 @@ export class RemoteStore {
     const before = this.state.chats.length;
     this.state.chats = this.state.chats.filter(c => c.id !== chatId);
     if (this.state.chats.length !== before) {
+      this.state.pendingTurns = this.state.pendingTurns.filter(item => item.chatId !== chatId);
       this.writeState();
       return true;
     }
     return false;
+  }
+
+  pendingTurn(chatId) {
+    return this.state.pendingTurns.find(item => item.chatId === chatId);
+  }
+
+  // Persist the intent separately. A failed commit must not leave either half
+  // of the new conversation visible, even to another request in this process.
+  setPendingTurn(chatId, intent) {
+    const pendingTurns = this.state.pendingTurns.filter(item => item.chatId !== chatId);
+    if (intent) pendingTurns.push({ ...intent, chatId });
+    this.writeState({ ...this.state, pendingTurns });
+    this.state.pendingTurns = pendingTurns;
+  }
+
+  commitTurn(chatId, user, assistant) {
+    const chat = this.getChat(chatId);
+    if (!chat || !assistant.taskId) throw new Error('Missing chat or submitted task');
+    const now = new Date().toISOString();
+    const userMessage = { id: randomUUID(), createdAt: now, ...user };
+    const assistantMessage = { id: randomUUID(), createdAt: now, ...assistant };
+    const workspace = user.workspace || '';
+    const next = { ...chat, workspace, updatedAt: now, messages: [...chat.messages, userMessage, assistantMessage] };
+    if (!chat.messages.length && chat.title === 'Yeni sohbet') {
+      next.title = String(user.text || '').replace(/\s+/g, ' ').trim().slice(0, 52) || chat.title;
+    }
+    if (assistant.sessionId) {
+      next.nativeSession = { sessionId: assistant.sessionId, routeId: assistant.routeId, modelId: assistant.modelId,
+        adapter: assistant.adapter || '', group: assistant.group || '', workspace, updatedAt: now };
+    } else if (workspace !== chat.workspace || !assistant.resumedSession) {
+      next.nativeSession = null;
+    }
+    const recentFolders = workspace
+      ? [workspace, ...this.state.recentFolders.filter(f => f !== workspace)].slice(0, MAX_RECENT_FOLDERS)
+      : this.state.recentFolders;
+    const pendingTurns = this.state.pendingTurns.filter(item => item.chatId !== chatId);
+    const chats = this.state.chats.map(item => item === chat ? next : item);
+    this.writeState({ ...this.state, recentFolders, pendingTurns, chats });
+    Object.assign(chat, next);
+    Object.assign(this.state, { recentFolders, pendingTurns });
+    return { chat, userMessage, assistantMessage };
   }
 
   appendMessage(chatId, message) {
@@ -372,7 +447,8 @@ export class RemoteStore {
     if (!msg) return null;
     Object.assign(msg, patch);
     chat.updatedAt = new Date().toISOString();
-    this.writeState();
+    if (LIVE_STATES.has(msg.state)) this.scheduleWrite();
+    else this.writeState();
     return msg;
   }
 }

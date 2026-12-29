@@ -32,6 +32,28 @@ Pool port directly.
 7. CLI Agent Pool routes and runs CLI tasks without imposing workspace locks or review quarantines; callers and orchestrators decide when multiple agents share a project folder.
 8. The browser handoff exposes fixed provider links and import formats without making provider requests. The operator submits prompts in the provider's browser tab and imports a selected response. Import creates a new directory in an existing workspace, requires owner authorization on local HTTP and a paired device with a shared or allowed workspace on Remote, and returns the path as external data. Imported files are stored verbatim and are available for a subsequent normal task under that task's native permissions.
 
+## Admission and quota scope
+
+The selector and the final admission path both use `rejectionReason`. A model
+marked `paid_api` requires the same declaration on its route even when selected
+by ID. An incompatible OpenCode major version detected by the quota adapter
+blocks that route. A successful owner probe can clear a predicted OpenCode free
+cooldown. Ordinary task submissions cannot request that exception.
+
+`web/pool-state.js` contains the shared quota matching, expiry and percentage
+rules. `src/quotas.js` distinguishes measured windows, usage estimates and
+provider rejections. A shorter ambiguous rejection cannot shorten a longer
+free-tier wait. The mixed OpenCode catalog and direct OpenRouter API use
+different model ID namespaces. An explicitly live read invokes the quota reader,
+coalescing concurrent reads for the same route. Background inventory and the
+overview may use cached observations. A known reset can affect internal ranking
+without fabricating a new measured percentage.
+
+`publicQuotaWindows` intersects model scopes with enabled pool membership before
+the cached or live response leaves the service. An empty intersection omits the
+window. A general window still applies to the account. The original provider
+scope remains available to admission if the owner adds a new model.
+
 ## State and recovery
 
 `queued -> starting -> running -> succeeded | failed | timed_out`
@@ -40,6 +62,29 @@ the task in `cancelled`. Failed, cancelled, timed-out or interrupted tasks end d
 in `failed`, `cancelled` or `timed_out` without locking or quarantining the workspace.
 Multiple agents (read, text, write, director and linked workers) may execute concurrently
 in the same project workspace.
+
+### Remote chat persistence
+
+The Remote CLI takes a separate SQLite ownership lock per state file. This
+prevents two ports from writing the same JSON store. The private endpoint
+preference stores the requested mode, the bound port and whether automatic
+startup is enabled. A local-only listener never auto-selects a detected VPN.
+Explicit stop waits for socket closure and lock release. A background child
+rechecks the preference after acquiring the lock.
+
+`remote/turn-journal.js` handles submission identity and recovery. Each chat
+serializes sends. Before Pool admission the server persists a pending turn with
+the original key. A single write, file sync and rename then replace that intent
+with both messages, the task ID and the associated session. A read may recover
+the original task by key. It cannot submit work. An inconclusive lookup retains
+the intent. After a confirmed missing task an explicit retry of the same payload
+reuses the original Pool key, even when the browser generated a new client key.
+A failed live update stays dirty for bounded retries and a final flush on close.
+
+`remote/public/chat-drafts.js` keeps unsent edits in page memory by chat.
+An acknowledgement clears only the submitted revision and submitted attachments.
+Switching chats preserves unsent drafts. Manual reload or closing the tab still
+discards these local drafts.
 
 ## Trust and persistence
 
