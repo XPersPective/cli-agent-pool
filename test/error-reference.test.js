@@ -25,6 +25,8 @@ const taskSurfaceFiles = [
   'lifecycle.js',
   'routing.js',
   'adapters.js',
+  'adapters/diagnostics.js',
+  'adapters/catalog-merge.js',
   'director.js',
   'preflight.js',
   'config.js',

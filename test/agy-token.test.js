@@ -49,7 +49,10 @@ test('an expired unified sign-in is renewed by the CLI itself and never reported
   const p = profile(t);
   writeFileSync(p.unified, JSON.stringify({ token: { access_token: 'a', refresh_token: 'r', expiry: 1000 }, unified: true, id_token_email: 'me@example.com' }));
   const reply = (status, body) => async () => new Response(JSON.stringify(body), { status });
-  const refused = { credentialStore: false, fetchImpl: reply(401, { error: 'unauthorized_client' }) };
+  // Without embedded OAuth client credentials, expired tokens delegate directly to the CLI without network calls.
+  assert.equal((await antigravityToken(p.home, { credentialStore: false, fetchImpl: () => { throw new Error('unexpected network refresh'); } })).reason, 'cli_refresh');
+  const oauthClient = { id: 'test-client', secret: 'test-secret' };
+  const refused = { credentialStore: false, oauthClient, fetchImpl: reply(401, { error: 'unauthorized_client' }) };
   assert.equal((await antigravityToken(p.home, refused)).reason, 'cli_refresh');
   assert.equal((await antigravityQuota(p.home, refused)).status, 'unknown');
   assert.equal((await antigravityToken(p.home, { ...refused, fetchImpl: reply(400, { error: 'invalid_grant' }) })).reason, 'auth_required');

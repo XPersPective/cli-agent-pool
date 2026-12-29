@@ -1,20 +1,25 @@
 # CLI Agent Pool
 
-Read README.md and docs/architecture.md before changing behavior.
-For continuing maintenance, read docs/maintenance-plan.md; keep its checklist and evidence current.
-The product is standalone. No DeepSeek Harness/Hermes or other host integration is required.
-Reuse installed official CLI authentication; never copy credential contents.
-Runtime state belongs outside this repository in the local application data directory.
-API billing is allowed only on routes the user explicitly configures as paid_api; never enable API billing as an implicit fallback or disable native CLI permission checks.
-Use shell-free process invocation and preserve conservative retry behavior.
-Non-trivial logic must have a runnable node:test check. Run npm test, npm run check,
-npm run secrets, and npm audit before pushing. Never commit runtime configuration,
-account identifiers, prompts, task results, browser artifacts or tokens.
-Do not use Project Brain as a dependency or project workflow.
+## Tek Dosya, Tek Gerçek Anayasası
 
-Release flow: every user-visible feature or fix bumps package.json (and package-lock.json)
-with `npm version <x.y.z> --no-git-tag-version`, because the panel update button compares the
-installed version with the running one and only then restarts the service. Commit with the
-`vX.Y.Z: <summary>` message, push to origin main, then refresh the machine with
-`node bin/pool.js install` (shortcuts + Skills Manager deployment) or `npm run setup`.
-Record the change and its evidence in docs/maintenance-plan.md.
+Bu projede tüm yapay zekâ ajanları tek bir yaşayan durum ve iş dosyasıyla çalışır: `docs/maintenance-plan.md`.
+- Hiçbir ajan depoda ikinci bir durum, plan, denetim veya inceleme dosyası oluşturmaz.
+- `docs/maintenance-plan.md` yalnızca üç ana bölümden oluşur:
+  1. **Mevcut Durum** — Canlı sürüm, mimari sınırlar, modül haritası ve doğrulama durumu.
+  2. **Hedef ve Misyon** — Ürünün amacı, değişmez kurallar ve hedeflenen mimari.
+  3. **Yapılacaklar** — Yalnızca aktif iş kuyruğu.
+- Çalışma kuralı: Yeni bir görev verildiğinde önce **Yapılacaklar** bölümüne ekle; görev tamamlandığında işaretle, mimariyi veya davranışı etkiliyorsa **Mevcut Durum** bölümünü güncelle ve ardından tamamlanan işaretli maddeleri **Yapılacaklar** listesinden temizle (dosya asla şişmesin; tarihçe Git geçmişindedir). Kullanıcı isterse kapsamlı kod incelemesi de yine önce **Yapılacaklar**'a yazılarak yürütülür.
+
+## Çekirdek Kurallar
+
+- Değişiklik yapmadan önce `README.md`, `docs/architecture.md` ve `docs/maintenance-plan.md` dosyalarını oku.
+- Ürün bağımsızdır; dış host/harness (DeepSeek Harness, Hermes vb.) gerektirmez. Project Brain bağımlılık veya iş akışı olarak kullanılmaz.
+- Kurulu resmî CLI oturumlarını yerinde yeniden kullan; kimlik bilgilerini kopyalama.
+- Çalışma verileri (SQLite, config, token, gizli anahtarlar) repo dışında yerel uygulama veri dizininde tutulur.
+- API faturalandırması yalnızca kullanıcının açıkça `paid_api` olarak yapılandırdığı rotalarda geçerlidir; asla otomatik fallback yapma ve yerel CLI izin kontrollerini devre dışı bırakma.
+- Süreçleri shell-free başlat ve muhafazakâr yeniden deneme davranışını koru.
+- Önemsiz olmayan her mantık için çalıştırılabilir `node:test` testi yaz. Push öncesi `npm test`, `npm run check`, `npm run secrets` ve `npm audit` çalıştır. Runtime config, hesap kimliği, prompt, görev sonucu, tarayıcı çıktısı veya token commit etme.
+
+## Yayın Akışı
+
+Kullanıcıya görünür her özellik veya düzeltmede `npm version <x.y.z> --no-git-tag-version` ile `package.json` ve `package-lock.json` sürümünü yükselt (panel güncelleme düğmesi kurulu sürüm ile çalışan sürümü karşılaştırır). `vX.Y.Z: <özet>` mesajıyla commit et, `vX.Y.Z` etiketiyle `origin main`'e gönder, ardından `npm run setup` (veya `node bin/pool.js install`) ile makineyi ve Skills Manager dağıtımını güncelle. Mimari değişikliği `docs/maintenance-plan.md` içinde **Mevcut Durum** bölümüne işle.

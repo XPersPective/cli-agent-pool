@@ -8,6 +8,7 @@ const patterns = [
   /\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{24,}\b/,
   /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----/,
   /\bAIza[A-Za-z0-9_-]{30,}\b/,
+  /\bGOCSPX-[A-Za-z0-9_-]{20,}\b/,
   /\bAKIA[0-9A-Z]{16}\b/,
   /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/,
   /Authorization:\s*Bearer\s+[a-f0-9]{48,}\b/i,

@@ -16,6 +16,28 @@ import { preflightSchema } from './director.js';
 import { directorFeatures } from './lifecycle.js';
 import { handleApi } from './http-api.js';
 
+const MAX_API_BODY_BYTES = 16 * 1024 * 1024;
+const MAX_MANAGE_BODY_BYTES = 4 * 1024 * 1024;
+
+async function readLimitedJsonBody(req, maxBytes, allowEmpty = false) {
+  let size = 0;
+  const parts = [];
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    size += chunk.length;
+    if (size > maxBytes) {
+      req.resume();
+      throw new PoolError('REQUEST_TOO_LARGE', 'İstek boyutu sınırı aşıldı.');
+    }
+    parts.push(chunk);
+  }
+  const text = Buffer.concat(parts).toString('utf8').trim();
+  if (!text) {
+    if (allowEmpty) return {};
+    throw new PoolError('INVALID_JSON', 'Geçerli JSON gönderin.');
+  }
+  try { return JSON.parse(text); } catch { throw new PoolError('INVALID_JSON', 'Geçerli JSON gönderin.'); }
+}
+
 const tokenHash = value => createHash('sha256').update(value).digest('hex');
 
 export function errorEnvelope(error) {
@@ -175,13 +197,7 @@ export function createServer(pool, token, port = pool.config.port, management) {
       res.once('close', () => { inflight--; });
       let url;
       try { url = new URL(req.url, `http://127.0.0.1:${actualPort}`); } catch { return fail(400, 'INVALID_URL', 'Geçersiz adres.'); }
-      const readBody = async () => {
-        const parts = [];
-        for await (const chunk of req) parts.push(chunk);
-        const text = Buffer.concat(parts).toString('utf8').trim();
-        if (!text) return {};
-        try { return JSON.parse(text); } catch { throw new PoolError('INVALID_JSON', 'Geçerli JSON gönderin.'); }
-      };
+      const readBody = () => readLimitedJsonBody(req, MAX_API_BODY_BYTES, true);
       const taskHeader = req.headers['x-pool-task'];
       const tools = poolTools(pool, { worker: req.headers['x-pool-worker'] === '1', taskToken: typeof taskHeader === 'string' && /^[a-f0-9]{64}$/.test(taskHeader) ? taskHeader : null, cachedOnly: !authorization });
       let status, body;
@@ -210,11 +226,14 @@ export function createServer(pool, token, port = pool.config.port, management) {
     if (inflight >= 128) return fail(429, 'BUSY', 'Çok fazla eşzamanlı istek var. Biraz sonra deneyin.');
     inflight++;
     res.once('close', () => { inflight--; });
-    const chunks = [];
     try {
-      for await (const chunk of req) chunks.push(chunk);
       let body;
-      try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return fail(400, 'INVALID_JSON', 'Geçerli JSON gönderin.'); }
+      try {
+        body = await readLimitedJsonBody(req, manage || browser ? MAX_MANAGE_BODY_BYTES : MAX_API_BODY_BYTES, false);
+      } catch (error) {
+        if (error instanceof PoolError && error.code === 'REQUEST_TOO_LARGE') return fail(413, 'REQUEST_TOO_LARGE', error.message);
+        return fail(400, 'INVALID_JSON', 'Geçerli JSON gönderin.');
+      }
       if (manage || browser) {
         if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(400, 'INVALID_JSON', 'JSON nesnesi gönderin.');
         try {

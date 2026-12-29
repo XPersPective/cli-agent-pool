@@ -166,7 +166,6 @@ export async function zaiQuota(home = homedir(), monitor = zaiMonitor) {
 }
 
 // ---- Google Antigravity ----------------------------------------------------
-const ANTIGRAVITY_CLIENT = { id: '1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com', secret: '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' };
 const ANTIGRAVITY_ENDPOINTS = ['https://daily-cloudcode-pa.googleapis.com', 'https://cloudcode-pa.googleapis.com'];
 const credentialScript = fileURLToPath(new URL('./wincred.py', import.meta.url));
 const execFileAsync = promisify(execFile);
@@ -197,7 +196,7 @@ async function windowsCredential(target, python = 'python') {
   }
 }
 
-export async function antigravityToken(home, { tokenFile, credentialStore = true, fetchImpl = fetch, python = 'python', readCredential = windowsCredential } = {}) {
+export async function antigravityToken(home, { tokenFile, credentialStore = true, fetchImpl = fetch, python = 'python', readCredential = windowsCredential, oauthClient = null } = {}) {
   let stored = readJson(tokenFile || agyTokenFile(home));
   if (!stored.token && !stored.access_token && !stored.refresh_token && credentialStore && process.platform === 'win32') {
     for (const target of agyCredentialTargets) {
@@ -212,9 +211,14 @@ export async function antigravityToken(home, { tokenFile, credentialStore = true
     : Date.parse(token.expiry);
   if (token.access_token && Number.isFinite(expiryMs) && expiryMs > Date.now() + 60_000) return { token: token.access_token, reason: 'ok', ...(email ? { email } : {}) };
   if (!token.refresh_token) return { token: null, reason: 'auth_required', ...(email ? { email } : {}) };
+  const client = (stored.client_id && stored.client_secret)
+    ? { id: stored.client_id, secret: stored.client_secret }
+    : (oauthClient?.id && oauthClient?.secret ? oauthClient : null);
+  // Never embed OAuth client secrets in source; delegate expired tokens without embedded client metadata to the official CLI.
+  if (!client) return { token: null, reason: 'cli_refresh', ...(email ? { email } : {}) };
   // Refresh in memory only; the CLI keeps owning its stored credential.
   try {
-    const response = await fetchImpl('https://oauth2.googleapis.com/token', { method: 'POST', body: new URLSearchParams({ client_id: ANTIGRAVITY_CLIENT.id, client_secret: ANTIGRAVITY_CLIENT.secret, refresh_token: token.refresh_token, grant_type: 'refresh_token' }), signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const response = await fetchImpl('https://oauth2.googleapis.com/token', { method: 'POST', body: new URLSearchParams({ client_id: client.id, client_secret: client.secret, refresh_token: token.refresh_token, grant_type: 'refresh_token' }), signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (response.ok) {
       const accessToken = (await response.json()).access_token || null;
       return accessToken ? { token: accessToken, reason: 'ok', ...(email ? { email } : {}) } : { token: null, reason: 'auth_required', ...(email ? { email } : {}) };

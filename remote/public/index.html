@@ -4,15 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
-  <script>
-    (function () {
-      var saved = null;
-      try { saved = localStorage.getItem('remote-color-scheme'); } catch (e) {}
-      var value = (saved === 'dark' || saved === 'light' || saved === 'light dark') ? saved : 'dark';
-      var meta = document.querySelector('meta[name="color-scheme"]');
-      if (meta) meta.content = value;
-    })();
-  </script>
+  <script src="/theme-init.js"></script>
   <meta name="theme-color" content="#0c0f15">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">

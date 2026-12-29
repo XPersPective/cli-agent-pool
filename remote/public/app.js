@@ -1,4 +1,4 @@
-import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatAccountQuotaGroups, formatObservedAgo, timingCard, timingSummary, durationLabel, lastChatTurn, chatSelection, sessionLabel, groupTasksByConversation, quotaLevel, quotaDisplayPercent } from '/pool-state.js';
+import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatAccountQuotaGroups, formatObservedAgo, timingCard, timingSummary, durationLabel, lastChatTurn, chatSelection, sessionLabel, groupTasksByConversation, quotaLevel, quotaDisplayPercent, cleanModelDisplayName } from '/pool-state.js';
 import { installDomTranslator, bindLangControls, getLang, translateText } from '/i18n.js';
 import { ChatDrafts } from '/chat-drafts.js';
 
@@ -215,60 +215,7 @@ if (typeof document !== 'undefined') (() => {
   }
 
 
-  const DISPLAY_WORDS = {
-    gpt: 'GPT', glm: 'GLM', ernie: 'ERNIE', oss: 'OSS', ai: 'AI', cli: 'CLI', api: 'API',
-    deepseek: 'DeepSeek', minimax: 'MiniMax', mimo: 'MiMo', qwen: 'Qwen', qoder: 'Qoder',
-    claude: 'Claude', gemini: 'Gemini', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', fable: 'Fable',
-    argon: 'Argon', neon: 'Neon', hydrogen: 'Hydrogen', carbon: 'Carbon', flash: 'Flash', pro: 'Pro',
-    sol: 'Sol', astra: 'Astra', luna: 'Luna', terra: 'Terra', flex: 'Flex', fast: 'Fast',
-    ultrafast: 'Ultrafast', mini: 'Mini', nano: 'Nano', thinking: 'Thinking',
-    orchestrator: 'Orchestrator', muse: 'Muse', ember: 'Ember', preview: 'Preview',
-    codex: 'Codex', kimi: 'Kimi', free: 'Free', lite: 'Lite', turbo: 'Turbo',
-  };
-
-  function formatWord(token) {
-    if (!token) return '';
-    const lower = token.toLowerCase();
-    if (DISPLAY_WORDS[lower]) return DISPLAY_WORDS[lower];
-    if (/^v\d+(?:\.\d+)*$/i.test(token)) return `V${token.slice(1)}`;
-    if (/^[a-z]\d+[a-z]?$/i.test(token)) return token.toUpperCase();
-    if (/^\d/.test(token)) return token;
-    return token[0].toUpperCase() + token.slice(1);
-  }
-
-  function cleanDisplayName(rawName, modelId = '') {
-    let text = String(rawName || '').trim() || String(modelId || '').trim();
-    if (!text) return '';
-    if (/^zcode\s+varsayılan/i.test(text)) return text;
-    for (let i = 0; i < 4; i++) {
-      const next = text.replace(/\s*\((?:low|medium|high|xhigh|max|ultra|minimal|default|free|ücretsiz)\)\s*$/i, '').trim();
-      if (next === text) break;
-      text = next;
-    }
-    text = text.replace(/\s*\((Thinking|Argon|Neon|Hydrogen|Carbon|Preview|Fast|Pro|Flash)\)\s*/gi, (_, inner) => ` ${formatWord(inner)} `).trim();
-    if (text.includes('/') && !text.includes(' ')) text = text.split('/').at(-1) || text;
-    text = text.replace(/:free$/i, '').trim();
-    const isSlug = !text.includes(' ') && /[-_]/.test(text);
-    const startsLower = /^[a-z]/.test(text);
-    if (isSlug || startsLower) {
-      const normalized = text
-        .replace(/(^|[-_\s])(gpt|glm|mimo|minimax|qwen|ernie)-(\d+(?:\.\d+)?)(?=$|[-_\s])/gi, '$1$2\u0001$3')
-        .replace(/(^|[-_\s])(\d)-(\d)(?=$|[-_\s])/g, '$1$2.$3')
-        .replace(/[-_]+/g, ' ')
-        .replace(/\u0001/g, '-');
-      text = normalized.split(/\s+/).filter(Boolean).map(part => (
-        part.includes('-') ? part.split('-').map(formatWord).join('-') : formatWord(part)
-      )).join(' ');
-    } else {
-      text = text.split(/\s+/).map(part => {
-        if (part.includes('-')) return part.split('-').map(formatWord).join('-');
-        const lower = part.toLowerCase();
-        if (DISPLAY_WORDS[lower]) return DISPLAY_WORDS[lower];
-        return /^[a-z]/.test(part) ? formatWord(part) : part;
-      }).join(' ');
-    }
-    return text.replace(/\s+/g, ' ').trim();
-  }
+  const cleanDisplayName = (rawName, modelId = '') => cleanModelDisplayName(modelId, rawName);
 
   function makeTrashIcon() {
     const ns = 'http://www.w3.org/2000/svg';

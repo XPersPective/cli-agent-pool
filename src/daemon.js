@@ -435,10 +435,30 @@ export function updateNeedsRestart(runningVersion, installedVersion) {
   return installedVersion !== runningVersion;
 }
 
-export function resolveRuntimeRoot(installedRoot = null) {
-  const appData = process.env.APPDATA || path.join(homedir(), 'AppData', 'Roaming');
-  const globalPoolBin = path.join(appData, 'npm', 'node_modules', 'cli-agent-pool', 'bin', 'pool.js');
-  return installedRoot ? path.resolve(installedRoot) : existsSync(globalPoolBin) ? path.resolve(path.dirname(globalPoolBin), '..') : repoRootPath;
+export function resolveRuntimeRoot(installedRoot = null, {
+  platform = process.platform,
+  env = process.env,
+  home = homedir(),
+  execPath = process.execPath,
+  exists = existsSync,
+} = {}) {
+  if (installedRoot) return path.resolve(installedRoot);
+  const candidates = [];
+  if (platform === 'win32') {
+    const appData = env.APPDATA || path.join(home, 'AppData', 'Roaming');
+    candidates.push(path.join(appData, 'npm', 'node_modules', 'cli-agent-pool'));
+  } else {
+    if (env.npm_config_prefix) candidates.push(path.join(env.npm_config_prefix, 'lib', 'node_modules', 'cli-agent-pool'));
+    candidates.push(
+      path.resolve(path.dirname(execPath), '..', 'lib', 'node_modules', 'cli-agent-pool'),
+      '/usr/local/lib/node_modules/cli-agent-pool',
+      path.join(home, '.npm-global', 'lib', 'node_modules', 'cli-agent-pool'),
+    );
+  }
+  for (const candidate of candidates) {
+    if (exists(path.join(candidate, 'bin', 'pool.js'))) return path.resolve(candidate);
+  }
+  return repoRootPath;
 }
 
 export function readInstalledVersion(installedRoot = null) {

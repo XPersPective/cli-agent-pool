@@ -1,321 +1,24 @@
 import http from 'node:http';
-import { execFile } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { turnJournal } from './turn-journal.js';
 import { readWorkspaceArtifact } from '../src/artifacts.js';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { homedir, networkInterfaces } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { allowedWorkspace, configView, dataDirectory, PoolError } from '../src/config.js';
 import { ensureDaemon, ensureInitialized, managementRequest, scheduleServiceRestart } from '../src/daemon.js';
 import { pickWindowsFolder } from '../src/web.js';
-import { quotaApplies, quotaWindowShortLabel, cleanModelDisplayName, sortEfforts, TERMINAL_STATES } from '../web/pool-state.js';
+import { TERMINAL_STATES } from '../web/pool-state.js';
 import { version } from '../src/version.js';
 import { qrSvg } from './qr.js';
 import { RemoteStore } from './store.js';
+import { findTailscaleExecutable, detectTailscaleHttpsUrl, enableTailscaleHttps, detectTailscaleIp } from './tailscale.js';
+import { DEFAULT_JSON_LIMIT_BYTES, MESSAGE_JSON_LIMIT_BYTES, parseCookies, isSensitiveSystemPath, listDirectoriesSafe, readJsonBody, readPoolPages } from './http-utils.js';
+import { toolLabelFor, shortWindowLabel, enrichModel, sortModelsAlpha } from './pool-projection.js';
 
-const execFileAsync = promisify(execFile);
+export { findTailscaleExecutable, detectTailscaleHttpsUrl, enableTailscaleHttps, detectTailscaleIp, listDirectoriesSafe, readPoolPages, shortWindowLabel };
+
 const publicDir = fileURLToPath(new URL('./public', import.meta.url));
-const SKIP_DIRS = new Set(['$RECYCLE.BIN', 'System Volume Information', 'node_modules', '.git', '.hg', '.svn']);
-
-export function findTailscaleExecutable() {
-  if (process.platform === 'win32') {
-    const candidates = [
-      path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Tailscale', 'tailscale.exe'),
-      path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Tailscale', 'tailscale.exe'),
-    ];
-    for (const c of candidates) {
-      try { if (existsSync(c)) return c; } catch { /* ignore */ }
-    }
-  }
-  return 'tailscale';
-}
-
-export async function detectTailscaleHttpsUrl(port = 43128, { run = execFileAsync } = {}) {
-  try {
-    const exe = findTailscaleExecutable();
-    const { stdout } = await run(exe, ['serve', 'status', '--json'], { timeout: 2500, windowsHide: true, maxBuffer: 65_536 });
-    const clean = String(stdout || '').replace(/^\uFEFF/, '').trim();
-    if (!clean || !clean.startsWith('{')) return null;
-    const data = JSON.parse(clean);
-    const web = data?.Web || {};
-    const targetRe = new RegExp(`^https?:\\/\\/(?:127\\.0\\.0\\.1|localhost):${Number(port)}\\/?$`, 'i');
-    for (const [hostPort, entry] of Object.entries(web)) {
-      if (data?.AllowFunnel?.[hostPort]) continue;
-      const handlers = entry?.Handlers || {};
-      const matched = Object.values(handlers).some(h => targetRe.test(String(h?.Proxy || '')));
-      if (matched) {
-        const hostOnly = String(hostPort).replace(/:443$/, '');
-        if (/^[a-z0-9.-]+(?::\d+)?$/i.test(hostOnly)) return `https://${hostOnly}`;
-      }
-    }
-  } catch { /* tailscale serve not active or CLI absent */ }
-  return null;
-}
-
-export async function enableTailscaleHttps(port = 43128, { run = execFileAsync } = {}) {
-  const exe = findTailscaleExecutable();
-  try {
-    await run(exe, ['serve', '--bg', String(port)], { timeout: 12_000, windowsHide: true, maxBuffer: 65_536 });
-  } catch (err) {
-    throw new PoolError('TAILSCALE_HTTPS_FAILED', `Tailscale HTTPS tüneli açılamadı: ${err?.stderr || err?.message || 'tailscale serve başarısız'}`.slice(0, 300));
-  }
-  const url = await detectTailscaleHttpsUrl(port, { run });
-  if (!url) throw new PoolError('TAILSCALE_HTTPS_FAILED', 'Tailscale HTTPS tüneli başlatıldı ancak adres okunamadı.');
-  return url;
-}
-
-export function detectTailscaleIp(ifaces = networkInterfaces()) {
-  for (const entries of Object.values(ifaces || {})) {
-    for (const entry of entries || []) {
-      if (!entry || entry.internal || entry.family !== 'IPv4') continue;
-      const parts = String(entry.address || '').split('.').map(Number);
-      if (parts.length === 4 && parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) {
-        return entry.address;
-      }
-    }
-  }
-  return null;
-}
-
-function parseCookies(header = '') {
-  const out = {};
-  for (const part of String(header || '').split(';')) {
-    const idx = part.indexOf('=');
-    if (idx < 0) continue;
-    out[part.slice(0, idx).trim()] = part.slice(idx + 1).trim();
-  }
-  return out;
-}
-
-function pathWithinRoot(candidate, root) {
-  const rel = path.relative(root, candidate);
-  return rel === '' || (!rel.startsWith(`..${path.sep}`) && rel !== '..' && !path.isAbsolute(rel));
-}
-
-function isSensitiveSystemPath(targetPath, dataDir) {
-  const sensitive = [];
-  if (dataDir) sensitive.push(dataDir);
-  const home = homedir();
-  for (const sub of ['.ssh', '.aws', '.gnupg', path.join('.config', 'gh')]) {
-    sensitive.push(path.join(home, sub));
-  }
-  for (const raw of sensitive) {
-    try {
-      const real = realpathSync(raw);
-      if (pathWithinRoot(targetPath, real)) return true;
-    } catch {
-      const resolved = path.resolve(raw);
-      if (pathWithinRoot(targetPath, resolved)) return true;
-    }
-  }
-  return false;
-}
-
-function canonicalRoots(workspaceRoots = []) {
-  const roots = [];
-  for (const raw of workspaceRoots || []) {
-    try {
-      const real = realpathSync(raw);
-      if (statSync(real).isDirectory() && !roots.includes(real)) roots.push(real);
-    } catch { /* ignore nonexistent root */ }
-  }
-  return roots;
-}
-
-export function listDirectoriesSafe(requestedPath = '', workspaceRoots = []) {
-  const allowedRoots = canonicalRoots(workspaceRoots);
-  if (!requestedPath) {
-    if (allowedRoots.length) {
-      return {
-        current: '',
-        parent: '',
-        restricted: true,
-        entries: allowedRoots.map(p => ({
-          name: path.basename(p) || p,
-          path: p,
-          isGit: existsSync(path.join(p, '.git')),
-        })),
-      };
-    }
-    const defaults = [];
-    const winDrives = [];
-    if (process.platform === 'win32') {
-      for (const letter of 'CDEFGHIJKLMNOPQRSTUVWXYZ') {
-        const drive = `${letter}:\\`;
-        try { if (existsSync(drive)) winDrives.push(drive); } catch { /* skip */ }
-      }
-    }
-    const candidates = [
-      ...(process.platform === 'win32' ? winDrives : ['/']),
-      homedir(),
-    ];
-    for (const c of candidates) {
-      try {
-        const real = realpathSync(c);
-        if (statSync(real).isDirectory() && !defaults.includes(real)) defaults.push(real);
-      } catch { /* skip unreadable drive/dir */ }
-    }
-    return {
-      current: '',
-      parent: '',
-      restricted: false,
-      entries: defaults.map(p => ({
-        name: p,
-        path: p,
-        isGit: existsSync(path.join(p, '.git')),
-      })),
-    };
-  }
-
-  let real;
-  try {
-    real = realpathSync(requestedPath);
-  } catch {
-    throw new PoolError('INVALID_WORKSPACE', 'Klasör bulunamadı veya okunamıyor.');
-  }
-  if (!statSync(real).isDirectory()) throw new PoolError('INVALID_WORKSPACE', 'Seçilen yol bir klasör değil.');
-  if (allowedRoots.length && !allowedRoots.some(root => pathWithinRoot(real, root))) {
-    throw new PoolError('WORKSPACE_DENIED', 'Bu klasör izinli çalışma alanı köklerinin dışında.');
-  }
-
-  const entries = [];
-  try {
-    for (const dirent of readdirSync(real, { withFileTypes: true })) {
-      if (!dirent.isDirectory() && !dirent.isSymbolicLink()) continue;
-      if (SKIP_DIRS.has(dirent.name) || dirent.name.startsWith('.')) continue;
-      const full = path.join(real, dirent.name);
-      try {
-        const target = realpathSync(full);
-        if (!statSync(target).isDirectory()) continue;
-        if (allowedRoots.length && !allowedRoots.some(root => pathWithinRoot(target, root))) continue;
-        entries.push({
-          name: dirent.name,
-          path: target,
-          isGit: existsSync(path.join(target, '.git')),
-        });
-      } catch { /* skip unreadable symlink/folder */ }
-      if (entries.length >= 200) break;
-    }
-  } catch {
-    throw new PoolError('INVALID_WORKSPACE', 'Klasör içeriği okunamadı.');
-  }
-  entries.sort((a, b) => Number(b.isGit) - Number(a.isGit) || a.name.localeCompare(b.name, 'tr'));
-
-  const up = path.dirname(real);
-  let parent = '';
-  if (up && up !== real) {
-    if (!allowedRoots.length || allowedRoots.some(root => pathWithinRoot(up, root))) parent = up;
-  }
-  return { current: real, parent, restricted: allowedRoots.length > 0, entries };
-}
-
-const TOOL_LABELS = {
-  codex: 'Codex',
-  claude: 'Claude',
-  agy: 'Antigravity',
-  opencode: 'OpenCode',
-  qwen: 'Qwen',
-  zcode: 'ZCode',
-  mcode: 'MiniMax',
-  mmx: 'MiniMax',
-  kimi: 'Kimi',
-  mimo: 'MiMo',
-  qoder: 'Qoder',
-  ollama: 'Ollama',
-  lmstudio: 'LM Studio',
-  omniroute: 'OmniRoute',
-};
-
-function toolLabelFor(adapter = '') {
-  return TOOL_LABELS[String(adapter || '').toLowerCase()] || (adapter ? String(adapter) : '');
-}
-
-export function shortWindowLabel(window) {
-  const label = quotaWindowShortLabel(window);
-  return label === 'Kota' ? (String(window?.name || '').split(':').pop()?.trim().slice(0, 8) || 'kota') : label;
-}
-
-function enrichModel(model, routeWindowsByRoute, routeMetaByRoute = new Map()) {
-  const cleanEfforts = sortEfforts(model.efforts);
-  const cleanEffort = model.effort && model.effort !== 'default' ? model.effort : '';
-  const cleanName = cleanModelDisplayName(model.modelId || model.id, model.name || model.alias);
-  const routeWins = routeWindowsByRoute.get(model.routeId) || [];
-  const applicable = routeWins.filter(w => quotaApplies(w, model.modelId || model.id) && Number.isFinite(w.remainingPercent));
-  const byLabel = new Map();
-  for (const w of applicable) {
-    const label = shortWindowLabel(w);
-    const prev = byLabel.get(label);
-    if (!prev || w.remainingPercent < prev.remainingPercent) {
-      byLabel.set(label, { label, name: w.name, remainingPercent: w.remainingPercent, resetsAt: w.resetsAt ?? null });
-    }
-  }
-  const order = { '5s': 0, 'Kısa': 0, '1g': 1, '7g': 2, '30g': 3 };
-  const quotaWindows = [...byLabel.values()].sort((a, b) => (order[a.label] ?? 9) - (order[b.label] ?? 9));
-  const meta = routeMetaByRoute.get(model.routeId) || {};
-  const adapter = model.adapter || meta.adapter || '';
-  return {
-    ...model,
-    name: cleanName,
-    adapter,
-    toolLabel: toolLabelFor(adapter),
-    email: model.email || meta.email || '',
-    account: model.account || meta.account || '',
-    accountLabel: model.accountLabel || meta.accountLabel || '',
-    billing: model.billing || meta.billing || '',
-    quotaStatus: ['auth_required', 'verification_required', 'duplicate_account'].includes(meta.quotaStatus)
-      ? meta.quotaStatus
-      : (model.quota?.status || meta.quotaStatus || ''),
-    effort: cleanEffort,
-    efforts: cleanEfforts,
-    quotaWindows,
-  };
-}
-
-function sortModelsAlpha(list = []) {
-  return [...list].sort((a, b) => String(a.name || a.modelId || '').localeCompare(String(b.name || b.modelId || ''), 'tr', { sensitivity: 'base' }));
-}
-
-async function readJsonBody(req, limitBytes = Infinity) {
-  const ct = String(req.headers['content-type'] || '');
-  if (!/^application\/json(?:\s*;|$)/i.test(ct)) {
-    throw new PoolError('CONTENT_TYPE', 'application/json Content-Type başlığı gerekli.');
-  }
-  let size = 0;
-  const chunks = [];
-  for await (const chunk of Number.isFinite(limitBytes) ? req.iterator({ destroyOnReturn: false }) : req) {
-    size += chunk.length;
-    if (Number.isFinite(limitBytes) && size > limitBytes) {
-      req.resume();
-      throw new PoolError('REQUEST_TOO_LARGE', 'İstek boyutu sınırı aşıldı.');
-    }
-    chunks.push(chunk);
-  }
-  const text = Buffer.concat(chunks).toString('utf8').trim();
-  if (!text) return {};
-  try { return JSON.parse(text); } catch { throw new PoolError('INVALID_JSON', 'Geçerli JSON gövdesi gerekli.'); }
-}
-
-// Shared by category, member and legacy catalog discovery. Keep the same
-// page size as the public API and stop at the configuration's hard limits.
-export async function readPoolPages(field, fetchPage) {
-  const rows = [];
-  const capacity = field === 'categories' ? 64 : 50 * 300;
-  let offset = 0;
-  for (;;) {
-    const page = await fetchPage(offset);
-    const items = page[field];
-    if (!Array.isArray(items) || items.length > 40 || rows.length + items.length > capacity)
-      throw new PoolError('INVALID_RESULT', 'Geçersiz havuz sayfası.');
-    rows.push(...items);
-    if (page.nextOffset == null) return { ...page, [field]: rows };
-    if (!items.length || page.nextOffset !== offset + items.length || page.nextOffset >= capacity)
-      throw new PoolError('INVALID_RESULT', 'Havuz sayfalaması ilerlemedi.');
-    offset = page.nextOffset;
-  }
-}
 
 function createPoolBridge(directory, customFetch = fetch) {
   const getConfig = () => {
@@ -437,6 +140,8 @@ export function createRemoteServer({
     ['/', ['text/html; charset=utf-8', () => readFileSync(path.join(publicDir, 'index.html'))]],
     ['/tokens.css', ['text/css; charset=utf-8', () => readFileSync(new URL('../web/tokens.css', import.meta.url))]],
     ['/style.css', ['text/css; charset=utf-8', () => readFileSync(path.join(publicDir, 'style.css'))]],
+    ['/theme-init.js', ['text/javascript; charset=utf-8', () => readFileSync(path.join(publicDir, 'theme-init.js'))]],
+    ['/redeem.js', ['text/javascript; charset=utf-8', () => readFileSync(path.join(publicDir, 'redeem.js'))]],
     ['/app.js', ['text/javascript; charset=utf-8', () => readFileSync(path.join(publicDir, 'app.js'))]],
     ['/chat-drafts.js', ['text/javascript; charset=utf-8', () => readFileSync(path.join(publicDir, 'chat-drafts.js'))]],
     ['/pool-state.js', ['text/javascript; charset=utf-8', () => readFileSync(new URL('../web/pool-state.js', import.meta.url))]],
@@ -646,8 +351,8 @@ export function createRemoteServer({
         return sendJson(res, 401, { error: { code: 'UNAUTHORIZED', message: 'Yönetim anahtarı geçersiz.' } });
       }
       let body = {};
-      try { body = await readJsonBody(req); } catch (err) {
-        return sendJson(res, 400, { error: { code: err.code || 'INVALID_JSON', message: err.message } });
+      try { body = await readJsonBody(req, DEFAULT_JSON_LIMIT_BYTES); } catch (err) {
+        return sendJson(res, err?.code === 'REQUEST_TOO_LARGE' ? 413 : 400, { error: { code: err.code || 'INVALID_JSON', message: err.message } });
       }
       if (body.operation === 'pair_local') {
         await syncTailscaleListener();
@@ -678,8 +383,8 @@ export function createRemoteServer({
       return sendJson(res, 400, { error: { code: 'INVALID_REQUEST', message: 'Bilinmeyen yönetim işlemi.' } });
     }
 
-    // Public PWA manifest & icon (no sensitive data)
-    if (req.method === 'GET' && (pathname === '/manifest.webmanifest' || pathname === '/icon.svg')) {
+    // Public PWA manifest, icon & pairing redemption helper (no sensitive data)
+    if (req.method === 'GET' && (pathname === '/manifest.webmanifest' || pathname === '/icon.svg' || pathname === '/redeem.js')) {
       const [type, read] = staticFiles.get(pathname);
       res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
       return res.end(read());
@@ -705,12 +410,12 @@ export function createRemoteServer({
         res.writeHead(401, securityHtmlHeaders);
         return res.end(unauthHtml);
       }
-      const redeemHtml = `<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CLI Agent Remote — Bağlanıyor</title><style>body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px;background:#0c0f15;color:#e8ecf4;font:15px/1.6 system-ui,sans-serif}.box{max-width:400px;width:100%;padding:24px;border:1px solid #252e3f;border-radius:16px;background:#151a24;text-align:center}h1{margin:0 0 8px;font-size:20px}p{margin:0 0 16px;color:#9aa6ba;font-size:14px}button{min-height:44px;padding:0 18px;border:0;border-radius:8px;background:#4f46e5;color:#ffffff;font:600 15px system-ui,sans-serif;cursor:pointer}</style></head><body><div class="box"><h1>Cihaz Eşleştiriliyor…</h1><p id="msg">Güvenli oturum hazırlanıyor, birkaç saniye içinde açılacak.</p><form method="post" action="/r/redeem"><input type="hidden" name="code" value="${code}"><button type="submit">Manuel Devam Et</button></form></div><script>(function(){fetch('/r/redeem',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({code:'${code}'})}).then(function(r){if(r.ok){location.replace('/');}else{document.getElementById('msg').textContent='Eşleştirme kodu geçersiz veya süresi dolmuş. Bilgisayardan yeni QR oluşturun.';}}).catch(function(){document.getElementById('msg').textContent='Sunucuya ulaşılamadı. Aşağıdaki düğmeye dokunarak tekrar deneyin.';});})();</script></body></html>`;
+      const redeemHtml = `<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CLI Agent Remote — Bağlanıyor</title><style>body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px;background:#0c0f15;color:#e8ecf4;font:15px/1.6 system-ui,sans-serif}.box{max-width:400px;width:100%;padding:24px;border:1px solid #252e3f;border-radius:16px;background:#151a24;text-align:center}h1{margin:0 0 8px;font-size:20px}p{margin:0 0 16px;color:#9aa6ba;font-size:14px}button{min-height:44px;padding:0 18px;border:0;border-radius:8px;background:#4f46e5;color:#ffffff;font:600 15px system-ui,sans-serif;cursor:pointer}</style></head><body><div class="box"><h1>Cihaz Eşleştiriliyor…</h1><p id="msg">Güvenli oturum hazırlanıyor, birkaç saniye içinde açılacak.</p><form method="post" action="/r/redeem"><input type="hidden" name="code" value="${code}"><button type="submit">Manuel Devam Et</button></form></div><script src="/redeem.js" defer></script></body></html>`;
       res.writeHead(200, {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'no-store',
         'Referrer-Policy': 'no-referrer',
-        'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+        'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
       });
       return res.end(redeemHtml);
     }
@@ -789,7 +494,7 @@ export function createRemoteServer({
         'X-Content-Type-Options': 'nosniff',
         'Referrer-Policy': 'no-referrer',
         'Permissions-Policy': 'microphone=(self)',
-        'Content-Security-Policy': "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+        'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
       });
       return res.end(read());
     }
@@ -1216,7 +921,7 @@ export function createRemoteServer({
         if (req.method === 'POST' && sub === 'send') {
           let chat = remoteStore.getChat(chatId);
           if (!chat) throw new PoolError('NOT_FOUND', 'Sohbet bulunamadı.');
-          const body = await readJsonBody(req);
+          const body = await readJsonBody(req, MESSAGE_JSON_LIMIT_BYTES);
           if (chatSends.has(chatId)) throw new PoolError('CHAT_BUSY', 'Önceki mesaj kaydediliyor. Aynı istek anahtarıyla tekrar deneyin.');
           chatSends.add(chatId);
           try {
