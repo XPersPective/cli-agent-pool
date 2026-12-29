@@ -54,7 +54,7 @@
             <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
           </svg>
         </button>
-        <a class="btn btn-star btn-sm" href="https://github.com/XPersPective/cli-agent-pool" target="_blank" rel="noopener noreferrer">
+        <a class="btn btn-star btn-sm" href="https://github.com/XPersPective/cli-agent-pool" target="_blank" rel="noopener noreferrer" data-i18n-aria-label="nav.starLink" aria-label="Star CLI Agent Pool on GitHub">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
             <path d="M12 2.4l2.92 5.91 6.53.95-4.72 4.6 1.11 6.5L12 17.29l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/>
           </svg>
@@ -115,7 +115,7 @@
           </div>
           <div class="cmd-bar">
             <span class="cmd-prompt" aria-hidden="true">$</span>
-            <code id="heroInstallCmd">npm ci --ignore-scripts; npm run setup</code>
+            <code id="heroInstallCmd">git clone https://github.com/XPersPective/cli-agent-pool.git; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Set-Location cli-agent-pool; npm ci --ignore-scripts; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; npm run setup</code>
             <button type="button" class="copy-btn" data-copy-target="heroInstallCmd" data-i18n="copy">Copy</button>
           </div>
         </div>
@@ -534,13 +534,20 @@
             <p data-i18n="install.s1.d">Depoyu çekin, bağımlılıkları güvenle yükleyin ve otomatik kurulumu çalıştırın.</p>
             <div class="step-code">
               <div class="step-code-head">
-                <span>PowerShell / Bash</span>
+                <span>Windows PowerShell</span>
                 <button type="button" class="copy-btn" data-copy-target="installCmd1" data-i18n="copy">Kopyala</button>
               </div>
               <pre><code id="installCmd1">git clone https://github.com/XPersPective/cli-agent-pool.git
-cd cli-agent-pool
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+Set-Location cli-agent-pool
 npm ci --ignore-scripts
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 npm run setup</code></pre>
+              <div class="step-code-head">
+                <span>macOS / Linux</span>
+                <button type="button" class="copy-btn" data-copy-target="installCmd1Unix" data-i18n="copy">Kopyala</button>
+              </div>
+              <pre><code id="installCmd1Unix">git clone https://github.com/XPersPective/cli-agent-pool.git && cd cli-agent-pool && npm ci --ignore-scripts && npm run setup</code></pre>
             </div>
           </div>
 

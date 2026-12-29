@@ -37,14 +37,18 @@ Tarayıcı denemeleri ağ istekleri taklit edilen yalıtılmış Chromium oturum
 
 Gerçek ücretli API, fiziksel telefon ve dış ağ üzerinden Tailscale sınanmadı. Taslaklar sekme belleğindedir. Sekmeyi kapatmak veya elle yenilemek gönderilmemiş içeriği siler. Sunucunun gönderim kurtarması, önceden tek taraflı kaydedilmiş eski sohbetlere geriye dönük onarım uygulamaz.
 
-## Sonraki çalışma
+## 2.44.4 kullanılabilirlik, site ve skill tamamlaması
 
-Arayüz çalışmasına dönüldüğünde önce kullanıcı akışını ve kabul ölçütlerini netleştirin. Tasarım önerisi onaylanmadı. Mevcut bileşenleri [mimari sözleşme](architecture.md) ve [ortak tema değişkenleri](../web/tokens.css) ile birlikte inceleyin.
+İlk denetimdeki kalan 20 arayüz ve tanıtım sitesi bulgusunun tamamı (`U01–U04`, `U06–U09`, `D02`, `D04–D10`, `S01–S04`) ile ajan skill/RPC sözleşme açıkları `v2.44.4` sürümünde kapatıldı. Böylece ilk denetimdeki **44/44** bulgu doğrulanan testlerle tamamlandı.
 
-| İşler | Kabul ölçütü |
-|---|---|
-| U01, U02, U03 | İngilizce eylemler tutarlı olsun. İlk açılış yeniden bağlanma bildirimi üretmesin. Boş havuzda gönderim kapansın ve uygun eylem gösterilsin. |
-| U04, U06, U07, U08, U09 | Mobilde hesap ayırt edilsin, ilk model görülsün. İki temada kontrastı, liste ve sekme rollerini, yenileme sonrası odağı sınayın. |
-| D02, D04, D05, D06 | Kota kartı plan ve durumu birer kez göstersin. Boş arama açıklansın. Efor seçiminde odak korunsun. QR alanının erişilebilir adı doğrulansın. |
-| D07, D08, D09, D10 | Çalışan serviste Başlat sunulmasın. Hatalı ayarlar alan düzeyinde işaretlensin. Ortak yazı ailesi ve boyutu tüm bileşenlere ulaşsın. Bağlantı ayarları önceliklendirilsin. |
-| S01, S02, S03, S04 | Tanıtım sitesinde mobil bağlantı adı, komutların klavyeyle erişimi, depolamasız kullanım ve temiz klasörden kurulum sınansın. |
+| İzleme | Değişiklik | Doğrulama |
+|---|---|---|
+| U01, U02, U03 | Eksik İngilizce çeviriler ve zaman/sürüm kalıpları `web/i18n.js`'ye eklendi. İlk açılış "Bağlantı geri geldi" bildirimi yalnızca gerçek kopma sonrasıyla sınırlandı. Remote, `poolsLoaded` ve `modelsLoaded` ayrımıyla boş veya yüklenemeyen havuzda gönderimi kapatır. | `test/i18n.test.js`, `test/remote-usability.test.js`, `audit/ui-acceptance.mjs` (U03) |
+| U04, U06, U07, U08, U09 | Mobilde hesap adı okunur satıra alındı; açık/koyu kontrast belirteçleri `web/tokens.css`, `DESIGN.md` ve `.impeccable/design.json` içinde eşitlendi; sekme/liste ARIA rolleri ve klavye ok navigasyonu düzeltildi; yenilemede odak `viewKey` ile korunuyor; mobilde ikincil filtreler açılır düğmeye alındı. | `test/design-system.test.js`, `test/panel-usability.test.js`, `audit/ui-acceptance.mjs` (51/51 axe taraması, 0 ihlal) |
+| D02, D04–D10 | Remote kota kartında penceresiz plan/durum çakışması giderildi; boş model araması açıklandı; efor seçiminde odak korunuyor; QR erişilebilir adı düzeltildi; çalışan serviste Başlat devre dışı/gizli; sağlayıcı ayarları alan düzeyinde `aria-invalid` ile işaretleniyor; paylaşılan tipografi rolleri `rem` tabanlı ölçekleniyor; ayarlar `Bu cihaz` / `Havuz yönetimi` olarak gruplandı. | `audit/ui-acceptance.mjs` (16/16), `test/panel-usability.test.js` |
+| S01–S04 | Tanıtım sitesinde mobil GitHub bağlantısına iki dilli erişilebilir ad eklendi, uzun komutlar satır sarıyor, `localStorage` engellendiğinde bellek içi varsayılanlarla çalışıyor ve hızlı kurulum temiz dizinden hata-durdurmalı ilerliyor. | `test/site-usability.test.js` |
+| Skill & RPC | `skills/cli-agent-pool/SKILL.md` ve `web/index.html` takip mesajı sözleşmesine zorunlu `clientLabel`/`submitterDescription` alanları eklendi, `task ID --cancel` / `task --key` ile sahip-özel `stop` ayrıldı, `operations.md` içindeki `idleTimeoutSeconds:0..86400` düzeltildi ve `src/rpc.js` tüm `poolTools` araçlarını kapsayacak şekilde eşitlendi. | `test/skill-contract.test.js`, `test/rpc.test.js` |
+
+### Sonraki döngü (Bağımsız denetim özeti)
+
+Bağımsız mimari denetim sonucunda uygulamanın Windows yerel kontrol düzlemi + ajan arayüzü misyonunu güvenilir biçimde yerine getirdiği doğrulandı. Sonraki olgunlaştırma döngüsünün öncelikleri: HTTP/Remote gövde boyut sınırları ve CSP sertleştirmesi, `src/adapters.js` modülerleştirmesi + OpenCode 2.x desteği, `web/app.js` ile `remote/public/app.js` dosyalarının ES modüllerine bölünmesi ve kullanıcının seçeceği yeni arayüz düzeninin (`audit/arayuz-alternatifleri.html`) uygulanması.

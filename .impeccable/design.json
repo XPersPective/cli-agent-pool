@@ -8,49 +8,49 @@
         "role": "neutral",
         "displayName": "Obsidian Canvas",
         "canonical": "#0c0f15",
-        "tonalRamp": ["#07090d", "#0c0f15", "#11151e", "#151a24", "#1b2230", "#3c485e", "#9aa6ba", "#e8ecf4"]
+        "tonalRamp": ["#07090d", "#0c0f15", "#11151e", "#151a24", "#1b2230", "#3c485e", "#b0bbce", "#e8ecf4"]
       },
       "canvas-light": {
         "role": "neutral",
         "displayName": "Alabaster Canvas",
         "canonical": "#f5f7fb",
-        "tonalRamp": ["#121826", "#2a3447", "#526075", "#94a3b8", "#c5cfde", "#d9e0eb", "#eceff6", "#f5f7fb"]
+        "tonalRamp": ["#121826", "#2a3447", "#45536a", "#94a3b8", "#c5cfde", "#d9e0eb", "#eceff6", "#f5f7fb"]
       },
       "indigo-solid-dark": {
         "role": "primary",
         "displayName": "Indigo Solid",
         "canonical": "#4f46e5",
-        "tonalRamp": ["#1e1b4b", "#312e81", "#3730a3", "#4338ca", "#4f46e5", "#6366f1", "#8d97ff", "#e0e7ff"]
+        "tonalRamp": ["#1e1b4b", "#312e81", "#3730a3", "#4338ca", "#4f46e5", "#6366f1", "#aeb6ff", "#e0e7ff"]
       },
       "indigo-accent-dark": {
         "role": "primary",
         "displayName": "Indigo Accent",
-        "canonical": "#8d97ff",
-        "tonalRamp": ["#1e1b4b", "#312e81", "#4338ca", "#4f46e5", "#6366f1", "#8d97ff", "#b8c0ff", "#eef0ff"]
+        "canonical": "#aeb6ff",
+        "tonalRamp": ["#1e1b4b", "#312e81", "#4338ca", "#4f46e5", "#6366f1", "#aeb6ff", "#b8c0ff", "#eef0ff"]
       },
       "emerald-ok-dark": {
         "role": "semantic",
         "displayName": "Emerald OK",
         "canonical": "#3dd68c",
-        "tonalRamp": ["#06321f", "#0a4f31", "#0f7649", "#159960", "#22b876", "#3dd68c", "#86e8b9", "#dffaf0"]
+        "tonalRamp": ["#06321f", "#0a4f31", "#08613d", "#159960", "#22b876", "#3dd68c", "#86e8b9", "#dffaf0"]
       },
       "amber-warn-dark": {
         "role": "semantic",
         "displayName": "Amber Warn",
         "canonical": "#f5b947",
-        "tonalRamp": ["#3d1e00", "#693400", "#9a4c00", "#c46808", "#e3911f", "#f5b947", "#fbd584", "#fef3d6"]
+        "tonalRamp": ["#3d1e00", "#693400", "#854000", "#c46808", "#e3911f", "#f5b947", "#fbd584", "#fef3d6"]
       },
       "coral-danger-dark": {
         "role": "semantic",
         "displayName": "Coral Danger",
-        "canonical": "#f87171",
-        "tonalRamp": ["#450a0a", "#7f1d1d", "#a61c1c", "#c22828", "#e04444", "#f87171", "#fca5a5", "#fee2e2"]
+        "canonical": "#ff9999",
+        "tonalRamp": ["#450a0a", "#7f1d1d", "#a61c1c", "#a21927", "#e04444", "#ff9999", "#fca5a5", "#fee2e2"]
       },
       "sky-info-dark": {
         "role": "semantic",
         "displayName": "Sky Info",
-        "canonical": "#60b5ff",
-        "tonalRamp": ["#08254a", "#094280", "#0b66c3", "#1d80e0", "#3c9bf5", "#60b5ff", "#9cd0ff", "#e0f2ff"]
+        "canonical": "#81c6ff",
+        "tonalRamp": ["#08254a", "#094280", "#084f9f", "#1d80e0", "#3c9bf5", "#81c6ff", "#9cd0ff", "#e0f2ff"]
       }
     },
     "typographyMeta": {
@@ -100,7 +100,7 @@
       "refersTo": "input-field",
       "description": "Consistent 36px form control for search, filters, and settings.",
       "html": "<input class=\"ds-input\" type=\"search\" placeholder=\"Model veya e-posta ara…\" />",
-      "css": ".ds-input { width: 100%; height: 36px; padding: 6px 10px; border: 1px solid var(--border-strong, #3c485e); border-radius: 8px; background: var(--raised, #1b2230); color: var(--text, #e8ecf4); font: 400 13px/1.4 var(--font-sans, system-ui); } .ds-input:focus-visible { outline: none; border-color: var(--accent, #8d97ff); box-shadow: 0 0 0 3px rgba(141,151,255,0.34); }"
+      "css": ".ds-input { width: 100%; height: 36px; padding: 6px 10px; border: 1px solid var(--border-strong, #3c485e); border-radius: 8px; background: var(--raised, #1b2230); color: var(--text, #e8ecf4); font: 400 13px/1.4 var(--font-sans, system-ui); } .ds-input:focus-visible { outline: none; border-color: var(--accent, #aeb6ff); box-shadow: 0 0 0 3px rgba(141,151,255,0.34); }"
     },
     {
       "name": "Status Badge",
@@ -124,7 +124,7 @@
       "refersTo": "surface-card",
       "description": "Segmented topbar or view switch track.",
       "html": "<nav class=\"ds-tabs\"><button class=\"ds-tab ds-tab-active\">Modeller</button><button class=\"ds-tab\">Çağrılar</button></nav>",
-      "css": ".ds-tabs { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--border, #252e3f); border-radius: 11px; background: var(--sunken, #0f131b); } .ds-tab { min-height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--muted, #9aa6ba); font: 550 13px/1 var(--font-sans, system-ui); cursor: pointer; } .ds-tab-active { background: var(--raised, #1b2230); color: var(--text, #e8ecf4); }"
+      "css": ".ds-tabs { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--border, #252e3f); border-radius: 11px; background: var(--sunken, #0f131b); } .ds-tab { min-height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--muted, #b0bbce); font: 550 13px/1 var(--font-sans, system-ui); cursor: pointer; } .ds-tab-active { background: var(--raised, #1b2230); color: var(--text, #e8ecf4); }"
     }
   ],
   "narrative": {

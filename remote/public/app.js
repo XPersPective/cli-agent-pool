@@ -1,8 +1,26 @@
 import { effortShortLabel, sortEfforts, TERMINAL_STATES, modelIssueInfo, formatAccountQuotaGroups, formatObservedAgo, timingCard, timingSummary, durationLabel, lastChatTurn, chatSelection, sessionLabel, groupTasksByConversation, quotaLevel, quotaDisplayPercent } from '/pool-state.js';
-import { installDomTranslator, bindLangControls } from '/i18n.js';
+import { installDomTranslator, bindLangControls, getLang, translateText } from '/i18n.js';
 import { ChatDrafts } from '/chat-drafts.js';
 
-(() => {
+export function remoteSendBlock({ availability, poolHealth, poolsLoaded, pools, selection }) {
+  if (availability === 'loading') return 'loading';
+  if (availability !== 'ready' || !poolHealth) return 'unreachable';
+  if (poolHealth.status === 'stopped') return 'stopped';
+  if (poolHealth.status !== 'ok') return 'unreachable';
+  if (!poolsLoaded) return 'unavailable';
+  const selected = selection.group ? pools.filter(pool => pool.id === selection.group) : pools;
+  if (selection.group && !selected.length) return 'unavailable';
+  const models = selected.flatMap(pool => pool.modelsLoaded === false ? [] : (pool.models || []));
+  if (selection.modelId) {
+    const match = models.some(model => model.modelId === selection.modelId &&
+      (!selection.routeId || model.routeId === selection.routeId));
+    if (match) return '';
+  } else if (models.length) return '';
+  if (selected.some(pool => pool.modelsLoaded === false || !Array.isArray(pool.models))) return 'unavailable';
+  return selection.modelId ? 'missing' : 'empty';
+}
+
+if (typeof document !== 'undefined') (() => {
   'use strict';
 
   const THEME_KEY = 'remote-color-scheme';
@@ -42,7 +60,11 @@ import { ChatDrafts } from '/chat-drafts.js';
     view: 'chat',
     remoteVersion: '',
     device: null,
-    poolHealth: { status: 'stopped', version: null, connections: 0, models: 0, active: 0 },
+    availability: 'loading',
+    poolHealth: null,
+    poolsLoaded: false,
+    poolOperation: '',
+    canManagePool: false,
     pools: [],
     models: [],
     quotas: [],
@@ -185,6 +207,11 @@ import { ChatDrafts } from '/chat-drafts.js';
     if (item.accountLabel) return item.accountLabel;
     if (item.email) return item.email;
     return item.toolLabel ? `${item.toolLabel} — giriş yapılmamış hesap` : 'Giriş yapılmamış hesap';
+  }
+
+  function accountPill(item) {
+    const name = subscriptionText(item);
+    return name ? el('span', { className: 'sub-pill', 'data-no-i18n': Boolean(item.accountLabel || item.email), text: name, title: name }) : null;
   }
 
 
@@ -512,7 +539,7 @@ import { ChatDrafts } from '/chat-drafts.js';
     if (resetsAt == null || resetsAt === '') return '';
     const ms = typeof resetsAt === 'number' && resetsAt < 1e12 ? resetsAt * 1000 : Date.parse(resetsAt);
     if (!Number.isFinite(ms)) return '';
-    return new Date(ms).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    return new Date(ms).toLocaleString(getLang(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   }
 
   function renderInlineQuotaTags(model) {
@@ -585,7 +612,7 @@ import { ChatDrafts } from '/chat-drafts.js';
     const input = $('prompt-input');
     if (!btn || !input) return;
     const hasContent = input.value.trim().length > 0 || state.pendingAttachments.length > 0;
-    btn.disabled = state.sending || drafts.forChat(state.activeChatId).reading > 0 || !hasContent;
+    btn.disabled = state.sending || drafts.forChat(state.activeChatId).reading > 0 || !hasContent || Boolean(remoteSendBlock(state));
     btn.classList.toggle('sending', state.sending);
     btn.setAttribute('aria-busy', String(state.sending));
   }
@@ -873,14 +900,33 @@ import { ChatDrafts } from '/chat-drafts.js';
 
   // --- Rendering Topbar, Composer Inline Model & Workspace Strip ---
   function renderTopbarAndStatus() {
-    const running = state.poolHealth?.status === 'ok';
-    const active = Number(state.poolHealth?.active || 0);
-    $('pool-dot').className = `status-dot ${running ? 'ok' : 'danger'}`;
-    $('pool-chip-label').textContent = running ? (active > 0 ? `Pool (${active})` : 'Pool') : 'Kapalı';
+    const running = state.availability === 'ready' && state.poolHealth?.status === 'ok';
+    const active = running ? Number(state.poolHealth.active || 0) : 0;
+    const block = remoteSendBlock(state);
+    const availabilityNote = {
+      loading: 'Havuz modelleri yükleniyor…',
+      unreachable: 'Servise ulaşılamıyor.',
+      unavailable: 'Havuz modelleri yüklenemedi.',
+      stopped: 'Servis kapalı',
+      missing: 'Seçili model bu havuzda yok.',
+      empty: 'Havuzda model yok.',
+    }[block];
+    $('pool-dot').className = `status-dot ${running ? 'ok' : block === 'loading' ? 'warn' : 'danger'}`;
+    $('pool-chip-label').textContent = running ? (active > 0 ? `Pool (${active})` : 'Pool') :
+      block === 'stopped' ? 'Kapalı' : 'Bağlantı';
     $('sidebar-pool-status').textContent = running
       ? `v${state.poolHealth.version || '?'} · ${state.poolHealth.models || 0} model`
-      : 'Servis kapalı';
-    $('pool-offline-banner').hidden = running;
+      : availabilityNote;
+    $('pool-offline-banner').hidden = block !== 'stopped';
+    $('composer-availability').hidden = !block || block === 'stopped';
+    const note = $('composer-availability-note');
+    if (note.dataset.source !== block) {
+      note.dataset.source = block;
+      note.textContent = availabilityNote || '';
+    }
+    $('composer-open-pools-btn').hidden = !['missing', 'empty', 'unavailable'].includes(block);
+    for (const prompt of document.querySelectorAll('.quick-prompt-chip')) prompt.hidden = Boolean(block);
+    renderPoolControls();
     const httpsBanner = $('https-upgrade-banner');
     if (httpsBanner) {
       let dismissed = false;
@@ -908,7 +954,7 @@ import { ChatDrafts } from '/chat-drafts.js';
     let effortText = '';
     let providerText = poolLabel ? `· ${poolLabel}` : '';
     let quotaText = '';
-    let dotClass = running ? 'mini-dot ok' : 'mini-dot warn';
+    let dotClass = block ? 'mini-dot warn' : 'mini-dot ok';
 
     if (sel.modelId) {
       const found = findModelObj(sel.routeId, sel.modelId);
@@ -917,15 +963,15 @@ import { ChatDrafts } from '/chat-drafts.js';
       if (effLabel) effortText = `— ${effLabel}`;
       providerText = found?.toolLabel ? `· ${found.toolLabel}` : '';
       if (found?.quotaWindows?.length) {
-        quotaText = `· ${found.quotaWindows.slice(0, 2).map(w => `${w.label} %${w.remainingPercent}`).join(' ')}`;
+        quotaText = `· ${found.quotaWindows.slice(0, 2).map(w => `${w.label} %${quotaDisplayPercent(w.remainingPercent)}`).join(' ')}`;
       } else if (found?.quota?.remainingPercent != null) {
         quotaText = `· %${quotaDisplayPercent(found.quota.remainingPercent)}`;
       }
       const minPct = found?.quota?.remainingPercent;
-      if (minPct != null && minPct <= 10) dotClass = 'mini-dot danger';
-      else if (minPct != null && minPct <= 30) dotClass = 'mini-dot warn';
+      if (!block && minPct != null) dotClass = { low: 'mini-dot danger', mid: 'mini-dot warn', ok: 'mini-dot ok' }[quotaLevel(minPct)];
     }
     $('model-pill-dot').className = dotClass;
+    $('model-pill-name').toggleAttribute('data-no-i18n', Boolean(sel.modelId));
     $('model-pill-name').textContent = title;
     const effEl = $('model-pill-effort');
     if (effEl) {
@@ -943,7 +989,7 @@ import { ChatDrafts } from '/chat-drafts.js';
       metaEl.hidden = !quotaText;
     }
     const pillBtn = $('model-pill-btn');
-    if (pillBtn) pillBtn.title = [title, effortText, providerText, quotaText].filter(Boolean).join(' ');
+    if (pillBtn) pillBtn.title = [sel.modelId ? title : translateText(title), effortText].filter(Boolean).join(' ');
 
     const ctxBtn = $('context-toggle-btn');
     ctxBtn.classList.toggle('active', sel.includeContext);
@@ -996,7 +1042,7 @@ import { ChatDrafts } from '/chat-drafts.js';
       const head = el('div', { className: 'chat-folder-head' }, [
         el('div', { className: 'chat-folder-name', title: folderPath || 'Proje klasörü olmadan sohbetler' }, [
           svgMiniIcon(folderPath ? 'folder' : 'chat'),
-          el('span', { text: folderPath ? folderName(folderPath) : 'Projesiz Sohbetler' }),
+          el('span', { 'data-no-i18n': Boolean(folderPath), text: folderPath ? folderName(folderPath) : 'Projesiz Sohbetler' }),
         ]),
         el('button', {
           type: 'button',
@@ -1015,11 +1061,13 @@ import { ChatDrafts } from '/chat-drafts.js';
       if (!chats.length) {
         groupWrap.appendChild(el('div', { className: 'chat-item-meta chat-empty-meta', text: 'Henüz sohbet yok' }));
       } else {
+        const list = el('ul', { className: 'chat-folder-list', role: 'list' });
         for (const chat of chats) {
-          groupWrap.appendChild(el('div', { className: `chat-item${chat.id === state.activeChatId ? ' active' : ''}`, role: 'listitem' }, [
+          list.appendChild(el('li', { className: `chat-item${chat.id === state.activeChatId ? ' active' : ''}` }, [
             el('button', {
               type: 'button',
               className: 'chat-item-main',
+              'aria-current': chat.id === state.activeChatId ? 'true' : null,
               onClick: () => {
                 switchView('chat');
                 void openChat(chat.id);
@@ -1065,6 +1113,7 @@ import { ChatDrafts } from '/chat-drafts.js';
             }, [makeTrashIcon()]),
           ]));
         }
+        groupWrap.appendChild(list);
       }
       container.appendChild(groupWrap);
     }
@@ -1455,7 +1504,15 @@ import { ChatDrafts } from '/chat-drafts.js';
   }
 
   // --- Shared Quotas Card Builder (Used in BOTH #quotas-dialog overlay AND #view-pools) ---
-  function renderQuotaCardsInto(container, { toolFilter = 'all', search = '' } = {}) {
+  const quotaViews = new WeakMap();
+  function renderQuotaCardsInto(container, filters = {}) {
+    const fingerprint = JSON.stringify([state.quotas, filters]);
+    if (quotaViews.get(container) === fingerprint) return;
+    quotaViews.set(container, fingerprint);
+    preservePoolInteraction(container, () => buildQuotaCards(container, filters));
+  }
+
+  function buildQuotaCards(container, { toolFilter = 'all', search = '' } = {}) {
     container.replaceChildren();
     if (!state.quotas.length) {
       container.appendChild(el('p', { className: 'muted', text: 'Kota kaydı yok veya CLI Agent Pool servisi kapalı.' }));
@@ -1485,8 +1542,9 @@ import { ChatDrafts } from '/chat-drafts.js';
       const groupEl = document.createElement('details');
       groupEl.className = 'quota-tool-group';
       groupEl.open = true;
+      groupEl.dataset.refreshKey = JSON.stringify(['quota', toolName]);
 
-      const summary = el('summary', { className: 'quota-tool-summary' }, [
+      const summary = el('summary', { className: 'quota-tool-summary', 'data-refresh-key': JSON.stringify(['quota-summary', toolName]) }, [
         el('span', { className: 'quota-tool-title' }, [
           el('span', { className: 'quota-tool-chevron', text: '' }),
           el('strong', { text: toolName }),
@@ -1526,20 +1584,23 @@ import { ChatDrafts } from '/chat-drafts.js';
                 }),
               ]),
             ))
-          : el('div', { className: 'quota-line-row muted' }, [
-              el('span', { className: 'quota-line-period', text: BILLING_LABELS[q.billing] || q.billing || 'Plan' }),
-              el('span', { text: needsVerification ? 'Doğrulamayı bilgisayardaki CLI Agent Pool panelinde Doğrula düğmesiyle tamamlayın.' : q.billing === 'free' ? 'Ücretsiz' : (q.note || (isAuthReq ? 'Oturum gerekli' : 'Kota yüzdesi yok')) }),
+          : el('div', { className: 'quota-line-row quota-unmeasured muted' }, [
+              el('span', { className: 'quota-plan', text: BILLING_LABELS[q.billing] || q.billing || 'Plan' }),
+              el('span', { className: 'quota-unmeasured-note', text: needsVerification
+                ? 'Doğrulamayı bilgisayardaki CLI Agent Pool panelinde Doğrula düğmesiyle tamamlayın.'
+                : isAuthReq ? 'Oturum gerekli' : quotaExhausted ? 'Kota doldu' : 'Ölçüm yok' }),
             ]);
 
         cardsWrap.appendChild(el('div', { className: 'quota-card' }, [
           el('div', { className: 'card-row quota-card-head' }, [
-            el('strong', { className: 'quota-account-name', text: accountName, title: accountName }),
+            el('strong', { className: 'quota-account-name', 'data-no-i18n': Boolean(q.accountLabel || q.email), text: accountName, title: accountName }),
             el('div', { className: 'quota-card-head-right' }, [
               q.observedAt ? el('span', { className: 'quota-observed', text: formatObservedAgo(q.observedAt), title: `Son gözlem: ${new Date(q.observedAt).toLocaleString('tr-TR')}` }) : null,
-              el('span', { className: badgeCls, text: statusText }),
+              groups.length ? el('span', { className: badgeCls, text: statusText }) : null,
               isAuthReq ? el('button', {
                 type: 'button',
                 className: 'mini-action-btn',
+                'data-refresh-key': JSON.stringify(['login', q.routeId]),
                 text: '🔑 Giriş',
                 onClick: async () => {
                   try {
@@ -1551,6 +1612,7 @@ import { ChatDrafts } from '/chat-drafts.js';
               el('button', {
                 type: 'button',
                 className: 'mini-action-btn',
+                'data-refresh-key': JSON.stringify(['refresh-quota', q.routeId]),
                 title: `${accountName} kotasını yenile`,
                 'aria-label': `${accountName} kotasını yenile`,
                 text: '↻',
@@ -1588,9 +1650,35 @@ import { ChatDrafts } from '/chat-drafts.js';
     } catch (err) { toast(err.message, true); }
   }
 
+  function preservePoolInteraction(root, draw) {
+    const focused = root.contains(document.activeElement) ? document.activeElement.dataset.refreshKey : '';
+    const details = new Map([...root.querySelectorAll('details[data-refresh-key]')].map(node => [node.dataset.refreshKey, node.open]));
+    const scrollTop = root.scrollTop;
+    draw();
+    for (const detail of root.querySelectorAll('details[data-refresh-key]')) {
+      if (details.has(detail.dataset.refreshKey)) detail.open = details.get(detail.dataset.refreshKey);
+    }
+    if (focused && document.activeElement === document.body) {
+      const next = [...root.querySelectorAll('[data-refresh-key]')].find(node => node.dataset.refreshKey === focused);
+      (next || $('pools-search-input'))?.focus({ preventScroll: true });
+    }
+    root.scrollTop = scrollTop;
+  }
+
+  let poolViewFingerprint;
   function renderPoolsView() {
+    const { modelId, routeId, group } = state.selection;
+    const fingerprint = JSON.stringify([state.poolSubtab, state.poolsSearch, state.poolsToolFilter, state.pools, state.models,
+      state.quotas, [...state.collapsedPools], modelId, routeId, group]);
+    if (poolViewFingerprint === fingerprint) return;
+    poolViewFingerprint = fingerprint;
+    preservePoolInteraction($('view-pools'), buildPoolsView);
+  }
+
+  function buildPoolsView() {
     document.querySelectorAll('[data-pool-subtab]').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.poolSubtab === state.poolSubtab);
+      btn.setAttribute('aria-pressed', String(btn.dataset.poolSubtab === state.poolSubtab));
     });
 
     // Tool filter chips (works across Havuzlarım, Katalog, AND Kotalar)
@@ -1610,6 +1698,8 @@ import { ChatDrafts } from '/chat-drafts.js';
         toolBar.appendChild(el('button', {
           type: 'button',
           className: `chip-btn${state.poolsToolFilter === t ? ' active' : ''}`,
+          'data-refresh-key': JSON.stringify(['tool-filter', t]),
+          'aria-pressed': String(state.poolsToolFilter === t),
           text: t === 'all' ? 'Tümü' : t,
           onClick: () => {
             state.poolsToolFilter = t;
@@ -1659,6 +1749,7 @@ import { ChatDrafts } from '/chat-drafts.js';
             el('button', {
               type: 'button',
               className: 'picker-cat-toggle',
+              'data-refresh-key': JSON.stringify(['pool', pool.id]),
               'aria-expanded': String(!isCollapsed),
               onClick: () => { togglePoolCollapsed(pool.id); renderPoolsView(); },
             }, [
@@ -1668,6 +1759,7 @@ import { ChatDrafts } from '/chat-drafts.js';
             el('button', {
               type: 'button',
               className: `btn ${!state.selection.modelId && state.selection.group === pool.id ? 'btn-primary' : 'btn-secondary'} btn-sm`,
+              'data-refresh-key': JSON.stringify(['select-pool', pool.id]),
               text: !state.selection.modelId && state.selection.group === pool.id ? '✓ Seçili Havuz' : 'Havuzu Seç',
               onClick: () => {
                 if (!choosePoolAuto(pool.id)) return;
@@ -1690,9 +1782,9 @@ import { ChatDrafts } from '/chat-drafts.js';
               listWrap.appendChild(el('div', { className: `pool-mgmt-row${selected ? ' selected' : ''}` }, [
                 el('div', { className: 'model-row-text model-row-grow' }, [
                   el('div', { className: 'msg-model-stack' }, [
-                    el('strong', { className: 'model-row-name', text: displayName }),
+                    el('strong', { className: 'model-row-name', 'data-no-i18n': true, text: displayName }),
                     m.toolLabel ? el('span', { className: 'tool-pill', text: m.toolLabel }) : null,
-                    subscriptionText(m) ? el('span', { className: 'sub-pill', text: subscriptionText(m) }) : null,
+                    accountPill(m),
                   ]),
                   sortedEff.length ? el('div', { className: 'model-row-sub', text: `efor: ${sortedEff.map(effortShortLabel).join(' · ')}` }) : null,
                 ]),
@@ -1701,6 +1793,7 @@ import { ChatDrafts } from '/chat-drafts.js';
                   el('button', {
                     type: 'button',
                     className: 'mini-action-btn',
+                    'data-refresh-key': JSON.stringify(['select-model', pool.id, m.routeId, m.modelId]),
                     text: selected ? '✓ Seçili' : 'Seç',
                     onClick: () => {
                       if (!chooseModel({ ...m, name: displayName, efforts: sortedEff, group: pool.id })) return;
@@ -1711,6 +1804,7 @@ import { ChatDrafts } from '/chat-drafts.js';
                   el('button', {
                     type: 'button',
                     className: 'mini-action-btn danger-link',
+                    'data-refresh-key': JSON.stringify(['remove-model', pool.id, m.routeId, m.modelId]),
                     text: 'Çıkar',
                     onClick: () => void mutatePoolMembership(m.routeId, m.modelId, pool.id, 'remove'),
                   }),
@@ -1759,6 +1853,7 @@ import { ChatDrafts } from '/chat-drafts.js';
       const addSelect = addablePools.length
         ? el('select', {
             className: 'pool-add-select',
+            'data-refresh-key': JSON.stringify(['add-to-pool', m.routeId, m.modelId]),
             'aria-label': `${m.name || m.modelId} havuza ekle`,
             onChange: e => {
               const targetGroup = e.target.value;
@@ -1776,9 +1871,9 @@ import { ChatDrafts } from '/chat-drafts.js';
       listWrap.appendChild(el('div', { className: `pool-mgmt-row${selected ? ' selected' : ''}` }, [
         el('div', { className: 'model-row-text model-row-grow' }, [
           el('div', { className: 'msg-model-stack' }, [
-            el('strong', { className: 'model-row-name', text: displayName }),
+            el('strong', { className: 'model-row-name', 'data-no-i18n': true, text: displayName }),
             m.toolLabel ? el('span', { className: 'tool-pill', text: m.toolLabel }) : null,
-            subscriptionText(m) ? el('span', { className: 'sub-pill', text: subscriptionText(m) }) : null,
+            accountPill(m),
             ...[...memberGroups].map(g => el('span', { className: 'badge', text: state.pools.find(p => p.id === g)?.label || g })),
           ]),
           sortedEff.length ? el('div', { className: 'model-row-sub', text: `efor: ${sortedEff.map(effortShortLabel).join(' · ')}` }) : null,
@@ -1790,6 +1885,7 @@ import { ChatDrafts } from '/chat-drafts.js';
             ? el('button', {
                 type: 'button',
                 className: 'mini-action-btn',
+                'data-refresh-key': JSON.stringify(['catalog-model', m.routeId, m.modelId]),
                 text: selected ? '✓ Seçili' : 'Seç',
                 onClick: () => {
                   if (!chooseModel({ ...m, name: displayName, efforts: sortedEff, group: [...memberGroups][0] || '' })) return;
@@ -1803,6 +1899,30 @@ import { ChatDrafts } from '/chat-drafts.js';
     }
     catCard.appendChild(listWrap);
     grid.appendChild(catCard);
+  }
+
+  function renderPoolControls() {
+    const ready = state.availability === 'ready';
+    const running = ready && state.poolHealth?.status === 'ok';
+    const stopped = ready && state.poolHealth?.status === 'stopped';
+    const busy = Boolean(state.poolOperation);
+    const labels = { start: 'Başlıyor', restart: 'Servis yeniden başlatılıyor…', stop: 'Servis durduruluyor…' };
+    const badge = $('settings-pool-badge');
+    badge.className = `badge ${busy || state.availability === 'loading' ? 'badge-warn' : running ? 'badge-ok' : 'badge-danger'}`;
+    badge.textContent = state.availability === 'loading' ? 'Bağlantı kontrol ediliyor…'
+      : busy ? labels[state.poolOperation] : running ? 'Çalışıyor' : stopped ? 'Kapalı' : 'Servise ulaşılamıyor.';
+    $('settings-pool-detail').textContent = running
+      ? `Sürüm v${state.poolHealth.version || '?'} · ${state.poolHealth.connections || 0} bağlantı · ${state.poolHealth.models || 0} model · ${state.poolHealth.active || 0} aktif görev`
+      : stopped ? 'CLI Agent Pool arka plan servisi şu anda durdurulmuş.'
+      : state.availability === 'loading' ? 'Durum yükleniyor…' : 'Servise ulaşılamıyor.';
+    $('pool-service-actions').setAttribute('aria-busy', String(busy));
+    for (const [id, available] of [['pool-start-btn', stopped], ['banner-start-pool-btn', stopped],
+      ['pool-restart-btn', running], ['pool-stop-btn', running]]) {
+      const button = $(id);
+      button.hidden = !available || !state.canManagePool;
+      button.disabled = button.hidden || busy;
+    }
+    $('banner-start-pool-help').hidden = !state.canManagePool;
   }
 
   // --- Settings View ---
@@ -1860,13 +1980,6 @@ import { ChatDrafts } from '/chat-drafts.js';
         ]));
       }
     }
-
-    const running = state.poolHealth?.status === 'ok';
-    $('settings-pool-badge').className = `badge ${running ? 'badge-ok' : 'badge-danger'}`;
-    $('settings-pool-badge').textContent = running ? 'Çalışıyor' : 'Kapalı';
-    $('settings-pool-detail').textContent = running
-      ? `Sürüm v${state.poolHealth.version || '?'} · ${state.poolHealth.connections || 0} bağlantı · ${state.poolHealth.models || 0} model · ${state.poolHealth.active || 0} aktif görev`
-      : 'CLI Agent Pool arka plan servisi şu anda durdurulmuş.';
 
     const devList = $('devices-list');
     devList.replaceChildren();
@@ -1964,43 +2077,57 @@ import { ChatDrafts } from '/chat-drafts.js';
     const left = el('div', { className: 'picker-selected-left' }, [
       el('strong', { text: '✓' }),
       el('span', { className: 'badge', 'data-no-i18n': Boolean(sel.group), text: poolLabel }),
-      el('strong', { text: effLabel ? `${cleanName} — ${effLabel}` : cleanName }),
+      el('strong', { 'data-no-i18n': Boolean(found || sel.modelName), text: effLabel ? `${cleanName} — ${effLabel}` : cleanName }),
       found?.toolLabel ? el('span', { className: 'tool-pill', text: found.toolLabel }) : null,
-      found && subscriptionText(found) ? el('span', { className: 'sub-pill', text: subscriptionText(found) }) : null,
+      found ? accountPill(found) : null,
     ]);
     box.appendChild(left);
     if (found) box.appendChild(renderInlineQuotaTags(found));
   }
 
-  function renderModelPicker() {
+  function renderModelPicker(focusKey = null) {
     renderSelectedSummaryInPicker();
     const body = $('picker-groups-list');
     body.replaceChildren();
     const q = state.pickerQuery.trim().toLowerCase();
+    const announcement = $('picker-search-status');
+    const issue = state.availability === 'loading' ? 'Havuz modelleri yükleniyor…'
+      : state.availability !== 'ready' || state.poolHealth?.status !== 'ok' ? 'Servise ulaşılamıyor.'
+      : !state.poolsLoaded ? 'Havuz modelleri yüklenemedi.' : '';
+    if (issue) {
+      announcement.textContent = '';
+      body.appendChild(el('p', { className: 'muted', text: issue }));
+      return;
+    }
 
     const matchesSearch = m => !q || [m.name, cleanDisplayName(m.name, m.modelId), m.modelId, m.routeId, m.toolLabel, m.accountLabel, m.email, m.billing].some(s => String(s || '').toLowerCase().includes(q));
 
     const buildModelRow = (m, poolId) => {
-      const isSelected = state.selection.modelId === m.modelId && state.selection.routeId === m.routeId;
+      const isSelected = state.selection.modelId === m.modelId && state.selection.routeId === m.routeId && state.selection.group === poolId;
       const efforts = sortEfforts(m.efforts);
       const displayName = cleanDisplayName(m.name || m.modelId, m.modelId);
-      const wrap = el('div', { className: 'model-row-wrap' });
-      const subParts = [m.toolLabel, subscriptionText(m), ({ free: 'Ücretsiz', free_credits: 'Hesap kredisi', paid_api: 'Ücretli API', subscription: 'Abonelik', token_plan: 'Token planı' })[m.billing]].filter(Boolean).join(' · ');
+      const modelKey = JSON.stringify([poolId, m.routeId, m.modelId]);
+      const wrap = el('div', { className: 'model-row-wrap', 'data-picker-key': modelKey });
 
       wrap.appendChild(el('button', {
         type: 'button',
         className: `model-row${isSelected ? ' selected' : ''}`,
+        'aria-pressed': String(isSelected),
+        'aria-expanded': efforts.length ? String(isSelected) : null,
         onClick: () => {
           if (!chooseModel({ ...m, name: displayName, efforts, group: poolId || m.category || m.categories?.[0] || '' })) return;
-          renderModelPicker();
           if (!efforts.length) $('model-dialog').close();
+          else renderModelPicker(modelKey);
         },
       }, [
         el('div', { className: 'model-row-left' }, [
           el('span', { className: 'model-check', text: isSelected ? '✓' : '' }),
           el('div', { className: 'model-row-text' }, [
-            el('div', { className: 'model-row-name', text: displayName }),
-            el('div', { className: 'model-row-sub', text: subParts || m.routeId }),
+            el('div', { className: 'model-row-name', 'data-no-i18n': true, text: displayName }),
+            el('div', { className: 'model-row-sub' }, [
+              el('span', { 'data-no-i18n': Boolean(m.accountLabel || m.email), text: subscriptionText(m) }),
+              BILLING_LABELS[m.billing] ? el('span', { text: ` · ${BILLING_LABELS[m.billing]}` }) : null,
+            ]),
           ]),
         ]),
         renderInlineQuotaTags(m),
@@ -2013,6 +2140,7 @@ import { ChatDrafts } from '/chat-drafts.js';
         effRow.appendChild(el('button', {
           type: 'button',
           className: `effort-pill${!state.selection.effort ? ' active' : ''}`,
+          'aria-pressed': String(!state.selection.effort),
           text: 'Varsayılan',
           onClick: () => {
             state.selection.effort = '';
@@ -2025,6 +2153,7 @@ import { ChatDrafts } from '/chat-drafts.js';
           effRow.appendChild(el('button', {
             type: 'button',
             className: `effort-pill${state.selection.effort === eff ? ' active' : ''}`,
+            'aria-pressed': String(state.selection.effort === eff),
             text: effortShortLabel(eff),
             onClick: () => {
               state.selection.effort = eff;
@@ -2040,12 +2169,13 @@ import { ChatDrafts } from '/chat-drafts.js';
     };
 
     // Collapsible categories (remembered in localStorage)
-    let totalRendered = 0;
+    let matchCount = 0;
     for (const pool of state.pools) {
       const filtered = (pool.models || []).filter(matchesSearch);
+      matchCount += filtered.length;
       if (q && !filtered.length) continue;
       const isPoolAutoSelected = !state.selection.modelId && state.selection.group === pool.id;
-      const containsSelectedModel = Boolean(state.selection.modelId) && filtered.some(m => m.modelId === state.selection.modelId && m.routeId === state.selection.routeId);
+      const containsSelectedModel = state.selection.group === pool.id && filtered.some(m => m.modelId === state.selection.modelId && m.routeId === state.selection.routeId);
       const isCollapsed = !q && state.collapsedPools.has(pool.id);
 
       const block = el('div', { className: 'picker-cat-block' }, [
@@ -2053,10 +2183,11 @@ import { ChatDrafts } from '/chat-drafts.js';
           el('button', {
             type: 'button',
             className: 'picker-cat-toggle',
+            'data-picker-key': JSON.stringify([pool.id]),
             'aria-expanded': String(!isCollapsed),
             onClick: () => {
               togglePoolCollapsed(pool.id);
-              renderModelPicker();
+              renderModelPicker(JSON.stringify([pool.id]));
             },
           }, [
             el('span', { className: 'picker-cat-chevron', text: isCollapsed ? '▸' : '▾' }),
@@ -2078,14 +2209,30 @@ import { ChatDrafts } from '/chat-drafts.js';
       if (!isCollapsed) {
         for (const m of filtered) {
           block.appendChild(buildModelRow(m, pool.id));
-          totalRendered++;
         }
+        if (!filtered.length) block.appendChild(el('p', { className: 'muted', text: pool.modelsLoaded === false ? 'Havuz modelleri yüklenemedi.' : 'Havuzda model yok.' }));
       }
       body.appendChild(block);
     }
 
-    if (!totalRendered && !state.pools.length) {
-      body.appendChild(el('p', { className: 'muted', text: 'Havuz modeli bulunamadı veya servis kapalı.' }));
+    announcement.textContent = q ? `${matchCount} model eşleşti.` : '';
+    if (q && !matchCount) {
+      body.appendChild(el('div', { className: 'picker-empty' }, [
+        el('p', { className: 'muted', text: 'Eşleşen model yok.' }),
+        el('button', { type: 'button', className: 'btn btn-secondary btn-sm', text: 'Aramayı temizle', onClick: () => {
+          state.pickerQuery = '';
+          const input = $('model-search-input');
+          input.value = '';
+          renderModelPicker();
+          input.focus();
+        } }),
+      ]));
+    } else if (!state.pools.length) {
+      body.appendChild(el('p', { className: 'muted', text: 'Havuzda model yok.' }));
+    }
+    if (focusKey) {
+      const target = [...body.querySelectorAll('[data-picker-key]')].find(node => node.dataset.pickerKey === focusKey);
+      (target?.querySelector('.effort-pill.active') || target || $('model-search-input')).focus();
     }
   }
 
@@ -2241,21 +2388,44 @@ import { ChatDrafts } from '/chat-drafts.js';
   }
 
   // --- Pairing Dialog (QR) ---
+  let pairRequest = 0;
+  let pairExpiryTimer;
+  function clearPairCode() {
+    clearTimeout(pairExpiryTimer);
+    $('pair-qr-box').hidden = true;
+    $('pair-qr-box').replaceChildren();
+    $('pair-url-input').value = '';
+    $('copy-pair-url-btn').disabled = true;
+  }
+
   async function openPairingDialog() {
     const dlg = $('pair-dialog');
-    $('pair-qr-box').replaceChildren(el('p', { className: 'muted', text: 'QR oluşturuluyor…' }));
-    $('pair-url-input').value = '';
+    const request = ++pairRequest;
+    const liveStatus = $('pair-live-status');
+    clearPairCode();
+    liveStatus.textContent = 'QR oluşturuluyor…';
     if (!dlg.open) dlg.showModal();
     try {
       const res = await api('/r/pair', { method: 'POST', body: { label: 'Telefon', useTailscale: true } });
+      if (request !== pairRequest || !dlg.open) return;
       const parser = new DOMParser();
       const svgDoc = parser.parseFromString(res.qrSvg, 'image/svg+xml');
       const svgEl = svgDoc.documentElement;
       if (!svgEl || svgEl.tagName.toLowerCase() !== 'svg' || svgDoc.querySelector('parsererror')) {
         throw new Error('QR kodu ayrıştırılamadı.');
       }
+      svgEl.setAttribute('aria-hidden', 'true');
       $('pair-qr-box').replaceChildren(document.importNode(svgEl, true));
+      $('pair-qr-box').hidden = false;
       $('pair-url-input').value = res.url;
+      $('copy-pair-url-btn').disabled = false;
+      liveStatus.textContent = 'QR kodu hazır.';
+      const expiresAt = typeof res.expiresAt === 'number' ? res.expiresAt : Date.parse(res.expiresAt);
+      if (Number.isFinite(expiresAt)) pairExpiryTimer = setTimeout(() => {
+        if (request !== pairRequest || !dlg.open) return;
+        clearPairCode();
+        liveStatus.textContent = 'QR kodunun süresi doldu. Yeni bir kod üretin.';
+      }, Math.max(0, expiresAt - Date.now()));
       const netBadge = $('pair-net-badge');
       const guide = $('pair-guide-text');
       if (res.tailscaleHttpsUrl) {
@@ -2272,8 +2442,8 @@ import { ChatDrafts } from '/chat-drafts.js';
         netBadge.textContent = 'Yalnız bu bilgisayar (127.0.0.1) — Tailscale algılanmadı';
         guide.textContent = 'Telefondan bağlanmak için bilgisayara ve telefona Tailscale kurun, sonra CLI Agent Remote penceresini yeniden açın; QR otomatik olarak güvenli Tailscale adresinizle üretilir.';
       }
-    } catch (err) {
-      $('pair-qr-box').replaceChildren(el('p', { className: 'muted', text: err.message }));
+    } catch {
+      if (request === pairRequest && dlg.open) liveStatus.textContent = 'QR kodu oluşturulamadı.';
     }
   }
 
@@ -2567,8 +2737,8 @@ import { ChatDrafts } from '/chat-drafts.js';
     const attachments = Array.isArray(rawAttachments) ? [...rawAttachments] : [];
     if (!text && !attachments.length) return false;
 
-    if (state.poolHealth?.status !== 'ok') {
-      toast('CLI Agent Pool servisi kapalı. Önce servisi başlatın.', true);
+    if (remoteSendBlock(state)) {
+      toast('Gönderim için uygun model yok.', true);
       return false;
     }
     if (!state.activeChatId) {
@@ -2579,6 +2749,7 @@ import { ChatDrafts } from '/chat-drafts.js';
       updateSendButton();
       if (!created || state.activeChatId !== created.id) return false;
     }
+    if (remoteSendBlock(state)) return false;
     if (state.activeChat?.id !== state.activeChatId) {
       toast('Sohbet yüklenene kadar bekleyin.');
       return false;
@@ -2783,8 +2954,10 @@ import { ChatDrafts } from '/chat-drafts.js';
       }
       state.remoteVersion = data.remoteVersion || '';
       state.device = data.device || null;
-      state.poolHealth = data.poolHealth || state.poolHealth;
-      state.pools = data.pools || [];
+      state.availability = 'ready';
+      state.poolHealth = data.poolHealth || null;
+      state.poolsLoaded = data.poolsLoaded !== false && Array.isArray(data.pools);
+      state.pools = Array.isArray(data.pools) ? data.pools : [];
       state.models = data.models || [];
       state.quotas = data.quotas || [];
       state.connections = data.connections || [];
@@ -2794,8 +2967,8 @@ import { ChatDrafts } from '/chat-drafts.js';
       state.favoriteFolders = data.favoriteFolders || [];
       state.recentFolders = data.recentFolders || [];
       state.workspaceRoots = data.workspaceRoots || [];
-      // Clear stale saved model/group for new chats when a route/model was disabled or removed from pools.
-      if (state.poolHealth?.status === 'ok' && !lastChatTurn(state.activeChat)) {
+      // Clear stale saved model/group for brand-new chats only when every pool loaded cleanly.
+      if (state.poolHealth?.status === 'ok' && state.poolsLoaded && state.pools.every(p => p.modelsLoaded !== false) && !lastChatTurn(state.activeChat)) {
         const sel = state.selection;
         let changed = false;
         if (sel.modelId) {
@@ -2815,6 +2988,7 @@ import { ChatDrafts } from '/chat-drafts.js';
         if (changed) saveSelection();
       }
       state.canPickNativeFolder = Boolean(data.canPickNativeFolder);
+      state.canManagePool = data.canManagePool !== false;
       state.devices = data.devices || [];
       state.tailscaleIp = data.tailscaleIp || null;
       state.tailscaleHttpsUrl = data.tailscaleHttpsUrl || null;
@@ -2838,7 +3012,11 @@ import { ChatDrafts } from '/chat-drafts.js';
         else await createNewChat('');
       }
     } catch (err) {
-      if (request === stateRequest) toast(err.message, true);
+      if (request === stateRequest) {
+        state.availability = 'unreachable';
+        renderTopbarAndStatus();
+        if ($('model-dialog').open) renderModelPicker();
+      }
     }
   }
 
@@ -2851,6 +3029,7 @@ import { ChatDrafts } from '/chat-drafts.js';
     $('topbar-back-btn').addEventListener('click', () => switchView('chat'));
     $('topbar-settings-btn').addEventListener('click', () => switchView(state.view === 'settings' ? 'chat' : 'settings'));
     $('quick-pool-btn').addEventListener('click', () => openQuotasOverlay());
+    $('composer-open-pools-btn').addEventListener('click', () => switchView('pools'));
 
     $('new-chat-btn').addEventListener('click', () => { switchView('chat'); void createNewChat(); });
     $('mobile-new-chat-btn').addEventListener('click', () => { switchView('chat'); void createNewChat(); });
@@ -2868,6 +3047,9 @@ import { ChatDrafts } from '/chat-drafts.js';
     $('model-search-input').addEventListener('input', e => {
       state.pickerQuery = e.target.value;
       renderModelPicker();
+    });
+    $('model-dialog').addEventListener('close', () => {
+      if (state.view === 'chat' && !document.querySelector('dialog[open]')) $('model-pill-btn').focus();
     });
     $('picker-view-quotas-btn').addEventListener('click', () => {
       $('model-dialog').close();
@@ -3030,50 +3212,49 @@ import { ChatDrafts } from '/chat-drafts.js';
       if (b) b.hidden = true;
     });
 
-    const startPool = async () => {
-      toast('CLI Agent Pool başlatılıyor…');
+    const controlPool = async operation => {
+      const available = operation === 'start' ? 'stopped' : 'ok';
+      if (!state.canManagePool || state.availability !== 'ready' || state.poolHealth?.status !== available || state.poolOperation) return;
+      state.poolOperation = operation;
+      renderPoolControls();
       try {
-        await api('/r/pool/start', { method: 'POST', body: {} });
-        await refreshState(false);
-        toast('CLI Agent Pool başlatıldı.');
-      } catch (err) { toast(err.message, true); }
-    };
-    $('pool-start-btn').addEventListener('click', startPool);
-    $('banner-start-pool-btn').addEventListener('click', startPool);
-
-    $('pool-restart-btn').addEventListener('click', async () => {
-      try {
-        const res = await api('/r/pool/restart', { method: 'POST', body: {} });
-        if (res.confirmRequired) toast(res.message || 'Aktif görev var, yeniden başlatma ertelendi.', true);
-        else {
-          toast('Servis yeniden başlatılıyor…');
-          setTimeout(() => void refreshState(false), 2500);
+        const res = await api(`/r/pool/${operation}`, { method: 'POST', body: operation === 'stop' ? { force: false } : {} });
+        if (res.confirmRequired && operation !== 'stop') {
+          toast(res.message || 'Aktif görev var, yeniden başlatma ertelendi.', true);
+          return;
         }
-      } catch (err) { toast(err.message, true); }
-    });
-
-    $('pool-stop-btn').addEventListener('click', async () => {
-      try {
-        const res = await api('/r/pool/stop', { method: 'POST', body: { force: false } });
-        if (res.confirmRequired) {
+        if (operation === 'restart') {
+          toast('Servis yeniden başlatılıyor…');
+          await new Promise(resolve => setTimeout(resolve, 2500));
+        }
+        if (operation === 'stop' && res.confirmRequired) {
           const ok = await askConfirm({
             title: 'Servisi zorla durdur',
             message: `${res.activeCount} aktif görev çalışıyor. Yine de zorla durdurulsun mu?`,
             confirmLabel: 'Zorla Durdur',
             danger: true,
           });
-          if (ok) {
-            await api('/r/pool/stop', { method: 'POST', body: { force: true } });
-            toast('Servis durduruldu.');
-          }
-        } else {
-          toast('Servis durduruldu.');
+          if (!ok) return;
+          await api('/r/pool/stop', { method: 'POST', body: { force: true } });
         }
+        if (operation === 'stop') {
+          await new Promise(resolve => setTimeout(resolve, 250));
+          toast('Servis durduruldu.');
+        } else if (operation === 'start') toast('CLI Agent Pool başlatıldı.');
         await refreshState(false);
       } catch (err) { toast(err.message, true); }
-    });
+      finally {
+        state.poolOperation = '';
+        renderPoolControls();
+      }
+    };
+    for (const [id, operation] of [['pool-start-btn', 'start'], ['banner-start-pool-btn', 'start'],
+      ['pool-restart-btn', 'restart'], ['pool-stop-btn', 'stop']]) {
+      $(id).addEventListener('click', () => void controlPool(operation));
+    }
 
     $('open-pair-sidebar-btn').addEventListener('click', () => void openPairingDialog());
+    $('pair-dialog').addEventListener('close', () => { pairRequest++; clearPairCode(); });
     $('open-pair-settings-btn').addEventListener('click', () => void openPairingDialog());
     $('regen-pair-btn').addEventListener('click', () => void openPairingDialog());
     $('copy-pair-url-btn').addEventListener('click', async () => {

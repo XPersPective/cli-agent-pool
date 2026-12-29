@@ -15,7 +15,7 @@
   <header class="topbar">
     <div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="2.6"/><circle cx="17" cy="7" r="2.6"/><circle cx="12" cy="17" r="2.6"/><path d="M9.2 8.4 11 14.6M14.8 8.4 13 14.6M9.6 7h4.8"/></svg></span><div><h1>CLI Agent Pool</h1><span id="app-version" class="hint"></span></div></div>
     <div class="header-actions">
-      <nav class="main-tabs" aria-label="Ana ekranlar"><button id="pool-tab" type="button" aria-current="page">Modeller</button><button id="calls-tab" type="button">Çağrılar</button><button id="open-settings" type="button">Ayarlar</button></nav>
+      <nav class="main-tabs" role="tablist" aria-label="Ana ekranlar"><button id="pool-tab" type="button" role="tab" aria-controls="pool-panel" aria-selected="true">Modeller</button><button id="calls-tab" type="button" role="tab" aria-controls="calls-panel" aria-selected="false" tabindex="-1">Çağrılar</button><button id="open-settings" type="button" role="tab" aria-controls="settings" aria-selected="false" tabindex="-1">Ayarlar</button></nav>
       <button id="discard-settings" class="quiet-icon" type="button" aria-label="Değişiklikleri geri al" title="Değişiklikleri geri al" hidden>↶</button>
       <button id="save-pool" class="quiet-icon" type="button" aria-label="Değişiklikleri kaydet" title="Değişiklikleri kaydet" hidden disabled>✓</button>
       <button id="lang-toggle" class="topbar-btn" type="button" data-lang-toggle data-no-i18n aria-label="Switch language">TR</button>
@@ -33,7 +33,7 @@
       <button id="apply-console-fix" type="button" class="topbar-btn">İzin Ver ve Düzelt</button>
       <button id="dismiss-console-fix" type="button" class="quiet-icon" aria-label="Bildirimi kapat">✕</button>
     </div>
-    <section id="pool-panel" aria-label="Ajan havuzu">
+    <section id="pool-panel" role="tabpanel" aria-labelledby="pool-tab">
       <div class="pool-view-tools">
         <span class="hint">Görünüm</span>
         <select id="quota-filter" aria-label="Kota ve durum filtresi">
@@ -50,17 +50,20 @@
           <option value="enabled">Yalnızca etkin modeller</option>
           <option value="disabled">Devre dışı modeller</option>
         </select>
-        <button id="toggle-disabled-routes" type="button" aria-pressed="false" title="Etkin bağlantılardaki devre dışı bırakılmış modelleri göster/gizle">Kapalı modelleri göster</button>
-        <button id="toggle-display-mode" type="button" class="display-mode-toggle" aria-pressed="false" title="Normal (açık kotalı) ve Mini kart görünümü arasında geçiş yap">
+        <button id="pool-more-filters" type="button" aria-expanded="false" aria-controls="pool-view-options pool-member-options pool-hierarchy-nav">Diğer filtreler</button>
+        <div id="pool-view-options" class="pool-view-options">
+          <button id="toggle-disabled-routes" type="button" aria-pressed="false" title="Etkin bağlantılardaki devre dışı bırakılmış modelleri göster/gizle">Kapalı modelleri göster</button>
+          <button id="toggle-display-mode" type="button" class="display-mode-toggle" aria-pressed="false" title="Normal (açık kotalı) ve Mini kart görünümü arasında geçiş yap">
           <span class="mode-part" data-mode="detailed">Normal</span><span class="mode-sep" aria-hidden="true">/</span><span class="mode-part" data-mode="mini">Mini</span>
-        </button>
-        <button id="open-filters" type="button">Gizlenenler <span id="filter-count">0</span></button>
+          </button>
+          <button id="open-filters" type="button">Gizlenenler <span id="filter-count">0</span></button>
+        </div>
       </div>
       <section class="pool-area" id="pool-area" aria-labelledby="toggle-pool">
         <div class="panel-heading">
           <button id="toggle-pool" class="panel-toggle" type="button" aria-expanded="true" aria-controls="pool-content"><span class="panel-chevron" aria-hidden="true">▾</span>Havuzlarım</button>
           <span id="pool-member-count" class="hint"></span>
-          <div class="catalog-controls pool-controls">
+          <div id="pool-member-options" class="catalog-controls pool-controls">
             <select id="member-view" aria-label="Havuz görünümü">
               <option value="hierarchy" selected>Araç / Abonelik / Model ailesi</option>
               <option value="email">E-postaya göre</option>
@@ -181,7 +184,7 @@
         </div>
       </section>
     </section>
-    <section id="calls-panel" class="calls-page" aria-labelledby="calls-heading" hidden>
+    <section id="calls-panel" class="calls-page" role="tabpanel" aria-labelledby="calls-tab" hidden>
       <div class="section-heading"><h2 id="calls-heading">Model çağrıları</h2><span class="hint">Etkin çağrılarda 2 sn, diğer zamanlarda 5 sn arayla yenilenir</span></div>
       <div class="calls-toolbar">
         <div id="calls-kpi" class="calls-kpi" aria-label="Çağrı özeti"></div>
@@ -200,9 +203,8 @@
       <section class="calls-section" aria-labelledby="active-heading"><div class="section-heading"><h3 id="active-heading">Etkin çağrılar</h3><span id="active-call-count" class="badge subtle">0</span></div><div id="active-calls"></div></section>
       <section class="calls-section" aria-labelledby="recent-heading"><div class="section-heading"><h3 id="recent-heading">Son çağrılar</h3><span id="recent-call-count" class="badge subtle">0</span><details class="history-actions"><summary>Geçmişi yönet</summary><div class="actions"><select id="clear-history-category" aria-label="Silinecek çağrılar"><option value="all">Bitmiş çağrılar</option><option value="succeeded">Başarılı çağrılar</option><option value="failed">Başarısız ve iptal edilen çağrılar</option></select><button id="clear-history" type="button">Geçmişi temizle</button><button id="clear-all-history" type="button" class="danger-soft">İnceleme bekleyenler dahil tümünü temizle</button></div></details></div><div id="recent-calls"></div><button id="more-calls" type="button" hidden>Daha fazla göster</button></section>
     </section>
-    <section id="settings" class="settings-page" aria-labelledby="settings-heading" hidden>
-      <div class="section-heading"><h2 id="settings-heading">Ayarlar</h2><div class="actions"><label class="theme-field" for="lang-select"><span>Dil</span><select id="lang-select" data-lang-select data-no-i18n aria-label="Language"><option value="en">English</option><option value="tr">Türkçe</option></select></label><label class="theme-field" for="theme"><span>Tema</span><select id="theme" aria-label="Tema"><option value="system">Sistem</option><option value="light">Açık</option><option value="dark" selected>Koyu</option></select></label></div></div>
-      <details class="settings-section" open><summary>Uygulama ve güncellemeler</summary><div id="settings-updates" class="settings-body"></div></details>
+    <section id="settings" class="settings-page" role="tabpanel" aria-labelledby="open-settings" hidden>
+      <div class="section-heading"><h2 id="settings-heading">Ayarlar</h2><div class="actions"><span class="hint">Bu tarayıcı</span><label class="theme-field" for="lang-select"><span>Dil</span><select id="lang-select" data-lang-select data-no-i18n aria-label="Language"><option value="en">English</option><option value="tr">Türkçe</option></select></label><label class="theme-field" for="theme"><span>Tema</span><select id="theme" aria-label="Tema"><option value="system">Sistem</option><option value="light">Açık</option><option value="dark" selected>Koyu</option></select></label></div></div>
       <div class="routes-toolbar">
         <h3>Bağlantı ve hesap ayarları</h3>
         <div class="routes-filters">
@@ -220,6 +222,7 @@
           <button id="sync-all-permissions" type="button">Antigravity izinlerini eşitle</button>
         </div>
       </div>
+      <details id="updates-section" class="settings-section"><summary><span>Yerel servis</span><span id="settings-version" class="hint"></span></summary><div id="settings-updates" class="settings-body"></div></details>
       <div id="settings-routes"></div>
       <details class="settings-section"><summary>API rehberi</summary><div class="settings-body guide">
         <p class="hint">Ajana verilecek en kısa yol: okuma uçları token istemez.</p>
@@ -237,7 +240,7 @@
         <ul class="guide-list">
           <li><code>POST <span data-origin></span>/api/tasks</code><span class="guide-desc">Gövde: <code>{prompt, workspace, kind, clientLabel, submitterDescription, idempotencyKey, mode?, routeId?, modelId?, group?, effort?, freeOnly?}</code> (varsayılan zaman aşımı: sınırsız)</span></li>
           <li><code>GET <span data-origin></span>/api/tasks/&lt;id&gt;</code><span class="guide-desc">Görev durumu/sonucu; iptal için <code>POST /api/tasks/&lt;id&gt;/cancel</code></span></li>
-          <li><code>POST <span data-origin></span>/api/conversations/&lt;id&gt;/follow-up</code><span class="guide-desc">Aynı oturuma takip mesajı (yalnızca yeni <code>prompt</code> + yeni <code>idempotencyKey</code>)</span></li>
+          <li><code>POST <span data-origin></span>/api/conversations/&lt;id&gt;/follow-up</code><span class="guide-desc">Aynı oturuma takip mesajı: <code>{prompt, clientLabel, submitterDescription, idempotencyKey}</code> (eski geçmişi tekrar yapıştırmayın)</span></li>
           <li><code>POST <span data-origin></span>/api/tools/&lt;tool&gt;</code><span class="guide-desc">Herhangi bir havuz aracı (gövde = argümanlar)</span></li>
         </ul>
         <h4>CLI <span class="badge subtle">tokenu kendi yönetir</span></h4>
@@ -254,13 +257,18 @@
       <details class="settings-section"><summary>Özel API sağlayıcısı ekle (Anthropic veya OpenAI uyumlu)</summary><fieldset class="settings-body"><legend class="sr-only">Özel API sağlayıcısı ekle (Anthropic veya OpenAI uyumlu)</legend>
         <label class="setting-field" for="api-provider-preset">Sağlayıcı şablonu<select id="api-provider-preset"><option value="">Özel bağlantı</option><option value="gemini">Gemini Developer API · ücretsiz katman</option><option value="deepseek">DeepSeek API · ayrı bakiye</option></select></label>
         <p id="api-provider-note" class="hint" aria-live="polite"></p>
-        <label id="api-provider-confirm-label" class="route-header" hidden><input id="api-provider-confirm" type="checkbox"><span id="api-provider-confirm-text"></span></label>
         <label class="setting-field" for="api-id">Bağlantı kimliği<input id="api-id" maxlength="60" placeholder="Örnek: qwen-api, zai-api, deepseek-api, openrouter-api"></label>
+        <p id="api-id-error" class="field-error" hidden></p>
         <label class="setting-field" for="api-protocol">API yuvası / protokolü<select id="api-protocol"><option value="anthropic">Anthropic uyumlu (Claude Code üzerinden çalışır)</option><option value="openai">OpenAI uyumlu (OpenCode üzerinden çalışır)</option></select></label>
         <label class="setting-field" for="api-billing">Ödeme / plan türü<select id="api-billing"><option value="token_plan">Token planı / Abonelik API</option><option value="free_credits">Ücretsiz kredi / Deneme</option><option value="free">Ücretsiz API</option><option value="paid_api">Ücretli API (kullandıkça öde)</option></select></label>
         <label class="setting-field" for="api-base-url">API Base URL<input id="api-base-url" maxlength="512" placeholder="Örnek: https://dashscope-intl.aliyuncs.com/apps/anthropic"></label>
+        <p id="api-base-url-error" class="field-error" hidden></p>
         <label class="setting-field" for="api-key">API Anahtarı (yalnızca yerel diske yazılır, tekrar gösterilmez)<input id="api-key" type="password" autocomplete="off" maxlength="4096" placeholder="sk-..."></label>
+        <p id="api-key-error" class="field-error" hidden></p>
+        <label id="api-provider-confirm-label" class="route-header" hidden><input id="api-provider-confirm" type="checkbox"><span id="api-provider-confirm-text"></span></label>
+        <p id="api-provider-confirm-error" class="field-error" hidden></p>
         <label class="setting-field" for="api-models">Model kimlikleri (virgülle ayırın)<input id="api-models" maxlength="300" placeholder="Örnek: qwen3.8-max-preview, GLM-5.3, deepseek-v4"></label>
+        <p id="api-models-error" class="field-error" hidden></p>
         <button id="add-api-route" type="button">API sağlayıcısını ekle</button>
       </fieldset></details>
       <details class="settings-section"><summary>Özel CLI aracı ekle (herhangi bir komut satırı programı)</summary><fieldset class="settings-body"><legend class="sr-only">Özel CLI aracı ekle (herhangi bir komut satırı programı)</legend>

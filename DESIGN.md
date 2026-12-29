@@ -14,25 +14,25 @@ colors:
   sunken-light: "#f1f4f9"
   ink-dark: "#e8ecf4"
   ink-light: "#121826"
-  muted-dark: "#9aa6ba"
-  muted-light: "#526075"
+  muted-dark: "#b0bbce"
+  muted-light: "#45536a"
   border-dark: "#252e3f"
   border-light: "#d9e0eb"
   border-strong-dark: "#3c485e"
   border-strong-light: "#94a3b8"
-  indigo-accent-dark: "#8d97ff"
+  indigo-accent-dark: "#aeb6ff"
   indigo-accent-light: "#4338ca"
   indigo-solid-dark: "#4f46e5"
   indigo-solid-light: "#4338ca"
   indigo-ink: "#ffffff"
   emerald-ok-dark: "#3dd68c"
-  emerald-ok-light: "#0f7649"
+  emerald-ok-light: "#08613d"
   amber-warn-dark: "#f5b947"
-  amber-warn-light: "#9a4c00"
-  coral-danger-dark: "#f87171"
-  coral-danger-light: "#c22828"
-  sky-info-dark: "#60b5ff"
-  sky-info-light: "#0b66c3"
+  amber-warn-light: "#854000"
+  coral-danger-dark: "#ff9999"
+  coral-danger-light: "#a21927"
+  sky-info-dark: "#81c6ff"
+  sky-info-light: "#084f9f"
 typography:
   page-title:
     fontFamily: "\"Inter Variable\", Inter, \"Segoe UI Variable Text\", \"Segoe UI Variable\", \"Segoe UI\", system-ui, -apple-system, sans-serif"
@@ -161,7 +161,7 @@ A restrained obsidian-slate (dark) and cool-alabaster (light) neutral ladder anc
 
 ### Primary
 - **Indigo Solid** (`#4f46e5` dark / `#4338ca` light): Primary action buttons, active primary controls, and brand mark fill; always paired with crisp white **Indigo Ink** (`#ffffff`) for ≥6.2:1 contrast in dark mode and ≥8.3:1 in light mode.
-- **Indigo Accent** (`#8d97ff` dark / `#4338ca` light): Active tabs, selected pills, links, focus outlines, and highlighted text accents on neutral surfaces.
+- **Indigo Accent** (`#aeb6ff` dark / `#4338ca` light): Active tabs, selected pills, links, focus outlines, and highlighted text accents on neutral surfaces.
 
 ### Neutral
 - **Canvas** (`#0c0f15` dark / `#f5f7fb` light): Application background canvas.
@@ -170,15 +170,15 @@ A restrained obsidian-slate (dark) and cool-alabaster (light) neutral ladder anc
 - **Raised** (`#1b2230` dark / `#ffffff` light): Model cards, buttons, selects, and text inputs.
 - **Sunken** (`#0f131b` dark / `#f1f4f9` light): Filter rails, segmented tracks, metadata blocks, and code/log wells.
 - **Ink** (`#e8ecf4` dark / `#121826` light): Primary text and headings.
-- **Muted** (`#9aa6ba` dark / `#526075` light): Secondary labels, hints, timestamps, and inactive nav items (≥5.9:1 on surface in both themes).
+- **Muted** (`#b0bbce` dark / `#45536a` light): Secondary labels, hints, timestamps, and inactive nav items (≥5.9:1 on surface in both themes).
 - **Border** (`#252e3f` dark / `#d9e0eb` light): Standard structural 1px container edges.
 - **Border Strong** (`#3c485e` dark / `#94a3b8` light): Form inputs, hovered buttons, and dialog frames.
 
 ### Semantic Status
-- **Emerald OK** (`#3dd68c` dark / `#0f7649` light): Connected service, healthy quota (≥50%), succeeded calls.
-- **Amber Warn** (`#f5b947` dark / `#9a4c00` light): Mid quota (20–49%), queued/waiting state, unknown quota, warnings.
-- **Coral Danger** (`#f87171` dark / `#c22828` light): Exhausted/low quota (<20%), auth/verification failure, failed calls, destructive actions.
-- **Sky Info** (`#60b5ff` dark / `#0b66c3` light): Active running tasks and live execution indicators.
+- **Emerald OK** (`#3dd68c` dark / `#08613d` light): Connected service, healthy quota (≥50%), succeeded calls.
+- **Amber Warn** (`#f5b947` dark / `#854000` light): Mid quota (20–49%), queued/waiting state, unknown quota, warnings.
+- **Coral Danger** (`#ff9999` dark / `#a21927` light): Exhausted/low quota (<20%), auth/verification failure, failed calls, destructive actions.
+- **Sky Info** (`#81c6ff` dark / `#084f9f` light): Active running tasks and live execution indicators.
 
 ### Named Rules
 - **The One-Token-File Rule.** Both Pool (`web/`) and Remote (`remote/public/`) must load `/tokens.css` before their own stylesheets. Neither app may invent conflicting accent, surface, or status hex colors.

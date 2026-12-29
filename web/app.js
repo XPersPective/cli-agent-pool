@@ -791,6 +791,7 @@ function applyUpdateStatus(status) {
   if (!$('settings').hidden) renderSettingsUpdates();
 }
 
+let settingsUpdatesSignature = '';
 function renderSettingsUpdates() {
   const box = $('settings-updates');
   if (!box || !settings || !snapshot) return;
@@ -800,6 +801,9 @@ function renderSettingsUpdates() {
   const installed = status.installedVersion || running;
   const autoOn = Boolean(settings.config.autoUpdate);
   const available = Boolean(status.updateAvailable);
+  const signature = JSON.stringify([status, running, autoOn, updateInProgress]);
+  if (signature === settingsUpdatesSignature) return;
+  settingsUpdatesSignature = signature;
 
   const meta = element('div', null, 'update-settings-meta');
   const statusBadge = available
@@ -807,11 +811,9 @@ function renderSettingsUpdates() {
     : status.checkFailed || status.remoteChecked === false || !latest
       ? element('span', status.checkFailed ? 'Güncelleme denetlenemedi.' : 'Denetlenmedi', 'badge warning')
       : element('span', 'Güncel', 'badge ok');
-  meta.append(
-    element('span', `Çalışan sürüm: v${running}`, 'badge subtle'),
-    element('span', latest ? `Son GitHub etiketi: v${latest}` : '—', 'badge subtle'),
-    statusBadge,
-  );
+  $('settings-version').replaceChildren(element('span', `Servis sürümü: v${running}`), statusBadge);
+  if (installed !== running) meta.append(element('span', `Yüklenen v${installed}`, 'badge subtle'));
+  if (latest && latest !== running) meta.append(element('span', `Son GitHub etiketi: v${latest}`, 'badge subtle'));
 
   const row = element('div', null, 'update-settings-row');
   const autoWrap = element('div', null, 'update-auto-field');
@@ -858,6 +860,7 @@ function renderSettingsUpdates() {
 
   const actions = element('div', null, 'actions');
   const checkBtn = element('button', 'Etiketleri denetle');
+  checkBtn.id = 'settings-check-update';
   checkBtn.type = 'button';
   checkBtn.addEventListener('click', () => void action(async () => {
     const fresh = await checkForUpdates(true);
@@ -869,14 +872,14 @@ function renderSettingsUpdates() {
     }
   }));
   const nowBtn = element('button', available ? `Güncelle ve yeniden başlat (v${status.targetVersion || latest})` : 'Şimdi güncelle / yenile', available ? 'primary' : '');
+  nowBtn.id = 'settings-run-update';
   nowBtn.type = 'button';
   nowBtn.disabled = updateInProgress;
   nowBtn.addEventListener('click', () => void action(triggerUpdate));
   actions.append(checkBtn, nowBtn);
 
   row.append(autoWrap, actions);
-  const tagNote = element('p', 'Yalnızca GitHub sürüm etiketi (vX.Y.Z) yükseltildiğinde güncelleme algılanır; sıradan commit/push değişiklikleri güncellemeyi tetiklemez.', 'hint');
-  box.replaceChildren(meta, row, tagNote);
+  withStableView(() => box.replaceChildren(...(meta.childElementCount ? [meta, row] : [row])));
 }
 
 async function checkForUpdates(force = false) {
@@ -990,7 +993,7 @@ async function refresh() {
   if (refreshing || serviceStopped) return;
   refreshing = true;
   try {
-    const wasOffline = $('connection-state').dataset.connected !== 'true' && $('connection-state').textContent !== 'Bağlanıyor';
+    const wasOffline = $('connection-state').dataset.connected === 'false';
     snapshot = await call('snapshot');
     if (snapshot.version) {
       if (!loadedAppVersion) loadedAppVersion = snapshot.version;
@@ -1544,34 +1547,52 @@ function renderSettingsSubscriptionPane(route, sub, email, issue) {
 
 // Bir liste yeniden kurulurken sayfa kaydırma konumu, odak ve açık paneller korunur;
 // kullanıcı yerini kaybetmez.
+const viewControls = 'button, input, select, textarea, a[href], summary, [tabindex]';
+function getViewFocus(active) {
+  const owner = active?.closest('[data-view-key]');
+  const scope = (owner?.parentElement || active?.parentElement)?.closest('[id]');
+  const controlType = node => [node.tagName, node.type, [...node.classList].filter(name => name !== 'selected').join(' ')].join(':');
+  const matchingControls = row => [...row.querySelectorAll(viewControls)].filter(node => controlType(node) === controlType(active));
+  const controlIndex = owner && owner !== active ? matchingControls(owner).indexOf(active) : -1;
+  const label = active?.getAttribute('aria-label');
+
+  return () => {
+    if (!active || active.isConnected) return;
+    const root = scope && $(scope.id);
+    const row = owner && root && [...root.querySelectorAll('[data-view-key]')].find(node => node.dataset.viewKey === owner.dataset.viewKey);
+    const replacement = active.id ? $(active.id)
+      : row ? (owner === active ? row : matchingControls(row)[controlIndex] || row.querySelector('.model-select'))
+      : !owner && label && root ? [...root.querySelectorAll(viewControls)].find(node => node.getAttribute('aria-label') === label)
+      : null;
+    replacement?.focus({ preventScroll: true });
+  };
+}
+
 function withStableView(render) {
   const scrollY = window.scrollY;
-  const scrollContainers = ['pool-panel', 'settings', 'calls-panel'].map(id => [id, $(id)?.scrollTop || 0]);
+  const scrollContainers = ['pool-panel', 'settings', 'calls-panel', 'group-summary'].map(id => [id, $(id)?.scrollTop || 0, $(id)?.scrollLeft || 0]);
   const routeListScroll = document.querySelector('.route-models-list')?.scrollTop || 0;
-  const active = document.activeElement;
-  const activeId = active?.id || '';
-  const activeLabel = active?.getAttribute?.('aria-label') || '';
-  const openDetails = new Set();
-  for (const node of document.querySelectorAll('details')) {
-    if (node.open) openDetails.add(`${node.querySelector('summary')?.textContent?.trim() || ''}`);
-  }
+  const restoreFocus = getViewFocus(document.activeElement);
+  const opened = [...document.querySelectorAll('details[open]')];
+  const detailKey = node => node.id || node.querySelector('summary')?.textContent?.trim() || '';
   try {
     render();
   } finally {
+    const openDetails = new Set(opened.filter(node => !node.isConnected).map(detailKey).filter(Boolean));
+    if (openDetails.size) {
+      for (const node of document.querySelectorAll('details')) {
+        const key = detailKey(node);
+        if (openDetails.has(key)) node.open = true;
+      }
+    }
     window.scrollTo({ top: scrollY });
-    for (const [id, top] of scrollContainers) { const el = $(id); if (el) el.scrollTop = top; }
+    for (const [id, top, left] of scrollContainers) {
+      const el = $(id);
+      if (el) { el.scrollTop = top; el.scrollLeft = left; }
+    }
     const routeList = document.querySelector('.route-models-list');
     if (routeList) routeList.scrollTop = routeListScroll;
-    if (activeId) {
-      $(activeId)?.focus?.({ preventScroll: true });
-    } else if (activeLabel) {
-      const match = [...document.querySelectorAll('[aria-label]')].find(node => node.getAttribute('aria-label') === activeLabel);
-      match?.focus?.({ preventScroll: true });
-    }
-    for (const node of document.querySelectorAll('details')) {
-      const key = node.querySelector('summary')?.textContent?.trim() || '';
-      if (openDetails.has(key)) node.open = true;
-    }
+    restoreFocus();
   }
 }
 
@@ -1893,6 +1914,33 @@ const apiProviderPresets = Object.freeze({
   },
 });
 
+const apiFieldIds = ['api-id', 'api-base-url', 'api-key', 'api-provider-confirm', 'api-models'];
+function setApiFieldError(id, message = '') {
+  const field = $(id);
+  const messageId = `${id}-error`;
+  const error = $(messageId);
+  error.textContent = message;
+  error.hidden = !message;
+  if (message) {
+    field.setAttribute('aria-invalid', 'true');
+    field.setAttribute('aria-describedby', messageId);
+  } else {
+    field.removeAttribute('aria-invalid');
+    field.removeAttribute('aria-describedby');
+  }
+}
+
+function apiSettingsErrors({ id, baseUrl, modelNames, preset, apiKey, confirmed }, routes) {
+  const errors = {};
+  if (!/^[a-zA-Z0-9_-]+$/.test(id)) errors['api-id'] = 'Bağlantı kimliği yalnızca harf, rakam, tire ve alt çizgi içermelidir.';
+  else if (routes.some(route => route.id === id)) errors['api-id'] = 'Bu bağlantı kimliği zaten tanımlı.';
+  if (!baseUrl) errors['api-base-url'] = 'API Base URL girin.';
+  if (preset && !apiKey) errors['api-key'] = 'API anahtarını girin.';
+  if (preset && !confirmed) errors['api-provider-confirm'] = 'Devam etmek için plan türünü onaylayın.';
+  if (!modelNames.length) errors['api-models'] = 'En az bir model kimliği girin.';
+  return errors;
+}
+
 function updateApiPreset() {
   const preset = apiProviderPresets[$('api-provider-preset').value];
   $('api-provider-note').textContent = preset?.note || '';
@@ -1908,11 +1956,18 @@ function updateApiPreset() {
     $('api-models').value = preset.model;
   }
   $('api-key').value = '';
+  for (const id of apiFieldIds) setApiFieldError(id);
   for (const id of ['api-base-url', 'api-protocol', 'api-billing', 'api-models']) $(id).disabled = Boolean(preset);
 }
 
 $('api-provider-preset').addEventListener('change', updateApiPreset);
-$('add-api-route').addEventListener('click', () => void action(async () => {
+for (const id of apiFieldIds) {
+  $(id).addEventListener('input', () => {
+    if ($(id).getAttribute('aria-invalid') === 'true') setApiFieldError(id);
+  });
+}
+$('add-api-route').addEventListener('click', () => {
+  if (busy || !settings || !baseConfig || !snapshot) return;
   const id = $('api-id').value.trim();
   const protocol = $('api-protocol').value;
   const billing = $('api-billing').value;
@@ -1920,11 +1975,14 @@ $('add-api-route').addEventListener('click', () => void action(async () => {
   const apiKey = $('api-key').value.trim();
   const modelNames = $('api-models').value.split(',').map(s => s.trim()).filter(Boolean);
   const preset = apiProviderPresets[$('api-provider-preset').value];
-  if (preset && (!apiKey || !$('api-provider-confirm').checked)) throw new Error('Sağlayıcı anahtarını girin ve plan türünü doğrulayın.');
-  if (!/^[a-zA-Z0-9_-]+$/.test(id)) throw new Error('Bağlantı kimliği yalnızca harf, rakam, tire ve alt çizgi içermelidir.');
-  if (baseConfig.routes.some(route => route.id === id)) throw new Error('Bu bağlantı kimliği zaten tanımlı.');
-  if (!baseUrl) throw new Error('API Base URL girin.');
-  if (!modelNames.length) throw new Error('En az bir model kimliği girin.');
+  const errors = apiSettingsErrors({ id, baseUrl, modelNames, preset, apiKey, confirmed: $('api-provider-confirm').checked }, baseConfig.routes);
+  for (const fieldId of apiFieldIds) setApiFieldError(fieldId, errors[fieldId]);
+  const firstError = Object.keys(errors)[0];
+  if (firstError) { $(firstError).focus(); return; }
+  void action(() => addApiRoute({ id, protocol, billing, baseUrl, apiKey, modelNames, preset }));
+});
+
+async function addApiRoute({ id, protocol, billing, baseUrl, apiKey, modelNames, preset }) {
   const hostAdapter = protocol === 'anthropic' ? 'claude' : 'opencode';
   const cli = snapshot.installed.find(item => item.adapter === hostAdapter && item.executable);
   if (!cli) throw new Error(`${protocol} API yuvası için bilgisayarınızda ${hostAdapter} CLI kurulu olmalıdır.`);
@@ -1954,7 +2012,7 @@ $('add-api-route').addEventListener('click', () => void action(async () => {
   renderPool();
   await refresh();
   notice(preset ? `${id} bağlantısı eklendi. Kullanmak için modeli havuza ekleyip bağlantıyı seçin.` : `${id} API bağlantısı eklendi ve etkinleştirildi.`);
-}));
+}
 
 $('add-custom-cli').addEventListener('click', () => void action(async () => {
   const id = $('custom-cli-id').value.trim();
@@ -2005,8 +2063,9 @@ function switchPage(page) {
     selectedTask = null;
     selectedTaskStamp = '';
     for (const [id, target] of [['pool-tab', 'pool'], ['calls-tab', 'calls'], ['open-settings', 'settings']]) {
-      if (page === target) $(id).setAttribute('aria-current', 'page');
-      else $(id).removeAttribute('aria-current');
+      const selected = page === target;
+      $(id).setAttribute('aria-selected', String(selected));
+      $(id).tabIndex = selected ? 0 : -1;
     }
   } finally { switchingPage = false; }
 }
@@ -2014,6 +2073,27 @@ function switchPage(page) {
 document.querySelector('.skip').addEventListener('click', () => { switchPage('pool'); $('toggle-pool').focus(); });
 $('pool-tab').addEventListener('click', () => switchPage('pool'));
 $('calls-tab').addEventListener('click', () => switchPage('calls'));
+function handlePageTabKeys(event) {
+  const tabs = [...event.currentTarget.querySelectorAll('[role=tab]')];
+  const index = tabs.indexOf(event.target);
+  if (index === -1) return;
+  let next;
+  if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+  else if (event.key === 'ArrowLeft') next = (index + tabs.length - 1) % tabs.length;
+  else if (event.key === 'Home') next = 0;
+  else if (event.key === 'End') next = tabs.length - 1;
+  else return;
+  event.preventDefault();
+  tabs[next].focus();
+  tabs[next].click();
+}
+document.querySelector('.main-tabs').addEventListener('keydown', handlePageTabKeys);
+$('pool-more-filters').addEventListener('click', event => {
+  const toggle = event.currentTarget;
+  const open = toggle.getAttribute('aria-expanded') !== 'true';
+  toggle.setAttribute('aria-expanded', String(open));
+  $('pool-panel').classList.toggle('show-pool-options', open);
+});
 $('pool-search').addEventListener('input', () => { $('pool-models').scrollTop = 0; renderCatalog(); });
 $('pool-member-search')?.addEventListener('input', () => { $('pool-members').scrollTop = 0; renderPool(); });
 $('hidden-search')?.addEventListener('input', () => { $('hidden-models').scrollTop = 0; renderHidden(); });
@@ -2222,6 +2302,7 @@ function makeHierarchyLevel(labelText, items, selectedVal, onPick, variant = 'fl
     const disabledSuffix = variant !== 'tool' && item.enabled === false ? ' (Kapalı)' : '';
     const btn = element('button', null);
     btn.type = 'button';
+    btn.dataset.viewKey = JSON.stringify([variant, item.id]);
     if (variant === 'tool' && item.id !== '__all__') {
       btn.append(adapterIcon(item.id));
       btn.append(document.createTextNode(`${item.label}${disabledSuffix} (${item.count})`));
@@ -2378,6 +2459,7 @@ function renderPoolBody() {
   // Render compact top group tabs: UI-only "Tümünü Göster" (__all__) + each pool category
   const allCard = element('button', null, 'group-card group-__all__');
   allCard.type = 'button';
+  allCard.dataset.viewKey = '__all__';
   allCard.title = 'Tüm havuz kategorilerindeki modelleri tek ekranda göster';
   allCard.setAttribute('aria-pressed', String(isAllGroup(selectedGroup)));
   allCard.append(element('strong', groupLabels.__all__), element('span', `(${baseMemberPool.length})`));
@@ -2393,6 +2475,7 @@ function renderPoolBody() {
     const count = baseMemberPool.filter(({ model }) => memberships(model).some(member => member.group === group)).length;
     const card = element('button', null, `group-card group-${group}`);
     card.type = 'button';
+    card.dataset.viewKey = group;
     card.setAttribute('aria-pressed', String(selectedGroup === group));
     const title = element('strong', groupLabel(group));
     if (title.textContent !== groupLabels[group]) title.dataset.noI18n = '';
@@ -3116,6 +3199,7 @@ function modelCard(route, model, member, options = {}) {
 
   const effectiveBoard = boardKey || (hiddenView ? 'hidden' : member ? 'pool' : 'catalog');
   const cardKey = JSON.stringify([effectiveBoard, route.id, model.id]);
+  row.dataset.viewKey = cardKey;
   const isMiniExpanded = displayMode === 'mini' && expandedMiniCards.has(cardKey);
   const renderAsMini = displayMode === 'mini' && !isMiniExpanded;
   if (displayMode === 'mini') {
@@ -3239,6 +3323,7 @@ function modelCard(route, model, member, options = {}) {
     const miniBottom = element('div', null, 'mini-row-bottom');
     const mailSpan = element('span', subLabel, 'mini-email');
     mailSpan.title = subLabel;
+    if (email || route.label) mailSpan.dataset.noI18n = '';
     const quotaWrap = compactQuotaPills(q, model.id, quotaErrors[route.id] || '', issue, model.billing ?? route.billing);
     const miniActions = element('div', null, 'mini-actions');
 
@@ -3277,7 +3362,10 @@ function modelCard(route, model, member, options = {}) {
 
   const accountStack = element('div', null, 'model-account-stack');
   const emailRow = element('div', null, 'model-account-row');
-  emailRow.append(element('span', subLabel, email || route.label ? 'model-email-badge' : 'badge subtle'));
+  const accountLabel = element('span', subLabel, email || route.label ? 'model-email-badge' : 'badge subtle');
+  accountLabel.title = subLabel;
+  if (email || route.label) accountLabel.dataset.noI18n = '';
+  emailRow.append(accountLabel);
   const accountRow = element('div', null, 'model-account-row');
   accountRow.append(
     element('span', `${adapterLabels[route.adapter] || route.adapter}${route.api ? ' · API' : ''}`, 'model-provider-tag'),
@@ -4238,3 +4326,4 @@ function refreshOnResume() {
 }
 document.addEventListener('visibilitychange', refreshOnResume);
 window.addEventListener('focus', refreshOnResume);
+window.addEventListener('online', refreshOnResume);

@@ -13,6 +13,7 @@
   }
   button, input, textarea, select {
     font: inherit;
+    font-size: var(--text-control);
     color: inherit;
   }
   button { cursor: pointer; }
@@ -27,7 +28,7 @@
   }
   button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
     outline: none;
-    box-shadow: var(--ring);
+    box-shadow: var(--focus-ring);
   }
   .svg-ic { flex: 0 0 auto; display: inline-block; vertical-align: middle; }
 }
@@ -291,6 +292,7 @@
 
   /* Project-grouped Chats */
   .chat-folder-group { display: flex; flex-direction: column; gap: 2px; }
+  .chat-folder-list { display: grid; gap: 2px; list-style: none; margin: 0; padding: 0; }
   .chat-folder-head {
     display: flex;
     align-items: center;
@@ -345,7 +347,7 @@
     padding: 3px 2px;
   }
   .chat-item-title {
-    font-size: 13px;
+    font-size: var(--text-control);
     font-weight: 500;
     white-space: nowrap;
     overflow: hidden;
@@ -404,7 +406,7 @@
     transition: background 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
   }
   .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-  .btn-sm { min-height: 33px; padding: 0 11px; font-size: 12.5px; }
+  .btn-sm { min-height: var(--control-h-sm); padding: 0 11px; font-size: var(--text-control); }
   .btn-primary { background: var(--primary-btn); color: var(--primary-btn-ink); }
   .btn-primary:hover:not(:disabled) { background: var(--primary-btn-hover); }
   .btn-secondary { background: var(--bg-surface); border-color: var(--border); color: var(--text); }
@@ -792,6 +794,20 @@
   .ctx-chip.active { color: var(--text); border-color: var(--border-strong); background: var(--bg-surface); }
 
   /* Textarea */
+  .composer-availability {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--s-2);
+    margin-block-end: var(--s-2);
+    padding: var(--s-2) var(--s-3);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--bg-elevated);
+    color: var(--text-muted);
+    font-size: var(--text-control);
+  }
   .composer-input-row { padding: 8px 12px 4px; }
   .composer-input-row textarea {
     field-sizing: content;
@@ -803,7 +819,7 @@
     outline: none;
     background: transparent;
     resize: none;
-    font-size: 14.5px;
+    font-size: var(--text-base);
     line-height: 1.45;
     padding: 0;
   }
@@ -1001,7 +1017,9 @@
     background: var(--bg-elevated);
     border: 1px solid var(--border);
   }
-  .panel-card h3 { margin: 0 0 4px; font-size: 14.5px; font-weight: 650; }
+  .panel-card h3, .panel-card h4 { margin: 0 0 4px; font-size: var(--text-title); font-weight: 650; }
+  .settings-groups { gap: var(--s-5); }
+  .settings-group-heading { margin: 0; font-size: var(--text-title); font-weight: 650; }
   .session-group { padding: 0; overflow: hidden; }
   .session-group.is-active { border-color: color-mix(in oklab, var(--accent) 45%, var(--border)); }
   .session-group-summary {
@@ -1098,7 +1116,7 @@
     padding: 10px 14px;
     border-bottom: 1px solid var(--border);
   }
-  .dialog-head h2 { margin: 0; font-size: 14.5px; font-weight: 700; }
+  .dialog-head h2 { margin: 0; font-size: var(--text-title); font-weight: 700; }
   .dialog-body {
     flex: 1 1 auto;
     overflow-y: auto;
@@ -1128,6 +1146,8 @@
   /* Antigravity-Style Model Picker */
   .picker-search-wrap { padding: 8px 12px 6px; border-bottom: 1px solid var(--border); }
   .picker-groups-body { padding: 8px 10px 12px; gap: 10px; }
+  .picker-empty { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--s-2); }
+  .picker-empty p { margin: 0; }
   .picker-cat-block { display: flex; flex-direction: column; gap: 3px; }
   .picker-cat-head {
     display: flex;
@@ -1160,7 +1180,7 @@
     justify-content: space-between;
     gap: 8px;
     width: 100%;
-    min-height: 36px;
+    min-height: var(--control-height);
     padding: 6px 9px;
     border-radius: 8px;
     border: 1px solid transparent;
@@ -1173,7 +1193,7 @@
   .model-check { width: 14px; font-size: 12px; color: var(--accent); flex: 0 0 auto; text-align: center; }
   .model-row-text { min-width: 0; display: flex; flex-direction: column; }
   .model-row-name {
-    font-size: 12.5px;
+    font-size: var(--text-model);
     font-weight: 500;
     color: var(--text);
     line-height: 1.3;
@@ -1240,16 +1260,14 @@
   details.quota-tool-group[open] > .quota-tool-summary .quota-tool-chevron::before { transform: rotate(90deg); }
   .quota-tool-accounts {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
     gap: 8px;
     padding: 0 10px 10px;
   }
   .quota-card-head { gap: 6px; align-items: center; }
   .quota-account-name {
-    font-size: 12.5px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    font-size: var(--text-control);
+    overflow-wrap: anywhere;
     min-width: 0;
   }
   .quota-card-head-right { display: inline-flex; align-items: center; gap: 5px; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; }
@@ -1262,7 +1280,7 @@
     grid-template-columns: 36px 46px 1fr;
     align-items: baseline;
     gap: 6px;
-    font-size: 12px;
+    font-size: var(--text-label);
     font-variant-numeric: tabular-nums;
   }
   .quota-line-period { color: var(--text-muted); white-space: nowrap; }
@@ -1271,6 +1289,9 @@
   .quota-line-pct.warn { color: var(--warn); }
   .quota-line-pct.danger { color: var(--danger); }
   .quota-line-reset { font-size: var(--text-xs); color: var(--text-muted); text-align: right; white-space: nowrap; }
+  .quota-line-row.quota-unmeasured { grid-template-columns: minmax(0, 1fr); }
+  .quota-plan { color: var(--text); font-weight: 600; }
+  .quota-unmeasured-note { overflow-wrap: anywhere; }
 
   .effort-inline-row {
     display: flex;
@@ -1555,6 +1576,8 @@
     background: var(--bg-surface);
   }
   .pool-mgmt-row.selected { border-color: var(--accent); background: var(--accent-bg); }
+  .pool-mgmt-row .model-row-grow { flex: 1 1 24ch; }
+  .pool-mgmt-row .sub-pill { display: inline-block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   .pool-mgmt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
   .pool-add-select {
     min-height: 28px;
@@ -1592,7 +1615,7 @@
   }
 
   @media (pointer: coarse) {
-    input[type="text"], input[type="search"], textarea, select { font-size: 16px; }
+    input[type="text"], input[type="search"], textarea, select { font-size: max(1rem, var(--text-control)); }
   }
 
   @media (prefers-contrast: more) {

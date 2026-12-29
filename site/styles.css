@@ -590,8 +590,8 @@ p code, li code {
   text-align: left;
   font-size: 13px;
   color: var(--text-strong);
-  overflow-x: auto;
-  white-space: nowrap;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .hero-meta-strip {
@@ -1987,7 +1987,7 @@ p code, li code {
   min-width: 0;
   background: var(--sunken);
   padding: 22px 24px;
-  overflow-x: auto;
+  overflow: hidden;
 }
 
 .ide-code-area pre {
@@ -1995,6 +1995,8 @@ p code, li code {
   font-size: 13px;
   line-height: 1.7;
   color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .tok-comment { color: var(--syn-comment); }
@@ -2292,7 +2294,8 @@ p code, li code {
 .step-code pre {
   margin: 0;
   padding: 12px 14px;
-  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   font-size: 12px;
   line-height: 1.65;
   color: var(--text-strong);

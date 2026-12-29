@@ -9,10 +9,10 @@ their caller's instructions when choosing an entrypoint/model/category.
 A follow-up receives a distinct task ID. Use the Pool conversationId for later turns, even after a wait or reconnect. The CLI process starts again with its native session ID. Confirmed means the CLI emitted the expected ID. Pending or unconfirmed does not prove continuity. Native context can still cost tokens. Unknown conversation IDs never create sessions. Keep at least the last task until the chat is finished.
 
 The service starts automatically through CLI, stdio MCP or RPC. Fast read-only HTTP
-queries use `http://127.0.0.1:<port>/api/{catalog,pools,quotas,model,select,help,capabilities,connections}`;
-task endpoints (`/api/tasks`, `/api/tools/*`) require `Authorization: Bearer <access-token>`.
-RPC accepts one
-{ "tool": "pool_catalog", "arguments": { "query": "flash" } } on stdin. Prompts
+queries without Bearer token use `http://127.0.0.1:<port>/api/{catalog,pools,quotas,model,select,help,capabilities,connections}` and `GET /api/tools/<publicTool>` (unauthenticated queries strip emails/verificationUrl and keep `/api/select` cached-only);
+task endpoints (`/api/tasks*`, `/api/conversations/*/follow-up`), live quota probes (`GET /api/quotas/<routeId>?live=1`), and `POST /api/tools/*` require `Authorization: Bearer <access-token>`.
+RPC accepts one strict JSON object on stdin:
+`{ "tool": "pool_catalog", "arguments": { "query": "flash" } }` (`arguments` is required as a plain object, e.g. `{}`). Prompts
 can use pool_submit over RPC without entering command arguments. mcp-config prints
 credential-free stdio settings. Runtime state is in the installed runtime locator,
 not the repository; desktop and CLI share it. Do not copy provider credentials.
@@ -59,20 +59,23 @@ when compact diagnostics are insufficient.
 ## Director execution (pb-director/1)
 
 Query pool_capabilities before sending optional fields. Owner sessions may run
-pool_preflight {routeId,modelId?,effort?,workspace,readPaths?,capabilities?} or:
+pool_preflight {routeId,modelId?,effort?,workspace,readPaths?,capabilities?,force?} or:
 
 ~~~sh
-cli-agent-pool preflight --route ROUTE --model MODEL --workspace "/project" --read-path "/absolute/skills-library"
+cli-agent-pool preflight --route ROUTE [--model MODEL] [--effort EFFORT] [--workspace "/project"] [--read-path "/absolute/skills-library"] [--capability CAP] [--force] [--detach]
 ~~~
 
 Poll returned id via pool_get_task and inspect preflight.ready, or query
 pool_preflight_status (read-only, requires Bearer token). The key includes effort,
-CLI version and native settings. Missing/expired keys return PREFLIGHT_REQUIRED;
-failures include per-capability fixes. Model reports alone never prove permission
-readiness. readOutside requires a native Read tool event and exact random line;
-shell-only readers cannot certify that capability.
+CLI version and native settings. Missing, stale (7d), or settings-changed caches
+return PREFLIGHT_REQUIRED; a running probe whose in-memory secrets were lost
+across a service restart fails with PREFLIGHT_EXPIRED. Failures include
+per-capability fixes. Model reports alone never prove permission readiness.
+readOutside requires a native Read tool event and exact random line; shell-only
+readers cannot certify that capability.
 
-Submit profile:director, kind:write, mode:execute, pinned route/model and the same
+Submit profile:director, kind:write, mode:execute, required routeId (optional
+modelId is auto-selected and pinned when omitted) and the same
 readPaths/capabilities/effort. Native Claude/Codex/Antigravity are supported;
 WSL, custom/API and paid_api routes are refused. Codex stays workspace-write;
 shell network needs explicit route sandboxNetwork:true. Pool does not broaden
@@ -80,12 +83,15 @@ native shell grants. Antigravity duplicate deepest project mappings fail
 PROJECT_AMBIGUOUS with the files to repair. Workers in sibling worktrees need a
 native project mapping the worktrees' parent folder; submission creates no grants.
 
-Optional director fields: onExit:{argv:[absolute executable,args...],
-timeoutSeconds:300}, ackDeadlineSeconds:60..3600, startDeadlineSeconds:60..86400,
-idleTimeoutSeconds:300..86400, stopOnQuotaBarrierPercent:1..50,
-supersedesTaskId:uuid, secretEnv:{PB_RELAY_TOKEN:value}. Values are memory
-only, never stored or included in idempotency content. Queued secret-bearing tasks
-fail SECRET_LOST after restart. Do not place secrets in prompts or hook argv.
+Optional director lifecycle fields (require profile:director):
+onExit:{argv:[absolute executable (no .cmd/.bat/.ps1 or symlinks),args... (1..64)],
+timeoutSeconds:1..600 (default 300)}, ackDeadlineSeconds:60..3600,
+startDeadlineSeconds:60..86400, idleTimeoutSeconds:0..86400 (0 disables idle cutoff),
+stopOnQuotaBarrierPercent:1..50, supersedesTaskId:uuid,
+secretEnv:{PB_RELAY_TOKEN:value} (keys match /^PB_[A-Z_]{1,32}$/, max 16 keys,
+1..4096 chars). Values are memory only, never stored or included in idempotency
+content. Queued secret-bearing tasks fail SECRET_LOST after restart. Do not place
+secrets in prompts or hook argv.
 CLI_AGENT_POOL_TASK_ID and CLI_AGENT_POOL_TASK_TOKEN reach native tasks; CLI/stdin
 MCP bridges forward the token and worker marker automatically. Keep them when
 calling Pool from a wrapper. A running director can ack itself and submit a
@@ -108,8 +114,8 @@ and CLI_AGENT_POOL_HOME, without daemon secrets or worker/token/secret env) afte
 process teardown, with closed stdin. It may call Pool. Bare code 75 retries three
 times (30s apart); code 75 with CAP_WAKE_AT <ISO> or CAP_RETRY_AFTER <seconds>
 schedules extended wakeups (5s..3600s, up to 200 cycles) for quota-reset or
-network-outage recovery. Last 2KB redacted output is retained; CAP_NOTIFY lines
-appear as redacted task notifications. Pending hooks recover at restart; a launch
-interrupted at an uncertain point is not replayed blindly. Relay recover should be
-idempotent and also callable manually. Watchdog works only while the service runs;
-Pool stores no relay record and never selects a successor.
+network-outage recovery. Last 2KB redacted output is retained; up to 10 CAP_NOTIFY
+lines (600 chars each) appear as redacted task notifications. Pending hooks recover
+at restart; a launch interrupted at an uncertain point is not replayed blindly.
+Relay recover should be idempotent and also callable manually. Watchdog works only
+while the service runs; Pool stores no relay record and never selects a successor.

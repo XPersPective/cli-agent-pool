@@ -879,6 +879,7 @@ export function createRemoteServer({
         await syncTailscaleListener();
         const health = await pool.health();
         const running = health?.status === 'ok';
+        let poolsLoaded = false;
         let pools = [], models = [], quotas = [], connections = [], tasks = [];
         if (running) {
           const [pRes, mRes, qRes, cRes, tRes] = await Promise.allSettled([
@@ -888,7 +889,11 @@ export function createRemoteServer({
             pool.connections(),
             pool.tasks(60),
           ]);
-          if (pRes.status === 'fulfilled') pools = pRes.value?.categories || pRes.value?.pools || (Array.isArray(pRes.value) ? pRes.value : []);
+          if (pRes.status === 'fulfilled') {
+            const list = pRes.value?.categories ?? pRes.value?.pools ?? pRes.value;
+            poolsLoaded = Array.isArray(list);
+            if (poolsLoaded) pools = list;
+          }
           if (mRes.status === 'fulfilled') models = mRes.value || [];
           if (qRes.status === 'fulfilled') quotas = qRes.value?.connections || (Array.isArray(qRes.value) ? qRes.value : []);
           if (cRes.status === 'fulfilled') connections = Array.isArray(cRes.value) ? cRes.value : [];
@@ -935,16 +940,19 @@ export function createRemoteServer({
           models = sortModelsAlpha(models.map(m => enrichModel(m, routeWindowsByRoute, routeMetaByRoute)));
           if (pools.length && typeof pool.poolModels === 'function') {
             const perPool = await Promise.allSettled(pools.map(p => pool.poolModels(p.id)));
-            pools = pools.map((p, idx) => ({
-              ...p,
-              label: p.label || p.name || p.id,
-              models: sortModelsAlpha(
-                (perPool[idx]?.status === 'fulfilled' ? (perPool[idx].value?.models || []) : [])
-                  .map(m => enrichModel(m, routeWindowsByRoute, routeMetaByRoute)),
-              ),
-            }));
+            pools = pools.map((p, idx) => {
+              const entries = perPool[idx].value?.models;
+              return {
+                ...p,
+                label: p.label || p.name || p.id,
+                modelsLoaded: Array.isArray(entries),
+                models: Array.isArray(entries)
+                  ? sortModelsAlpha(entries.map(m => enrichModel(m, routeWindowsByRoute, routeMetaByRoute)))
+                  : [],
+              };
+            });
           } else {
-            pools = pools.map(p => ({ ...p, label: p.label || p.name || p.id }));
+            pools = pools.map(p => ({ ...p, label: p.label || p.name || p.id, modelsLoaded: Array.isArray(p.models) }));
           }
           // Enrich active tasks (queued/starting/running/cancelling) with live progress events, queueReason & blockedBy
           const activeTaskIds = tasks.filter(t => !TERMINAL_STATES.has(t.state)).slice(0, 10);
@@ -981,6 +989,7 @@ export function createRemoteServer({
           remoteVersion: version,
           device,
           poolHealth: health,
+          poolsLoaded,
           pools,
           models,
           quotas,

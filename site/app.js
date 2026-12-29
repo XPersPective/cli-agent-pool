@@ -8,6 +8,7 @@
       'nav.adapters': 'Adaptörler',
       'nav.install': 'Kurulum',
       'nav.star': 'Star',
+      'nav.starLink': 'Yıldız vermek için CLI Agent Pool GitHub deposunu aç',
       'hero.releaseNote': 'Çoklu Antigravity OAuth & konuşma gruplama yayında',
       'hero.title': 'Tüm yerel AI CLI’larınız için tek kontrol düzlemi.',
       'hero.lead': 'Codex, Claude Code, Antigravity, OpenCode, ZCode, Qwen, MiniMax, Kimi, LM Studio ve Ollama aboneliklerinizi kimlik bilgisi kopyalamadan tek bir yerel MCP görev havuzunda birleştirin. Canlı kota izleyin, katı havuz duvarları koyun ve sürpriz API faturasını tarihe gömün.',
@@ -112,6 +113,7 @@
       'nav.adapters': 'Adapters',
       'nav.install': 'Install',
       'nav.star': 'Star',
+      'nav.starLink': 'Open the CLI Agent Pool GitHub repository to give it a star',
       'hero.releaseNote': 'Multi-account Antigravity OAuth & conversation grouping live',
       'hero.title': 'One local control plane for every AI CLI you own.',
       'hero.lead': 'Unify Codex, Claude Code, Antigravity, OpenCode, ZCode, Qwen, MiniMax, Kimi, LM Studio, and Ollama under a single local MCP task pool without copying a single credential. Track live quotas, enforce strict pool walls, and eliminate surprise API bills.',
@@ -326,8 +328,16 @@
     },
   };
 
-  let lang = localStorage.getItem('cap_site_lang') === 'tr' ? 'tr' : 'en';
-  let theme = localStorage.getItem('cap_site_theme') || (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  function readPreference(key) {
+    try { return window.localStorage.getItem(key); } catch { return null; }
+  }
+
+  function savePreference(key, value) {
+    try { window.localStorage.setItem(key, value); } catch { /* preferences remain active for this page */ }
+  }
+
+  let lang = readPreference('cap_site_lang') === 'tr' ? 'tr' : 'en';
+  let theme = readPreference('cap_site_theme') || (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
   let consoleView = 'pools';
   let activePool = 'high';
   let activeOs = 'win';
@@ -344,7 +354,7 @@
   function applyTheme(next) {
     theme = next === 'light' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem('cap_site_theme', theme);
+    savePreference('cap_site_theme', theme);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', theme === 'light' ? '#f6f8fc' : '#080a0f');
   }
@@ -352,7 +362,7 @@
   function applyLang(next) {
     lang = next === 'en' ? 'en' : 'tr';
     document.documentElement.lang = lang;
-    localStorage.setItem('cap_site_lang', lang);
+    savePreference('cap_site_lang', lang);
     document.title = lang === 'en'
       ? 'CLI Agent Pool — One local control plane for every AI CLI you own'
       : 'CLI Agent Pool — Tüm yerel AI CLI’larınız için tek kontrol düzlemi';
@@ -364,6 +374,9 @@
     });
     document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
       el.setAttribute('placeholder', t(el.getAttribute('data-i18n-placeholder')));
+    });
+    document.querySelectorAll('[data-i18n-aria-label]').forEach((el) => {
+      el.setAttribute('aria-label', t(el.getAttribute('data-i18n-aria-label')));
     });
 
     if (lang === 'en') {
@@ -1049,8 +1062,8 @@
       const code = document.getElementById('heroInstallCmd');
       if (code) {
         code.textContent = activeOs === 'win'
-          ? 'npm ci --ignore-scripts; npm run setup'
-          : 'npm ci --ignore-scripts && npm run setup';
+          ? 'git clone https://github.com/XPersPective/cli-agent-pool.git; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Set-Location cli-agent-pool; npm ci --ignore-scripts; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; npm run setup'
+          : 'git clone https://github.com/XPersPective/cli-agent-pool.git && cd cli-agent-pool && npm ci --ignore-scripts && npm run setup';
       }
     });
 

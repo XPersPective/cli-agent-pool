@@ -7,6 +7,48 @@ export const LANG_STORAGE_KEY = 'cli-agent-pool-lang';
 export const SUPPORTED_LANGS = Object.freeze(['en', 'tr']);
 
 const TR_TO_EN = new Map([
+  ['Diğer filtreler', 'More filters'],
+  ['Bu tarayıcı', 'This browser'],
+  ['Yerel servis', 'Local service'],
+  ['API anahtarını girin.', 'Enter the API key.'],
+  ['Devam etmek için plan türünü onaylayın.', 'Confirm the plan type to continue.'],
+  ['Etiketleri denetle', 'Check for updates'],
+  ['Kotalar', 'Quotas'],
+  ['Otomatik Model', 'Automatic model'],
+  ['Otomatik güncelleme açıldı.', 'Automatic updates enabled.'],
+  ['Otomatik güncelleme kapatıldı.', 'Automatic updates disabled.'],
+  ['Havuz modelleri yükleniyor…', 'Loading pool models…'],
+  ['Havuz modelleri yüklenemedi.', 'Pool models could not be loaded.'],
+  ['Havuzda model yok.', 'This pool has no models.'],
+  ['Seçili model bu havuzda yok.', 'The selected model is unavailable in this pool.'],
+  ['Havuzları Aç', 'Open pools'],
+  ['Eşleşen model yok.', 'No models match.'],
+  ['Aramayı temizle', 'Clear search'],
+  ['Gönderim için uygun model yok.', 'No model is eligible for sending.'],
+  ['Ölçüm yok', 'No measurement'],
+  ['Servise ulaşılamıyor.', 'Service is unreachable.'],
+  ['Bağlantı kontrol ediliyor…', 'Checking the connection…'],
+  ['Bu cihaz', 'This device'],
+  ['Havuz yönetimi', 'Pool management'],
+  ['QR oluşturuluyor…', 'Generating QR code…'],
+  ['QR kodu hazır.', 'QR code ready.'],
+  ['QR kodu oluşturulamadı.', 'Could not generate the QR code.'],
+  ['QR kodunun süresi doldu. Yeni bir kod üretin.', 'The QR code has expired. Generate a new code.'],
+  ['Güncellemeler', 'Updates'],
+  ['Kurulu sürüm', 'Installed version'],
+  ['Yüklü sürüm', 'Installed version'],
+  ['Yeniden başlatma bekliyor', 'Restart pending'],
+  ['Uygulama güncellemeleri', 'Application updates'],
+  ['Açıkken yeni bir GitHub sürüm etiketi (vX.Y.Z) çıktığında görevler boşta ise indirilir, kurulur ve servis otomatik yeniden başlatılır. Kapalıyken yalnız bildirim gösterilir; "Güncelle"ye tıkladığınızda güncellenip yeniden başlar.', 'When enabled, a new GitHub release is installed when idle and the service restarts. Otherwise you receive a notification and can update manually.'],
+  ['Yalnızca GitHub sürüm etiketi (vX.Y.Z) yükseltildiğinde güncelleme algılanır; sıradan commit/push değişiklikleri güncellemeyi tetiklemez.', 'The updater checks for new GitHub release tags (vX.Y.Z). Regular commits do not trigger updates.'],
+  ['Bağlantı ve kotalar', 'Connections and quotas'],
+  ['Etkin', 'Active'],
+  ['Tamamlanan', 'Completed'],
+  ['Durdurulan', 'Stopped'],
+  ['5s', '5h'],
+  ['1g', '1d'],
+  ['7g', '7d'],
+  ['30g', '30d'],
   // Navigation & shell (Pool)
   ['Modellere geç', 'Skip to models'],
   ['Ana ekranlar', 'Primary views'],
@@ -166,6 +208,8 @@ const TR_TO_EN = new Map([
   ['Gövde:', 'Body:'],
   ['(varsayılan zaman aşımı: sınırsız)', '(default timeout: unlimited)'],
   ['Görev durumu/sonucu; iptal için', 'Task state/result; to cancel use'],
+  ['Aynı oturuma takip mesajı:', 'Follow-up message in same session:'],
+  ['(eski geçmişi tekrar yapıştırmayın)', '(never paste prior transcript)'],
   ['Aynı oturuma takip mesajı (yalnızca yeni', 'Follow-up message in same session (only new'],
   ['Herhangi bir havuz aracı (gövde = argümanlar)', 'Any pool tool (body = arguments)'],
   ['tokenu kendi yönetir', 'manages token automatically'],
@@ -680,6 +724,21 @@ const TR_TO_EN = new Map([
 ]);
 
 const PATTERN_RULES = [
+  [/^(Yüklenen|Etkin|Tamamlanan|Başarısız|Durdurulan|İnceleme):\s*(\d+)$/, (_, label, count) => translateText(label, 'en') + ': ' + count],
+  [/^(\d+) model eşleşti\.$/, (_, count) => count === '1' ? '1 matching model.' : count + ' matching models.'],
+  [/^Yüklenen (v[\d.]+)$/, 'Installed $1'],
+  [/^Servis sürümü: (v[\d.]+)$/, 'Service version: $1'],
+  [/^Çalışan sürüm: (v[\d.]+)$/, 'Running version: $1'],
+  [/^Son GitHub etiketi: (v[\d.]+)$/, 'Latest GitHub tag: $1'],
+  [/^Yeni etiket: (v[\d.]+)$/, 'New tag: $1'],
+  [/^Yeniden başlatma bekliyor \((v[\d.]+)\)$/, 'Restart pending ($1)'],
+  [/^Güncelsiniz \((v[\d.]+)\)\.$/, 'Up to date ($1).'],
+  [/^Yeni sürüm etiketi bulundu: (v[\d.]+)\.$/, 'New version available: $1.'],
+  [/^Güncelle ve yeniden başlat \((v[\d.]+)\)$/, 'Update and restart ($1)'],
+  [/^((?:5s|1g|7g|30g) )?%([\d.,]+) kalan(?: · Yenilenme: (.+))?$/, (_, period, value, reset) =>
+    (period ? translateText(period, 'en') : '') + value + '% left' + (reset ? ' · Resets: ' + reset : '')],
+  [/^(?:· )?(?:(?:5s|1g|7g|30g) %[\d.,]+(?: |$))+$/, text =>
+    text.replace(/(5s|1g|7g|30g) %([\d.,]+)/g, (_, period, value) => translateText(period, 'en') + ' ' + value + '%')],
   [/^(\d+)\s*sn\s*önce$/, '$1s ago'],
   [/^(\d+)\s*dk\s*önce$/, '$1m ago'],
   [/^(\d+)\s*sa\s*önce$/, '$1h ago'],
@@ -775,7 +834,9 @@ function applyTextNode(node, lang) {
   if (!current.trim()) return;
 
   let base = origText.get(node);
-  if (base === undefined || (lang === 'en' && TR_TO_EN.has(current.trim()))) {
+  // A retained DOM node can receive a new count, status or version while
+  // either language is active. Only our own last translation is reversible.
+  if (base === undefined || (current !== base && current !== translateText(base, 'en'))) {
     base = current;
     origText.set(node, base);
   }
@@ -785,7 +846,7 @@ function applyTextNode(node, lang) {
 
 function applyElementAttrs(el, lang) {
   if (!el || el.nodeType !== 1) return;
-  if (el.hasAttribute?.('data-no-i18n')) return;
+  if (shouldSkipElement(el)) return;
 
   let saved = origAttrs.get(el);
   for (const attr of ATTRS) {
@@ -795,7 +856,7 @@ function applyElementAttrs(el, lang) {
       saved = Object.create(null);
       origAttrs.set(el, saved);
     }
-    if (saved[attr] === undefined || (lang === 'en' && TR_TO_EN.has(current.trim()))) {
+    if (saved[attr] === undefined || (current !== saved[attr] && current !== translateText(saved[attr], 'en'))) {
       saved[attr] = current;
     }
     const next = lang === 'en' ? translateText(saved[attr], 'en') : saved[attr];

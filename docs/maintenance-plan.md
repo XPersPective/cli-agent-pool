@@ -4,8 +4,8 @@ Bu dosya projenin güncel durumunu ve bekleyen iş kuyruğunu tutar (Project Bra
 
 ## Güncel Durum
 
-- **Güncel sürüm** `v2.44.3` (29 Aralık 2026). Pool başlangıçta `127.0.0.1:43127`, Remote ise yalnız `127.0.0.1:43128` üzerinde dinler. Tailscale açık tercihle etkinleştirilir. [Mimari düzeltmeler, kanıt ve kalan işler](architecture-review.md).
-- **Son doğrulama** `npm test` 407/407, atlanan test yok. Yerel denetim paketi 19/19. `npm run check` geçti. `npm run secrets` 157 dosyada eşleşme bulmadı. `npm audit` bildirilen bağımlılık açığı bulmadı. `npm pack --dry-run` 70 dosya içeriyor. Dağıtımda gerekli modüller var ve yerel denetim arşivi yok.
+- **Güncel sürüm** `v2.44.4` (29 Aralık 2026). Pool başlangıçta `127.0.0.1:43127`, Remote ise yalnız `127.0.0.1:43128` üzerinde dinler. Tailscale açık tercihle etkinleştirilir. İlk denetimdeki **44/44** bulgu kapatıldı, `cli-agent-pool` skill/RPC sözleşmesi canlı şemayla hizalandı ve 3 alternatif arayüz/tema örneği (`audit/arayuz-alternatifleri.html`) hazırlandı. [Mimari düzeltmeler, kanıt ve bağımsız değerlendirme](architecture-review.md).
+- **Son doğrulama** `npm test` 420/420 (atlanan test yok), `audit/acceptance.mjs` 19/19, `audit/ui-acceptance.mjs` 16/16 (120 görünüm, 65 diyalog açılışı, 51 axe-core taraması, 0 ihlal). `npm run check`, `npm run secrets` ve `npm audit` (0 açık) geçti. `npm pack --dry-run` 70 dosya içeriyor; yerel `audit/` arşivi pakete dahil değil.
 - **Tek kaynak sözleşmeleri:**
   - Mimari & sınırlar: [docs/architecture.md](architecture.md), [docs/agent-api.md](agent-api.md), [docs/errors.md](errors.md), [skills/cli-agent-pool/SKILL.md](../skills/cli-agent-pool/SKILL.md)
   - UI tasarım sistemi: [PRODUCT.md](../PRODUCT.md), [DESIGN.md](../DESIGN.md), [web/tokens.css](../web/tokens.css) (Pool ve Remote tarafından `/tokens.css` olarak paylaşılır)
@@ -24,7 +24,17 @@ Bu dosya projenin güncel durumunu ve bekleyen iş kuyruğunu tutar (Project Bra
 
 ## Bekleyen Kuyruk Görevleri
 
-Arayüz ve tanıtım sitesi çalışmaları ertelendi. [Kalan 20 iş](architecture-review.md#sonraki-çalışma) bir sonraki tasarım aşamasında ele alınacak.
+İlk denetimdeki 44 işin tamamı (`v2.44.3` + `v2.44.4`) kapatıldı. Bağımsız mimari denetimden çıkan sonraki olgunlaştırma işleri:
+- [ ] **Güvenlik sertleştirmesi:** `src/server.js` (`/api/*`, `/mcp`, `/manage`, `/ui`) ve `remote/server.js` (`readJsonBody`) için varsayılan gövde boyut sınırı; Remote CSP'den `'unsafe-inline'` kaldırılması; `src/quotas.js` içindeki yerleşik OAuth istemci sırrının temizlenmesi ve `installReleaseTag` için bütünlük doğrulaması.
+- [ ] **Adaptör & OpenCode 2:** `src/adapters.js` ve `src/quotas.js` dosyalarının sağlayıcı modüllerine ayrılması ve OpenCode 2.x tam desteği.
+- [ ] **Frontend modülerliği & onaylanan arayüz düzeni:** Kullanıcının seçeceği arayüz alternatifinin (`audit/arayuz-alternatifleri.html`) yerel ES modüllerine bölünmüş `web/` + `remote/public/` mimarisiyle uygulanması; ölü `needs_review` / `overlaps` artıklarının temizlenmesi.
+- [ ] **Cross-platform & anahtarlı i18n:** `macos-latest` CI, POSIX global npm kurulum algılaması ve anahtarlı i18n geçişi.
+
+## 2.44.4 kullanılabilirlik, site ve skill bakım kaydı
+
+- [x] Kalan 20 arayüz ve tanıtım sitesi işi (`U01–U04`, `U06–U09`, `D02`, `D04–D10`, `S01–S04`) giderildi (`test/panel-usability.test.js`, `test/remote-usability.test.js`, `test/site-usability.test.js` + `audit/ui-acceptance.mjs` 16/16).
+- [x] `skills/cli-agent-pool/SKILL.md`, `skills/cli-agent-pool/references/operations.md`, `web/index.html` API rehberi ve `src/rpc.js` canlı şema ve `poolTools` ile birebir hizalandı (`test/skill-contract.test.js`).
+- [x] Mimariyle uyumlu, sıfır axe-core ihlalli 3 etkileşimli arayüz/tema alternatifi (`audit/arayuz-alternatifleri.html`) oluşturuldu ve masaüstü + 390px mobil ekran görüntüleriyle doğrulandı.
 
 ## Açık Dış / İsteğe Bağlı İzleme Maddeleri
 
